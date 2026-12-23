@@ -256,6 +256,76 @@ function buildRoughnessMapFromHeight(
   return tex;
 }
 
+/**
+ * Lossless ORM (Occlusion / Roughness / Metalness) channel-packed texture compressor.
+ * Packs R = AO, G = Roughness, B = Metalness into one GPU texture matching Three.js PBR
+ * channel bindings (aoMap -> .r, roughnessMap -> .g, metalnessMap -> .b), reducing VRAM
+ * footprint by up to 66% and cutting redundant fragment texture fetches with zero visual loss.
+ */
+function buildPackedOrmMap(
+  aoData: Float32Array | Uint8Array | null,
+  roughData: Float32Array,
+  metalData: Float32Array | null,
+  size: number,
+  roughMin: number,
+  roughMax: number,
+  roughInvert: boolean,
+  metalMin: number,
+  metalMax: number,
+  metalInvert: boolean,
+  repeatX: number,
+  repeatY: number,
+  anisotropy: number,
+  generateMipmaps = true
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const d32 = new Uint32Array(img.data.buffer);
+  const roughSpan = roughMax - roughMin;
+  const metalSpan = metalMax - metalMin;
+  const total = size * size;
+  for (let i = 0; i < total; i++) {
+    let aoByte = 255;
+    if (aoData) {
+      aoByte =
+        aoData instanceof Uint8Array
+          ? aoData[i]
+          : clampByte((aoData[i] * 255 + 0.5) | 0);
+    }
+
+    let rh = roughData[i];
+    if (rh < 0) rh = 0;
+    else if (rh > 1) rh = 1;
+    const roughVal = roughMin + (roughInvert ? 1 - rh : rh) * roughSpan;
+    const gByte = clampByte((roughVal * 255 + 0.5) | 0);
+
+    let bByte = 0;
+    if (metalData) {
+      let mh = metalData[i];
+      if (mh < 0) mh = 0;
+      else if (mh > 1) mh = 1;
+      const metalVal = metalMin + (metalInvert ? 1 - mh : mh) * metalSpan;
+      bByte = clampByte((metalVal * 255 + 0.5) | 0);
+    }
+
+    d32[i] = packRGBA(aoByte, gByte, bByte, 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.generateMipmaps = generateMipmaps;
+  tex.minFilter = generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function hash2d(x: number, y: number): number {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
@@ -294,12 +364,14 @@ interface TextureSynthContext {
 }
 
 function trackTex<T extends THREE.CanvasTexture>(ctx: TextureSynthContext, t: T): T {
-  ctx.created.push(t);
-  ctx.entries.push({
-    tex: t,
-    isColor: t.colorSpace === THREE.SRGBColorSpace,
-    defaultMipmapped: t.generateMipmaps,
-  });
+  if (!ctx.created.includes(t)) {
+    ctx.created.push(t);
+    ctx.entries.push({
+      tex: t,
+      isColor: t.colorSpace === THREE.SRGBColorSpace,
+      defaultMipmapped: t.generateMipmaps,
+    });
+  }
   return t;
 }
 
@@ -311,13 +383,7 @@ function synthSandstone(ctx: TextureSynthContext) {
   const sctx = sandCanvas.getContext('2d')!;
   const sandImg = sctx.createImageData(S, S);
   const sandD32 = new Uint32Array(sandImg.data.buffer);
-
-  const aoCanvas = document.createElement('canvas');
-  aoCanvas.width = S;
-  aoCanvas.height = S;
-  const aoCtx = aoCanvas.getContext('2d')!;
-  const aoImg = aoCtx.createImageData(S, S);
-  const aoD32 = new Uint32Array(aoImg.data.buffer);
+  const aoBytes = new Uint8Array(S * S);
 
   for (let y = 0; y < S; y++) {
     const sy = y * invK;
@@ -334,16 +400,19 @@ function synthSandstone(ctx: TextureSynthContext) {
       const localX = shiftedX - col * 64;
       const mortar = mortarY || localX < 2.4;
       const bevel = !mortar && (bevelY || localX < 4.5 || localX > 61.5);
-      // Clean stylized broad tint per stone block with soft gradient (zero grainy pixel static)
       const softGrad = smoothNoise(sx * 0.035, sy * 0.035) * 0.08;
-      const blockVar = (hash2d(row, col) - 0.5) * 0.14;
-      const h = mortar ? 0.18 : bevel ? 0.56 : 0.72 + softGrad + blockVar * 0.5;
+      const chiselBand = smoothNoise(sx * 0.14 + 3.1, sy * 0.09 + 7.4) * 0.06;
+      const fineGrain = smoothNoise(sx * 0.36 + 11.7, sy * 0.36 + 19.3) * 0.032;
+      const blockVar = (hash2d(row, col) - 0.5) * 0.15;
+      const h = mortar
+        ? 0.16
+        : bevel
+        ? 0.55
+        : 0.71 + softGrad + chiselBand + fineGrain * 0.5 + blockVar * 0.5;
       sandHeight[rowOff + x] = h;
+      aoBytes[rowOff + x] = mortar ? 142 : bevel ? 214 : 244;
 
-      const aoVal = mortar ? 148 : bevel ? 218 : 244;
-      aoD32[rowOff + x] = packRGBA(aoVal, aoVal, aoVal, 255);
-
-      const base = mortar ? 162 : 216 + blockVar * 90 + softGrad * 54;
+      const base = mortar ? 158 : 216 + blockVar * 92 + softGrad * 54 + chiselBand * 26;
       sandD32[rowOff + x] = packRGBA(
         clampByte((base * 1.07 + 0.5) | 0),
         clampByte((base * 0.85 + 0.5) | 0),
@@ -353,21 +422,33 @@ function synthSandstone(ctx: TextureSynthContext) {
     }
   }
   sctx.putImageData(sandImg, 0, 0);
-  aoCtx.putImageData(aoImg, 0, 0);
-  const sandstoneAO = trackTex(ctx, buildRoughnessMapFromHeight(sandHeight, S, 0.55, 1.0, false, 2.5, 2.5, maxAniso, ctx.useSecondaryMips));
-  const aoImgOld = sandstoneAO.image as HTMLCanvasElement;
-  sandstoneAO.image = aoCanvas;
-  sandstoneAO.needsUpdate = true;
-  if (aoImgOld && aoImgOld !== aoCanvas) {
-    aoImgOld.width = 0;
-    aoImgOld.height = 0;
-  }
+
+  // Shared packed ORM texture: R = Ambient Occlusion, G = Roughness, B = 0 (saves 50% VRAM & 1 lookup)
+  const sandstoneORM = trackTex(
+    ctx,
+    buildPackedOrmMap(
+      aoBytes,
+      sandHeight,
+      null,
+      S,
+      0.70,
+      0.95,
+      true,
+      0,
+      0,
+      false,
+      2.5,
+      2.5,
+      maxAniso,
+      ctx.useSecondaryMips
+    )
+  );
 
   return {
     sandstone: trackTex(ctx, configureColorTexture(sandCanvas, 2.5, 2.5, maxAniso)),
-    sandstoneNormal: trackTex(ctx, buildNormalMapFromHeight(sandHeight, S, 0.36, 2.5, 2.5, maxAniso, ctx.useSecondaryMips)),
-    sandstoneRoughness: trackTex(ctx, buildRoughnessMapFromHeight(sandHeight, S, 0.74, 0.96, true, 2.5, 2.5, maxAniso, ctx.useSecondaryMips)),
-    sandstoneAO,
+    sandstoneNormal: trackTex(ctx, buildNormalMapFromHeight(sandHeight, S, 0.42, 2.5, 2.5, maxAniso, ctx.useSecondaryMips)),
+    sandstoneRoughness: sandstoneORM,
+    sandstoneAO: sandstoneORM,
   };
 }
 
@@ -477,13 +558,14 @@ function synthWater(ctx: TextureSynthContext) {
       const sx = x * invK;
       const w1 = Math.sin(sx * 0.11 + sy * 0.07) * 0.5 + 0.5;
       const w2 = smoothNoise(sx * 0.07, sy * 0.11);
+      const ripple = Math.sin(sx * 0.24 - sy * 0.18 + w2 * 3.1) * 0.5 + 0.5;
       const caustic = Math.pow(Math.max(0, Math.sin(sx * 0.18 + w2 * 2.4) * Math.cos(sy * 0.16 - w2 * 2.0)), 2.0);
-      const h = w1 * 0.38 + w2 * 0.42 + caustic * 0.24;
+      const h = w1 * 0.30 + w2 * 0.34 + ripple * 0.18 + caustic * 0.24;
       waterHeight[rowOff + x] = h;
       waterD32[rowOff + x] = packRGBA(
-        clampByte((38 + h * 42 + caustic * 36 + 0.5) | 0),
-        clampByte((142 + h * 58 + caustic * 44 + 0.5) | 0),
-        clampByte((184 + h * 52 + caustic * 36 + 0.5) | 0),
+        clampByte((34 + h * 44 + caustic * 40 + 0.5) | 0),
+        clampByte((142 + h * 60 + caustic * 46 + 0.5) | 0),
+        clampByte((186 + h * 54 + caustic * 38 + 0.5) | 0),
         255
       );
     }
@@ -520,7 +602,7 @@ function synthWater(ctx: TextureSynthContext) {
 
   return {
     water: trackTex(ctx, configureColorTexture(waterCanvas, 4, 18, maxAniso)),
-    waterNormal: trackTex(ctx, buildNormalMapFromHeight(waterHeight, S, 0.55, 4, 18, maxAniso)),
+    waterNormal: trackTex(ctx, buildNormalMapFromHeight(waterHeight, S, 0.68, 4, 18, maxAniso)),
     waterfallFoam,
   };
 }
@@ -634,13 +716,14 @@ function synthSilkGold(ctx: TextureSynthContext) {
     for (let x = 0; x < S; x++) {
       const sx = x * invK;
       const fold = Math.sin(sx * 0.10) * 0.5 + 0.5;
+      const twill = (Math.sin((sx + sy) * 0.85) * 0.5 + 0.5) * 0.09;
       const motif = border && (((sx + sy) | 0) % 16 < 7 || (((sx - sy + 256) | 0) % 16 < 7));
-      silkHeight[rowOff + x] = 0.5 + fold * 0.28 + (motif ? 0.18 : 0);
+      silkHeight[rowOff + x] = 0.46 + fold * 0.28 + twill + (motif ? 0.20 : 0);
 
       if (border) {
-        silkD32[rowOff + x] = packRGBA(motif ? 255 : 214, motif ? 222 : 162, motif ? 104 : 52, 255);
+        silkD32[rowOff + x] = packRGBA(motif ? 255 : 214, motif ? 224 : 162, motif ? 110 : 52, 255);
       } else {
-        const lum = 0.92 + fold * 0.12;
+        const lum = 0.91 + fold * 0.12 + twill * 0.35;
         silkD32[rowOff + x] = packRGBA(
           clampByte((242 * lum + 0.5) | 0),
           clampByte((164 * lum + 0.5) | 0),
@@ -653,8 +736,8 @@ function synthSilkGold(ctx: TextureSynthContext) {
   slCtx.putImageData(silkImg, 0, 0);
   return {
     silkGold: trackTex(ctx, configureColorTexture(silkCanvas, 2, 2, maxAniso)),
-    silkNormal: trackTex(ctx, buildNormalMapFromHeight(silkHeight, S, 0.22, 2, 2, maxAniso, ctx.useSecondaryMips)),
-    silkRoughness: trackTex(ctx, buildRoughnessMapFromHeight(silkHeight, S, 0.64, 0.90, true, 2, 2, maxAniso, ctx.useSecondaryMips)),
+    silkNormal: trackTex(ctx, buildNormalMapFromHeight(silkHeight, S, 0.28, 2, 2, maxAniso, ctx.useSecondaryMips)),
+    silkRoughness: trackTex(ctx, buildRoughnessMapFromHeight(silkHeight, S, 0.58, 0.88, true, 2, 2, maxAniso, ctx.useSecondaryMips)),
   };
 }
 
@@ -672,25 +755,47 @@ function synthArmorMetal(ctx: TextureSynthContext) {
     const rowOff = y * S;
     for (let x = 0; x < S; x++) {
       const sx = x * invK;
-      const sheen = smoothNoise(sx * 0.05, sy * 0.05) * 0.4 + 0.4;
+      const sheen = smoothNoise(sx * 0.05, sy * 0.05) * 0.35 + 0.4;
       const band = Math.sin(sx * 0.12 + sy * 0.06) * 0.12 + 0.5;
-      const h = sheen * 0.6 + band * 0.4;
+      const brush = (Math.sin(sy * 1.45 + smoothNoise(sx * 0.08, sy * 0.08) * 1.8) * 0.5 + 0.5) * 0.12;
+      const filigree = Math.max(0, Math.sin(sx * 0.24) * Math.sin(sy * 0.24)) * 0.16;
+      const h = sheen * 0.48 + band * 0.34 + brush + filigree;
       armHeight[rowOff + x] = h;
-      const v = 166 + h * 58;
+      const v = 172 + h * 64;
       armD32[rowOff + x] = packRGBA(
-        clampByte((v * 1.12 + 0.5) | 0),
-        clampByte((v * 0.97 + 0.5) | 0),
-        clampByte((v * 0.66 + 0.5) | 0),
+        clampByte((v * 1.14 + 0.5) | 0),
+        clampByte((v * 0.98 + 0.5) | 0),
+        clampByte((v * 0.65 + 0.5) | 0),
         255
       );
     }
   }
   arCtx.putImageData(armImg, 0, 0);
+  // Shared packed ORM texture: R = 255, G = Roughness, B = Metalness (saves 50% VRAM & 1 lookup on all metallic assets)
+  const armorORM = trackTex(
+    ctx,
+    buildPackedOrmMap(
+      null,
+      armHeight,
+      armHeight,
+      S,
+      0.36,
+      0.64,
+      true,
+      0.84,
+      0.98,
+      false,
+      2,
+      2,
+      maxAniso,
+      ctx.useSecondaryMips
+    )
+  );
   return {
     armorMetal: trackTex(ctx, configureColorTexture(armCanvas, 2, 2, maxAniso)),
-    armorNormal: trackTex(ctx, buildNormalMapFromHeight(armHeight, S, 0.24, 2, 2, maxAniso, ctx.useSecondaryMips)),
-    armorRoughness: trackTex(ctx, buildRoughnessMapFromHeight(armHeight, S, 0.46, 0.72, true, 2, 2, maxAniso, ctx.useSecondaryMips)),
-    armorMetalness: trackTex(ctx, buildRoughnessMapFromHeight(armHeight, S, 0.78, 0.95, false, 2, 2, maxAniso, ctx.useSecondaryMips)),
+    armorNormal: trackTex(ctx, buildNormalMapFromHeight(armHeight, S, 0.28, 2, 2, maxAniso, ctx.useSecondaryMips)),
+    armorRoughness: armorORM,
+    armorMetalness: armorORM,
   };
 }
 

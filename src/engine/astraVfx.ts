@@ -471,21 +471,21 @@ export function createBrahmastraLotusModel(
     petalShape.moveTo(0, 0);
     petalShape.quadraticCurveTo(0.048, 0.09, 0, 0.22);
     petalShape.quadraticCurveTo(-0.048, 0.09, 0, 0);
-    const petalGeo = new THREE.ShapeGeometry(petalShape, tier === 'HIGH' ? 5 : 3);
+    const isHighOrAbove = tier === 'HIGH' || tier === 'ULTRA' || tier === 'EXTREME';
+    const petalGeo = new THREE.ShapeGeometry(petalShape, isHighOrAbove ? 5 : 3);
     const rimGeo = new THREE.EdgesGeometry(petalGeo);
     const rimLineMat = new THREE.LineBasicMaterial({ color: 0xffd27a });
 
-    const ringSpecs =
-      tier === 'HIGH'
-        ? [
-            { count: 8, scale: 0.72, tilt: 0.55, zOff: 0.24 },
-            { count: 8, scale: 1.0, tilt: 0.88, zOff: 0.17 },
-            { count: 6, scale: 1.24, tilt: 1.18, zOff: 0.10 },
-          ]
-        : [
-            { count: 6, scale: 0.85, tilt: 0.68, zOff: 0.21 },
-            { count: 6, scale: 1.12, tilt: 1.05, zOff: 0.13 },
-          ];
+    const ringSpecs = isHighOrAbove
+      ? [
+          { count: 8, scale: 0.72, tilt: 0.55, zOff: 0.24 },
+          { count: 8, scale: 1.0, tilt: 0.88, zOff: 0.17 },
+          { count: 6, scale: 1.24, tilt: 1.18, zOff: 0.10 },
+        ]
+      : [
+          { count: 6, scale: 0.85, tilt: 0.68, zOff: 0.21 },
+          { count: 6, scale: 1.12, tilt: 1.05, zOff: 0.13 },
+        ];
 
     for (let r = 0; r < ringSpecs.length; r++) {
       const spec = ringSpecs[r];
@@ -539,7 +539,8 @@ export function createBrahmastraLotusModel(
   }
 
   // Outward golden sun rays
-  const rayCount = tier === 'HIGH' ? 8 : 4;
+  const rayCount =
+    tier === 'EXTREME' ? 12 : tier === 'ULTRA' || tier === 'HIGH' ? 8 : 4;
   const rayMat = new THREE.MeshBasicMaterial({
     color: 0xfff3c4,
     transparent: true,
@@ -1508,7 +1509,14 @@ export class AstraVfxManager {
     particleScale: number
   ): void {
     const scaled = Math.max(2, Math.round(count * particleScale));
+    const maxSparks = 220;
     for (let i = 0; i < scaled; i++) {
+      if (this.sparks.length >= maxSparks) {
+        const oldest = this.sparks[0];
+        this.poolManager.release('astra_sprite', oldest.sprite);
+        this.sparks[0] = this.sparks[this.sparks.length - 1];
+        this.sparks.pop();
+      }
       const sp = this.poolManager.acquire<THREE.Sprite>('astra_sprite');
       const mat = sp.material;
       if (kind === 'SMOKE') {
@@ -1589,6 +1597,13 @@ export class AstraVfxManager {
   }
 
   public spawnFireScorch(x: number, y: number, z: number, radius: number, particleScale: number, tier: QualityTier): void {
+    const maxScorches = 18;
+    if (this.scorches.length >= maxScorches) {
+      const oldest = this.scorches[0];
+      this.poolManager.release('astra_scorch', oldest.mesh);
+      this.scorches[0] = this.scorches[this.scorches.length - 1];
+      this.scorches.pop();
+    }
     const m = this.poolManager.acquire<THREE.Mesh>('astra_scorch');
     m.position.set(x, y + 0.06, z);
     m.scale.setScalar(radius);
@@ -1813,7 +1828,14 @@ export class AstraVfxManager {
 
     // 4. Flying earth chunks + blinding gold sparks + heavy dark ash smoke haze
     const chunkCount = Math.max(4, Math.round(14 * particleScale));
+    const maxChunks = 48;
     for (let i = 0; i < chunkCount; i++) {
+      if (this.chunks.length >= maxChunks) {
+        const oldest = this.chunks[0];
+        this.poolManager.release('astra_chunk', oldest.mesh);
+        this.chunks[0] = this.chunks[this.chunks.length - 1];
+        this.chunks.pop();
+      }
       const ch = this.poolManager.acquire<THREE.Mesh>('astra_chunk');
       const ang = Math.random() * Math.PI * 2;
       const spd = 4 + Math.random() * 11;
@@ -2150,6 +2172,47 @@ export class AstraVfxManager {
   }
 
   public dispose(): void {
+    for (let i = 0; i < this.agniMandalas.length; i++) {
+      this.poolManager.release('astra_agni_mandala', this.agniMandalas[i].group);
+    }
+    this.agniMandalas.length = 0;
+    for (let i = 0; i < this.scorches.length; i++) {
+      this.poolManager.release('astra_scorch', this.scorches[i].mesh);
+    }
+    this.scorches.length = 0;
+    for (let i = 0; i < this.waterWaves.length; i++) {
+      this.poolManager.release('astra_water_wave', this.waterWaves[i].group);
+    }
+    this.waterWaves.length = 0;
+    for (let i = 0; i < this.tornados.length; i++) {
+      this.poolManager.release('astra_tornado', this.tornados[i].group);
+    }
+    this.tornados.length = 0;
+    for (let i = 0; i < this.lightningBolts.length; i++) {
+      this.poolManager.release('astra_lightning', this.lightningBolts[i].group);
+    }
+    this.lightningBolts.length = 0;
+    for (let i = 0; i < this.beams.length; i++) {
+      this.poolManager.release('astra_beam', this.beams[i].mesh);
+    }
+    this.beams.length = 0;
+    for (let i = 0; i < this.craters.length; i++) {
+      this.poolManager.release('astra_crater', this.craters[i].mesh);
+    }
+    this.craters.length = 0;
+    for (let i = 0; i < this.chunks.length; i++) {
+      this.poolManager.release('astra_chunk', this.chunks[i].mesh);
+    }
+    this.chunks.length = 0;
+    for (let i = 0; i < this.sparks.length; i++) {
+      this.poolManager.release('astra_sprite', this.sparks[i].sprite);
+    }
+    this.sparks.length = 0;
+    for (let i = 0; i < this.nagaBinds.length; i++) {
+      this.poolManager.release('astra_bind_coils', this.nagaBinds[i].group);
+    }
+    this.nagaBinds.length = 0;
+
     this.emberTex.dispose();
     this.smokeTex.dispose();
     this.mistTex.dispose();

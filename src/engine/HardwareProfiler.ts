@@ -31,6 +31,7 @@ export interface HardwareEnvelope {
   maxTextureImageUnits: number;
   maxFragmentUniformVectors: number;
   maxSamples: number;
+  compressedTextureFormats: string[];
   maxSafeTier: QualityTier;
   hardwareCeilingTier?: QualityTier;
   initialTier: QualityTier;
@@ -127,6 +128,7 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
   let maxTextureImageUnits = 16;
   let maxFragmentUniformVectors = 256;
   let maxSamples = 0;
+  let compressedTextureFormats: string[] = [];
   let isSoftwareGl = false;
 
   try {
@@ -164,6 +166,13 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
       if (gl2) {
         maxSamples = Number(gl2.getParameter(gl2.MAX_SAMPLES)) || 0;
       }
+
+      const formats: string[] = [];
+      if (gl.getExtension('WEBGL_compressed_texture_astc')) formats.push('ASTC');
+      if (gl.getExtension('EXT_texture_compression_bptc')) formats.push('BPTC');
+      if (gl.getExtension('WEBGL_compressed_texture_etc')) formats.push('ETC2');
+      if (gl.getExtension('WEBGL_compressed_texture_s3tc')) formats.push('S3TC');
+      compressedTextureFormats = formats;
 
       isSoftwareGl = SOFTWARE_GL_REGEX.test(gpuRenderer) || !isWebGL2;
       gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -237,15 +246,17 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
       vramBudgetMb = 152;
       break;
     case 'FLAGSHIP_MOBILE':
-      maxSafeTier = 'HIGH';
+      maxSafeTier = memoryGb !== null && memoryGb >= 8 ? 'ULTRA' : 'HIGH';
       initialTier =
         memoryGb !== null && memoryGb <= 4 ? 'MEDIUM' : 'HIGH';
-      vramBudgetMb = 224;
+      vramBudgetMb = 256;
       break;
     case 'INTEGRATED_DESKTOP':
       maxSafeTier =
         cores <= 2 || (memoryGb !== null && memoryGb <= 2)
           ? 'LOW'
+          : cores >= 8 && (memoryGb === null || memoryGb >= 12)
+          ? 'ULTRA'
           : 'HIGH';
       initialTier =
         cores <= 2 || (memoryGb !== null && memoryGb <= 2)
@@ -253,15 +264,23 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
           : cores <= 4 && memoryGb !== null && memoryGb <= 4
           ? 'MEDIUM'
           : 'HIGH';
-      vramBudgetMb = 240;
+      vramBudgetMb = 280;
       isVeryWeak = cores <= 2 || (memoryGb !== null && memoryGb <= 2);
       break;
     case 'DEDICATED_DESKTOP':
-      maxSafeTier = 'HIGH';
-      initialTier = 'HIGH';
-      vramBudgetMb = 420;
+      maxSafeTier = 'EXTREME';
+      initialTier =
+        cores >= 8 && (memoryGb === null || memoryGb >= 8)
+          ? 'ULTRA'
+          : 'HIGH';
+      vramBudgetMb = 640;
       break;
   }
+
+  const isHighOrAbove = (t: QualityTier): boolean =>
+    t === 'HIGH' || t === 'ULTRA' || t === 'EXTREME';
+  const isUltraOrExtreme = (t: QualityTier): boolean =>
+    t === 'ULTRA' || t === 'EXTREME';
 
   // Enforce strict RAM safety bounds regardless of GPU class
   if (memoryGb !== null) {
@@ -271,12 +290,20 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
       vramBudgetMb = Math.min(vramBudgetMb, 68);
       isVeryWeak = true;
     } else if (memoryGb <= 3) {
-      if (maxSafeTier === 'HIGH') maxSafeTier = 'MEDIUM';
-      if (initialTier === 'HIGH') initialTier = 'MEDIUM';
+      if (isHighOrAbove(maxSafeTier)) {
+        maxSafeTier = 'MEDIUM';
+      }
+      if (isHighOrAbove(initialTier)) {
+        initialTier = 'MEDIUM';
+      }
       vramBudgetMb = Math.min(vramBudgetMb, 108);
     } else if (memoryGb <= 4 && isMobile) {
-      if (maxSafeTier === 'HIGH') maxSafeTier = 'MEDIUM';
-      if (initialTier === 'HIGH') initialTier = 'MEDIUM';
+      if (isHighOrAbove(maxSafeTier)) {
+        maxSafeTier = 'MEDIUM';
+      }
+      if (isHighOrAbove(initialTier)) {
+        initialTier = 'MEDIUM';
+      }
       vramBudgetMb = Math.min(vramBudgetMb, 136);
     }
   }
@@ -288,17 +315,21 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
     vramBudgetMb = Math.min(vramBudgetMb, 76);
   }
 
+  const isUltraPlus = isUltraOrExtreme(initialTier);
   const recommendedTextureSize: TextureResolutionTier =
-    initialTier === 'HIGH' && vramBudgetMb >= 380 && !isMobile && maxTextureSize >= 4096
+    (isUltraPlus || initialTier === 'HIGH') &&
+    vramBudgetMb >= 320 &&
+    !isMobile &&
+    maxTextureSize >= 4096
       ? 2048
-      : initialTier === 'HIGH' && vramBudgetMb >= 180
+      : (isUltraPlus || initialTier === 'HIGH') && vramBudgetMb >= 180
       ? 1024
       : initialTier === 'LOW' || vramBudgetMb <= 96
       ? 512
       : 1024;
 
   const recommendedShaderLevel: ShaderComplexityLevel =
-    initialTier === 'HIGH'
+    isUltraPlus || initialTier === 'HIGH'
       ? 'FULL'
       : initialTier === 'MEDIUM'
       ? 'BALANCED'
@@ -328,6 +359,7 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
     maxTextureImageUnits,
     maxFragmentUniformVectors,
     maxSamples,
+    compressedTextureFormats,
     maxSafeTier,
     hardwareCeilingTier: maxSafeTier,
     initialTier,
@@ -693,7 +725,9 @@ export function loadCachedBenchmark(
       parsed.hardwareSignature === buildHardwareSignature(env) &&
       typeof parsed.timestampMs === 'number' &&
       Date.now() - parsed.timestampMs < 7 * 24 * 60 * 60 * 1000 &&
-      (parsed.lockedTier === 'HIGH' ||
+      (parsed.lockedTier === 'EXTREME' ||
+        parsed.lockedTier === 'ULTRA' ||
+        parsed.lockedTier === 'HIGH' ||
         parsed.lockedTier === 'MEDIUM' ||
         parsed.lockedTier === 'LOW')
     ) {
@@ -720,7 +754,7 @@ export function applyBenchmarkToEnvelope(
     env.recommendedShaderLevel = 'BALANCED';
   } else {
     env.recommendedTextureSize =
-      env.vramBudgetMb >= 380 && !env.isMobile && env.maxTextureSize >= 4096
+      env.vramBudgetMb >= 320 && !env.isMobile && env.maxTextureSize >= 4096
         ? 2048
         : 1024;
     env.recommendedShaderLevel = 'FULL';
@@ -773,22 +807,40 @@ export async function runLaunchHardwareBenchmark(
   ) {
     lockedTier = 'LOW';
   } else if (
-    bottleneckScore < 52 ||
-    compositeScore < 70 ||
+    bottleneckScore < 50 ||
+    compositeScore < 66 ||
     (env.memoryGb !== null && env.memoryGb <= 4 && env.isMobile) ||
     env.gpuClass === 'LOW_MOBILE'
   ) {
     lockedTier = 'MEDIUM';
+  } else if (
+    !env.isMobile &&
+    env.gpuClass === 'DEDICATED_DESKTOP' &&
+    compositeScore >= 86 &&
+    bottleneckScore >= 74 &&
+    gpuRes.gpuShaderMs <= 7.0
+  ) {
+    lockedTier = 'EXTREME';
+  } else if (
+    compositeScore >= 76 &&
+    bottleneckScore >= 60 &&
+    !env.isVeryWeak
+  ) {
+    lockedTier = 'ULTRA';
   } else {
     lockedTier = 'HIGH';
   }
 
   // Respect hard hardware ceiling derived from capability probe
+  const tierRank: Record<QualityTier, number> = {
+    LOW: 0,
+    MEDIUM: 1,
+    HIGH: 2,
+    ULTRA: 3,
+    EXTREME: 4,
+  };
   const ceilingTier = env.hardwareCeilingTier ?? env.maxSafeTier;
-  if (
-    ceilingTier === 'LOW' ||
-    (ceilingTier === 'MEDIUM' && lockedTier === 'HIGH')
-  ) {
+  if (tierRank[lockedTier] > tierRank[ceilingTier]) {
     lockedTier = ceilingTier;
   }
 

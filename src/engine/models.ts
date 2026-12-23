@@ -1074,16 +1074,18 @@ export function createLordRamModel(
   const goldMat = new THREE.MeshPhysicalMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: textures.armorRoughness,
     metalnessMap: textures.armorMetalness,
-    color: 0xe6b84c,
-    roughness: 0.32,
-    metalness: 0.94,
-    ior: 1.62,
+    color: 0xf0c250,
+    roughness: 0.24,
+    metalness: 0.95,
+    ior: 1.66,
     specularIntensity: 1.0,
-    anisotropy: 0.65,
-    clearcoat: 0.24,
+    anisotropy: 0.72,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.38,
   });
   const leatherMat = new THREE.MeshPhysicalMaterial({
     map: textures.bark,
@@ -5222,26 +5224,34 @@ export function createDemonModel(
   const darkBasaltMat = new THREE.MeshStandardMaterial({
     map: textures.darkBasalt,
     normalMap: textures.darkBasaltNormal,
+    normalScale: new THREE.Vector2(1.1, 1.1),
     color: 0x262228,
-    roughness: 0.72,
-    metalness: 0.14,
+    roughness: 0.7,
+    metalness: 0.16,
+    envMapIntensity: 0.98,
   });
   const charredArmorMat = new THREE.MeshPhysicalMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
-    normalScale: new THREE.Vector2(0.95, 0.95),
+    normalScale: new THREE.Vector2(1.05, 1.05),
     roughnessMap: textures.armorRoughness,
     metalnessMap: textures.armorMetalness,
-    color: isBoss ? 0x611e18 : 0x3b353c,
-    roughness: 0.38,
-    metalness: 0.86,
-    ior: 1.6,
+    color: isBoss ? 0x6a2018 : 0x413a44,
+    roughness: 0.32,
+    metalness: 0.88,
+    ior: 1.64,
+    anisotropy: 0.52,
+    clearcoat: 0.34,
+    clearcoatRoughness: 0.26,
+    envMapIntensity: 1.28,
   });
   const ivoryBoneMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe6dcc4,
-    roughness: 0.4,
-    ior: 1.54,
-    clearcoat: 0.2,
+    color: 0xebe1ca,
+    roughness: 0.32,
+    ior: 1.56,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.12,
   });
 
   const makeEmptyLimb = (y = 0) => {
@@ -5790,10 +5800,19 @@ export function createDemonModel(
 
   // Human Demon Variants: BRUTE_HUMAN (Molten Juggernaut) & SORCERER_HUMAN (Cursed Tantrik)
   const isSorcerer = variant === 'SORCERER_HUMAN';
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: isSorcerer ? 0x3b384c : 0x4f1c20,
-    roughness: 0.58,
-    metalness: 0.1,
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    map: textures.humanSkin,
+    normalMap: textures.humanSkinNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    color: isSorcerer ? 0x444059 : 0x642226,
+    roughness: 0.52,
+    metalness: 0.08,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.46,
+    sheen: 0.32,
+    sheenRoughness: 0.52,
+    sheenColor: new THREE.Color(isSorcerer ? 0x52e695 : 0xff7040),
+    envMapIntensity: 1.05,
   });
   const robeMat = new THREE.MeshPhysicalMaterial({
     map: textures.silkGold,
@@ -6242,66 +6261,89 @@ export function createVolcanoModel(
   z: number,
   radius: number,
   height: number,
-  textures?: ProceduralTextures
+  textures?: ProceduralTextures,
+  baseYOverride?: number
 ): { group: THREE.Group; craterTopY: number } {
   const group = new THREE.Group();
-  const baseY = groundHeightAt(x, z);
-  group.position.set(x, baseY - 0.6, z);
+  const baseY = baseYOverride ?? groundHeightAt(x, z) - 0.6;
+  group.position.set(x, baseY, z);
 
+  const seed = (x * 0.073 + z * 0.051) % 6.28;
   const rockMat = new THREE.MeshStandardMaterial({
     map: textures?.rockCliff ?? null,
     normalMap: textures?.rockCliffNormal ?? null,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(1.2, 1.2),
     vertexColors: true,
-    color: 0x2b242c,
-    roughness: 0.9,
-    metalness: 0.1,
+    color: 0x322931,
+    roughness: 0.92,
+    metalness: 0.08,
   });
   const strataMat = new THREE.MeshStandardMaterial({
     map: textures?.darkBasalt ?? null,
     normalMap: textures?.darkBasaltNormal ?? null,
     color: 0x261f28,
-    roughness: 0.88,
-    metalness: 0.08,
+    roughness: 0.9,
+    metalness: 0.06,
   });
   const magmaMat = new THREE.MeshPhysicalMaterial({
-    color: 0xff5216,
+    color: 0xff5a18,
     emissive: 0xff3b08,
-    emissiveIntensity: 2.35,
+    emissiveIntensity: 2.4,
     roughness: 0.34,
     ior: 1.55,
   });
 
-  const coneGeo = new THREE.CylinderGeometry(
-    radius * 0.23,
-    radius,
-    height,
-    12,
-    6,
-    false
-  );
+  const rimRadius = radius * 0.24;
+  const surfaceRadiusAt = (ang: number, hNorm: number): number => {
+    const profileT = Math.pow(Math.max(0, 1 - hNorm), 1.38);
+    const baseR = rimRadius + (radius * 1.08 - rimRadius) * profileT;
+    const rib =
+      Math.sin(ang * 6 + seed + hNorm * 2.8) * 0.085 +
+      Math.cos(ang * 11 - hNorm * 4.9 + seed * 1.7) * 0.048 +
+      (1 - Math.abs(Math.sin(ang * 4 - hNorm * 1.6 + seed))) * 0.06;
+    const strataLedge = Math.sin(hNorm * 19.0 + ang * 2.0) * 0.024 * (1 - hNorm * 0.35);
+    return baseR * (1 + (rib + strataLedge) * (0.45 + 0.55 * (1 - hNorm)));
+  };
+  const rimHeightOffset = (ang: number): number => {
+    // Natural asymmetric eroded breach on one side of the caldera rim
+    const breach = Math.max(0, Math.cos(ang - (seed + 0.9))) ** 3 * -height * 0.095;
+    const crags = Math.sin(ang * 5 + seed) * height * 0.032 + Math.cos(ang * 9 - seed) * height * 0.018;
+    return breach + crags;
+  };
+
+  // Higher-resolution concave stratovolcano mesh
+  const coneGeo = new THREE.CylinderGeometry(rimRadius, radius * 1.08, height, 20, 10, false);
   const pos = coneGeo.attributes.position;
   const cols = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
-    const hNorm = (vy + height * 0.5) / height; // 0..1 bottom to summit
+    const hNorm = THREE.MathUtils.clamp((vy + height * 0.5) / height, 0, 1);
+    const radialDist = Math.hypot(vx, vz);
     const ang = Math.atan2(vz, vx);
-    const rib =
-      Math.sin(ang * 7 + hNorm * 3.1) * 0.072 +
-      Math.cos(ang * 13 - hNorm * 5.2) * 0.042 +
-      Math.sin(hNorm * 22) * 0.025;
-    const flare = hNorm < 0.25 ? 1 + (0.25 - hNorm) * 0.42 : 1;
-    const jag = (1 + rib) * flare;
-    pos.setX(i, vx * jag);
-    pos.setZ(i, vz * jag);
 
-    const ao = THREE.MathUtils.clamp(0.48 + hNorm * 0.48 + rib * 1.4, 0.35, 1.05);
-    const glowHeat = Math.max(0, hNorm - 0.78) * 1.8;
-    cols[i * 3] = Math.min(1.1, ao + glowHeat * 0.45);
-    cols[i * 3 + 1] = ao + glowHeat * 0.08;
-    cols[i * 3 + 2] = ao;
+    if (radialDist > 0.001) {
+      const targetR = surfaceRadiusAt(ang, hNorm);
+      // Scale caps proportionally while outer wall follows concave stratovolcano profile
+      const linR = rimRadius + (radius * 1.08 - rimRadius) * (1 - hNorm);
+      const ratio = radialDist / Math.max(0.001, linR);
+      const isOuter = ratio > 0.92;
+      const newR = isOuter ? targetR : targetR * ratio;
+      pos.setX(i, Math.cos(ang) * newR);
+      pos.setZ(i, Math.sin(ang) * newR);
+    }
+
+    const rimWarp = rimHeightOffset(ang) * Math.pow(hNorm, 2.2);
+    // Slight inward depression inside the caldera bowl
+    const insideBowl = hNorm > 0.98 && radialDist < rimRadius * 0.85 ? -height * 0.06 : 0;
+    pos.setY(i, vy + rimWarp + insideBowl);
+
+    const ao = THREE.MathUtils.clamp(0.46 + hNorm * 0.44 + Math.sin(ang * 6 + seed) * 0.08, 0.34, 1.02);
+    const glowHeat = Math.max(0, hNorm - 0.78) * 1.9;
+    cols[i * 3] = Math.min(1.12, ao + glowHeat * 0.5);
+    cols[i * 3 + 1] = ao + glowHeat * 0.1;
+    cols[i * 3 + 2] = ao * 0.96;
   }
   coneGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   coneGeo.computeVertexNormals();
@@ -6312,71 +6354,76 @@ export function createVolcanoModel(
   cone.receiveShadow = true;
   group.add(cone);
 
-  // Stepped Basalt Buttress Shelves around Lower Skirt
-  for (let b = 0; b < 8; b++) {
-    const ba = (b / 8) * Math.PI * 2 + 0.25;
-    const buttress = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(radius * 0.24, 1),
-      strataMat
-    );
-    buttress.scale.set(1.2, 0.85, 1.5);
-    buttress.position.set(
-      Math.cos(ba) * radius * 0.78,
-      height * 0.14,
-      Math.sin(ba) * radius * 0.78
-    );
-    buttress.rotation.y = ba;
+  // Irregular Basalt Buttress Shelves nestled organically into lower apron (no clockwork circle)
+  for (let b = 0; b < 9; b++) {
+    const jitter = Math.sin(b * 3.7 + seed * 2.1) * 0.24;
+    const ba = (b / 9) * Math.PI * 2 + jitter + seed;
+    const bRad = radius * (0.2 + ((b * 17) % 10) * 0.012);
+    const buttress = new THREE.Mesh(new THREE.DodecahedronGeometry(bRad, 1), strataMat);
+    const bp = buttress.geometry.attributes.position;
+    for (let vi = 0; vi < bp.count; vi++) {
+      const bx = bp.getX(vi);
+      const by = bp.getY(vi);
+      const bz = bp.getZ(vi);
+      const d = 0.82 + 0.32 * Math.abs(Math.sin(bx * 0.4 + bz * 0.3 + b));
+      bp.setXYZ(vi, bx * d, by * (0.68 + 0.22 * (by > 0 ? 1 : 0.4)), bz * d);
+    }
+    buttress.geometry.computeVertexNormals();
+    const sR = surfaceRadiusAt(ba, 0.12) * 0.86;
+    buttress.scale.set(1.35 + (b % 3) * 0.22, 0.72 + (b % 2) * 0.28, 1.45);
+    buttress.position.set(Math.cos(ba) * sR, height * (0.04 + (b % 3) * 0.03), Math.sin(ba) * sR);
+    buttress.rotation.set(0.1 * Math.sin(b), ba + 0.4, 0.1 * Math.cos(b));
     group.add(buttress);
   }
 
-  const craterRim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.24, radius * 0.048, 6, 12),
-    strataMat
-  );
-  craterRim.rotation.x = Math.PI / 2;
-  craterRim.position.y = height;
-  group.add(craterRim);
-
-  for (let sp = 0; sp < 6; sp++) {
-    const sa = (sp / 6) * Math.PI * 2 + 0.3;
-    const spire = new THREE.Mesh(
-      new THREE.ConeGeometry(radius * 0.06, height * 0.14, 5),
-      strataMat
+  // Organic Jagged Caldera Rim Outcrops hugging the undulating rim
+  for (let sp = 0; sp < 8; sp++) {
+    const sa = (sp / 8) * Math.PI * 2 + Math.sin(sp * 2.9 + seed) * 0.22;
+    const cragR = rimRadius * (0.24 + (sp % 3) * 0.09);
+    const cragH = height * (0.07 + (sp % 4) * 0.028);
+    const outcrop = new THREE.Mesh(new THREE.DodecahedronGeometry(cragR, 1), strataMat);
+    outcrop.scale.set(1.25, cragH / Math.max(0.5, cragR), 0.92);
+    const rPos = surfaceRadiusAt(sa, 0.98) * 0.96;
+    outcrop.position.set(
+      Math.cos(sa) * rPos,
+      height + rimHeightOffset(sa) - cragH * 0.15,
+      Math.sin(sa) * rPos
     );
-    spire.position.set(
-      Math.cos(sa) * radius * 0.24,
-      height + height * 0.04,
-      Math.sin(sa) * radius * 0.24
-    );
-    spire.rotation.z = -Math.cos(sa) * 0.18;
-    spire.rotation.x = Math.sin(sa) * 0.18;
-    group.add(spire);
+    outcrop.rotation.set(Math.sin(sa) * 0.2, sa + 0.7, -Math.cos(sa) * 0.2);
+    group.add(outcrop);
   }
 
+  const lavaPoolY = height - height * 0.065;
   const lavaPool = new THREE.Mesh(
-    new THREE.CircleGeometry(radius * 0.22, 12),
+    new THREE.CircleGeometry(rimRadius * 0.92, 16),
     magmaMat
   );
   lavaPool.rotation.x = -Math.PI / 2;
-  lavaPool.position.y = height - 0.15;
+  lavaPool.position.y = lavaPoolY;
   group.add(lavaPool);
 
-  // Glowing Lava Fissure Streams Flowing Down Slope
+  // Surface-hugging Lava Fissure Streams Flowing Strictly Down the Displaced Stratovolcano Flanks
   for (let s = 0; s < 5; s++) {
-    const a = (s / 5) * Math.PI * 2 + 0.4;
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(Math.cos(a) * radius * 0.22, height - 0.1, Math.sin(a) * radius * 0.22),
-      new THREE.Vector3(Math.cos(a + 0.12) * radius * 0.45, height * 0.62, Math.sin(a + 0.12) * radius * 0.45),
-      new THREE.Vector3(Math.cos(a - 0.08) * radius * 0.76, height * 0.22, Math.sin(a - 0.08) * radius * 0.76),
-    ]);
+    const baseAng = s === 0 ? seed + 0.9 : (s / 5) * Math.PI * 2 + 0.35 + seed * 0.6;
+    const pts: THREE.Vector3[] = [];
+    const steps = 8;
+    for (let st = 0; st <= steps; st++) {
+      const f = st / steps;
+      const hN = THREE.MathUtils.lerp(0.95, 0.08, f);
+      const ang = baseAng + Math.sin(f * Math.PI * 2.2 + s * 1.4) * 0.12;
+      const rr = surfaceRadiusAt(ang, hN) + radius * 0.012;
+      const yy = hN * height + rimHeightOffset(ang) * Math.pow(hN, 2.2);
+      pts.push(new THREE.Vector3(Math.cos(ang) * rr, yy, Math.sin(ang) * rr));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
     const lavaStream = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 22, radius * 0.024, 7, false),
+      new THREE.TubeGeometry(curve, 24, radius * 0.022, 6, false),
       magmaMat
     );
     group.add(lavaStream);
   }
 
-  return { group, craterTopY: baseY - 0.6 + height };
+  return { group, craterTopY: baseY + lavaPoolY };
 }
 
 export function createBlackMountainModel(
@@ -6385,53 +6432,86 @@ export function createBlackMountainModel(
   radius: number,
   height: number,
   seed: number,
-  textures?: ProceduralTextures
+  textures?: ProceduralTextures,
+  baseYOverride?: number
 ): THREE.Group {
   const group = new THREE.Group();
-  group.position.set(x, groundHeightAt(x, z) - 0.8, z);
+  const baseY = baseYOverride ?? groundHeightAt(x, z) - 0.8;
+  group.position.set(x, baseY, z);
 
   const obsidianMat = new THREE.MeshStandardMaterial({
     map: textures?.rockCliff ?? textures?.darkBasalt ?? null,
     normalMap: textures?.rockCliffNormal ?? textures?.darkBasaltNormal ?? null,
-    normalScale: new THREE.Vector2(1.05, 1.05),
+    normalScale: new THREE.Vector2(1.12, 1.12),
     vertexColors: true,
-    color: 0x26232b,
+    color: 0x2c2831,
     roughness: 0.92,
-    metalness: 0.06,
+    metalness: 0.05,
   });
 
-  const peakCount = 3;
-  for (let p = 0; p < peakCount; p++) {
-    const pr = radius * (p === 0 ? 1.0 : 0.68);
-    const ph = height * (p === 0 ? 1.0 : 0.72 + ((seed + p) % 3) * 0.1);
-    const peakGeo = new THREE.ConeGeometry(pr, ph, 8, 4);
+  // 4 asymmetric ridged massif spurs (flared base, sharp arête ribs, rugged ridge crest — no bare cone pyramids)
+  const peakConfigs: Array<{ rMul: number; hMul: number; distMul: number; angOff: number; topMul: number }> = [
+    { rMul: 1.0, hMul: 1.0, distMul: 0.0, angOff: 0.0, topMul: 0.09 },
+    { rMul: 0.72, hMul: 0.78 + (Math.sin(seed * 2.1) * 0.08), distMul: 0.44, angOff: 1.4, topMul: 0.12 },
+    { rMul: 0.66, hMul: 0.66 + (Math.cos(seed * 3.3) * 0.08), distMul: 0.48, angOff: 3.6, topMul: 0.14 },
+    { rMul: 0.56, hMul: 0.52 + (Math.sin(seed * 4.7) * 0.06), distMul: 0.56, angOff: 5.1, topMul: 0.18 },
+  ];
+
+  for (let p = 0; p < peakConfigs.length; p++) {
+    const pc = peakConfigs[p];
+    const pr = radius * pc.rMul;
+    const ph = height * pc.hMul;
+    const peakGeo = new THREE.CylinderGeometry(pr * pc.topMul, pr * 1.1, ph, 16, 8, false);
     const pPos = peakGeo.attributes.position;
     const pCols = new Float32Array(pPos.count * 3);
+    const stretchX = 0.86 + Math.abs(Math.sin(seed + p * 1.7)) * 0.34;
+    const stretchZ = 0.82 + Math.abs(Math.cos(seed * 1.3 + p * 2.3)) * 0.36;
+
     for (let vi = 0; vi < pPos.count; vi++) {
       const vx = pPos.getX(vi);
       const vy = pPos.getY(vi);
       const vz = pPos.getZ(vi);
-      const hNorm = (vy + ph * 0.5) / ph;
+      const hNorm = THREE.MathUtils.clamp((vy + ph * 0.5) / ph, 0, 1);
       const ang = Math.atan2(vz, vx);
-      const ridge =
-        Math.sin(ang * 5 + seed + p + hNorm * 2.4) * 0.14 +
-        Math.cos(ang * 9 - hNorm * 3.8 + seed) * 0.08;
-      const radialDisp = 1 + ridge * (1 - hNorm * 0.45);
-      pPos.setX(vi, vx * radialDisp);
-      pPos.setZ(vi, vz * radialDisp);
-      const ao = THREE.MathUtils.clamp(0.45 + hNorm * 0.52 + ridge * 0.9, 0.32, 1.05);
-      pCols[vi * 3] = ao;
-      pCols[vi * 3 + 1] = ao;
-      pCols[vi * 3 + 2] = ao;
+
+      // Concave mountain slope + broad talus flare at foot
+      const linR = pr * pc.topMul + (pr * 1.1 - pr * pc.topMul) * (1 - hNorm);
+      const targetProfile =
+        pr * pc.topMul + (pr * 1.1 - pr * pc.topMul) * Math.pow(Math.max(0, 1 - hNorm), 1.34);
+      const rNow = Math.hypot(vx, vz);
+      const scaleProfile = rNow > 0.001 && rNow / Math.max(0.001, linR) > 0.8 ? targetProfile / linR : 1.0;
+
+      // Multi-octave ridged diagonal arêtes & carved couloirs
+      const r1 = 1 - Math.abs(Math.sin(ang * 3 + seed + p * 1.5 + hNorm * 1.9));
+      const r2 = 1 - Math.abs(Math.cos(ang * 7 - hNorm * 3.2 + seed * 1.7));
+      const r3 = Math.sin(ang * 11 + hNorm * 5.6 + p) * 0.5;
+      const ridge = (r1 * r1 * 0.24 + r2 * r2 * 0.14 + r3 * 0.06 - 0.11) * (0.35 + 0.65 * (1 - hNorm * 0.5));
+      const radialDisp = scaleProfile * (1 + ridge);
+
+      pPos.setX(vi, vx * radialDisp * stretchX);
+      pPos.setZ(vi, vz * radialDisp * stretchZ);
+      // Asymmetric jagged ridge crown instead of a flat disc top
+      const crestJagged =
+        hNorm > 0.72
+          ? (Math.sin(ang * 3 + seed + p) * 0.06 + Math.cos(ang * 5 - p) * 0.03) * ph * (hNorm - 0.72) * 3.4
+          : 0;
+      pPos.setY(vi, vy + crestJagged);
+
+      const ao = THREE.MathUtils.clamp(0.42 + hNorm * 0.48 + ridge * 1.1, 0.30, 1.05);
+      const strata = 0.92 + 0.12 * Math.sin(hNorm * 18.0 + ang * 2.0);
+      pCols[vi * 3] = ao * strata;
+      pCols[vi * 3 + 1] = ao * strata;
+      pCols[vi * 3 + 2] = ao * strata * 1.03;
     }
     peakGeo.setAttribute('color', new THREE.BufferAttribute(pCols, 3));
     peakGeo.computeVertexNormals();
 
     const peak = new THREE.Mesh(peakGeo, obsidianMat);
-    const ox = p === 0 ? 0 : Math.cos(seed + p * 2.1) * radius * 0.52;
-    const oz = p === 0 ? 0 : Math.sin(seed + p * 2.1) * radius * 0.52;
+    const ox = Math.cos(seed + pc.angOff) * radius * pc.distMul;
+    const oz = Math.sin(seed + pc.angOff) * radius * pc.distMul;
     peak.position.set(ox, ph * 0.5, oz);
-    peak.rotation.y = seed + p * 1.1;
+    peak.rotation.y = seed + p * 0.9;
+    peak.receiveShadow = true;
     group.add(peak);
   }
   return group;
@@ -9487,12 +9567,18 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
   const goldMat = new THREE.MeshPhysicalMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
+    normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: textures.armorRoughness,
     metalnessMap: textures.armorMetalness,
-    color: 0xf2c249,
-    roughness: 0.24,
-    metalness: 0.94,
-    clearcoat: 0.38,
+    color: 0xf4c54e,
+    roughness: 0.22,
+    metalness: 0.95,
+    ior: 1.68,
+    specularIntensity: 1.0,
+    anisotropy: 0.72,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.38,
   });
   const rubyMat = new THREE.MeshPhysicalMaterial({
     color: 0xe5243b,
@@ -10683,8 +10769,181 @@ export function createColossalGoldenArcherMonument(
   statuePlinth.castShadow = true;
   root.add(statuePlinth);
 
-  // Colossal 24-meter Gilded Warrior Archer Hero Figure aiming toward the horizon
+  // Colossal 24-meter Gilded Warrior Archer Hero Figure in an exact classical archery aiming pose
   const hero = createLordRamModel(textures);
+  if (hero.contactShadow) hero.contactShadow.visible = false;
+  if (hero.bowGroup) hero.bowGroup.visible = false;
+  if (hero.backBowGroup) hero.backBowGroup.visible = false;
+
+  // 1. Classical Alidha Archery Side-Stance: left foot & shoulder aimed toward +Z target, right foot braced back
+  hero.leftLeg.rotation.set(-0.28, 0.08, -0.09);
+  hero.leftKnee.rotation.x = 0.24;
+  hero.leftAnkle.rotation.x = 0.04;
+  hero.rightLeg.rotation.set(0.24, -0.14, 0.11);
+  hero.rightKnee.rotation.x = 0.18;
+  hero.rightAnkle.rotation.x = -0.32;
+
+  hero.torso.rotation.order = 'YXZ';
+  hero.torso.rotation.set(0.04, 0.56, 0);
+  if (hero.headGroup) {
+    hero.headGroup.rotation.order = 'YXZ';
+    hero.headGroup.rotation.set(-0.04, -0.54, 0);
+  }
+
+  // Extended left bow arm pointing straight forward toward +Z horizon
+  hero.leftArm.rotation.order = 'YXZ';
+  hero.leftArm.rotation.set(-1.58, -0.54, -0.08);
+  hero.leftElbow.rotation.set(-0.08, 0, 0);
+
+  // Drawn right arm pulled back beside right cheek/jaw along the aiming line
+  hero.rightArm.rotation.order = 'YXZ';
+  hero.rightArm.rotation.set(-1.38, -0.62, -0.44);
+  hero.rightElbow.rotation.set(-1.74, 0.34, 0.22);
+
+  hero.root.updateMatrixWorld(true);
+
+  const bowHandPos = new THREE.Vector3();
+  const drawHandPos = new THREE.Vector3();
+  if (hero.leftHandAnchor) {
+    hero.leftHandAnchor.getWorldPosition(bowHandPos);
+  } else {
+    hero.leftElbow.getWorldPosition(bowHandPos);
+  }
+  if (hero.rightHandAnchor) {
+    hero.rightHandAnchor.getWorldPosition(drawHandPos);
+  } else {
+    hero.rightElbow.getWorldPosition(drawHandPos);
+  }
+  hero.root.worldToLocal(bowHandPos);
+  hero.root.worldToLocal(drawHandPos);
+
+  const aimDir = new THREE.Vector3().subVectors(bowHandPos, drawHandPos);
+  if (aimDir.lengthSq() < 1e-5) {
+    aimDir.set(0, 0.06, 1);
+  }
+  aimDir.normalize();
+
+  // 2. Upright Sharnga Dhanush Bow seated cleanly in Ram's left hand grip, angled along aimDir
+  const aimUp = new THREE.Vector3(0, 1, 0);
+  const aimRight = new THREE.Vector3().crossVectors(aimUp, aimDir).normalize();
+  const orthoUp = new THREE.Vector3().crossVectors(aimDir, aimRight).normalize();
+  const bowBasis = new THREE.Matrix4().makeBasis(aimRight, orthoUp, aimDir);
+
+  const monumentBow = new THREE.Group();
+  monumentBow.position.copy(bowHandPos);
+  monumentBow.quaternion.setFromRotationMatrix(bowBasis);
+  monumentBow.rotateZ(0.12); // Subtle natural 7-deg archer cant
+
+  const topTipLocal = new THREE.Vector3(0, 0.62, -0.22);
+  const botTipLocal = new THREE.Vector3(0, -0.62, -0.22);
+  const bowLimbCurve = new THREE.CatmullRomCurve3([
+    topTipLocal,
+    new THREE.Vector3(0, 0.46, -0.07),
+    new THREE.Vector3(0, 0.28, 0.05),
+    new THREE.Vector3(0, 0.09, 0.01),
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, -0.09, 0.01),
+    new THREE.Vector3(0, -0.28, 0.05),
+    new THREE.Vector3(0, -0.46, -0.07),
+    botTipLocal,
+  ]);
+  const bowLimb = new THREE.Mesh(
+    new THREE.TubeGeometry(bowLimbCurve, 20, 0.018, 8, false),
+    gildedBronzeMat
+  );
+  monumentBow.add(bowLimb);
+
+  const gripWrap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.16, 10),
+    gildedBronzeMat
+  );
+  monumentBow.add(gripWrap);
+
+  [-1, 1].forEach((endSign) => {
+    const tipHorn = new THREE.Mesh(
+      new THREE.ConeGeometry(0.019, 0.075, 8),
+      gildedBronzeMat
+    );
+    tipHorn.position.set(0, endSign * 0.64, -0.24);
+    tipHorn.rotation.x = endSign * -1.05;
+    monumentBow.add(tipHorn);
+  });
+
+  // Compute exact draw hand position in monumentBow local space so string & arrow nock meet the right fingers
+  hero.root.add(monumentBow);
+  hero.root.updateMatrixWorld(true);
+  const nockWorld = new THREE.Vector3();
+  if (hero.rightHandAnchor) {
+    hero.rightHandAnchor.getWorldPosition(nockWorld);
+  } else {
+    hero.rightElbow.getWorldPosition(nockWorld);
+  }
+  const nockLocal = monumentBow.worldToLocal(nockWorld.clone());
+
+  // 3. Taut 3D Drawn Bowstring V-segments (top tip -> draw hand nock -> bottom tip)
+  const addStringSegment = (a: THREE.Vector3, b: THREE.Vector3) => {
+    const segDir = new THREE.Vector3().subVectors(b, a);
+    const segLen = segDir.length();
+    if (segLen < 1e-4) return;
+    const segMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0048, 0.0048, segLen, 6),
+      gildedBronzeMat
+    );
+    segMesh.position.copy(a).add(b).multiplyScalar(0.5);
+    segMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segDir.normalize());
+    monumentBow.add(segMesh);
+  };
+  addStringSegment(topTipLocal, nockLocal);
+  addStringSegment(nockLocal, botTipLocal);
+
+  // 4. Sculpted Golden Arrow anchored from right hand nock straight across the left bow shelf
+  const arrowRestLocal = new THREE.Vector3(0.014, 0.038, 0.02);
+  const arrowVec = new THREE.Vector3().subVectors(arrowRestLocal, nockLocal);
+  const drawDist = arrowVec.length();
+  const arrowDirLocal = arrowVec.clone().normalize();
+  const arrowTotalLen = drawDist + 0.36;
+
+  const drawnArrow = new THREE.Group();
+  drawnArrow.position.copy(nockLocal);
+  drawnArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), arrowDirLocal);
+
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0075, 0.0075, arrowTotalLen, 8),
+    gildedBronzeMat
+  );
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.z = arrowTotalLen * 0.5;
+  drawnArrow.add(shaft);
+
+  const arrowHead = new THREE.Mesh(
+    new THREE.ConeGeometry(0.024, 0.095, 6),
+    gildedBronzeMat
+  );
+  arrowHead.rotation.x = Math.PI / 2;
+  arrowHead.position.z = arrowTotalLen + 0.042;
+  drawnArrow.add(arrowHead);
+
+  const collar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, 0.022, 8),
+    gildedBronzeMat
+  );
+  collar.rotation.x = Math.PI / 2;
+  collar.position.z = arrowTotalLen - 0.008;
+  drawnArrow.add(collar);
+
+  for (let v = 0; v < 3; v++) {
+    const va = (v / 3) * Math.PI * 2;
+    const vane = new THREE.Mesh(
+      new THREE.BoxGeometry(0.0035, 0.026, 0.11),
+      gildedBronzeMat
+    );
+    vane.position.set(Math.sin(va) * 0.014, Math.cos(va) * 0.014, 0.07);
+    vane.rotation.z = -va;
+    drawnArrow.add(vane);
+  }
+  monumentBow.add(drawnArrow);
+
+  // Unify gilded bronze monument material across hero figure, bow, string & arrow
   hero.root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -10692,17 +10951,6 @@ export function createColossalGoldenArcherMonument(
     mesh.castShadow = true;
     mesh.receiveShadow = true;
   });
-  if (hero.contactShadow) hero.contactShadow.visible = false;
-  if (hero.bowGroup) hero.bowGroup.visible = true;
-  if (hero.backBowGroup) hero.backBowGroup.visible = false;
-  // Heroic drawn-bow stance
-  hero.leftArm.rotation.set(-1.32, 0, 0.14);
-  hero.leftElbow.rotation.x = -0.22;
-  hero.rightArm.rotation.set(-0.92, 0, -0.18);
-  hero.rightElbow.rotation.x = -1.28;
-  hero.leftLeg.rotation.set(-0.24, 0, -0.08);
-  hero.rightLeg.rotation.set(0.22, 0, 0.08);
-  hero.rightKnee.rotation.x = 0.22;
 
   hero.root.position.set(0, 10.5, 0);
   hero.root.scale.setScalar(11.5);
@@ -10720,26 +10968,44 @@ export function createFloatingCelestialIsland(
   const cliffMat = new THREE.MeshStandardMaterial({
     map: textures.rockCliff,
     normalMap: textures.rockCliffNormal,
+    normalScale: new THREE.Vector2(1.15, 1.15),
     color: 0x69706a,
-    roughness: 0.88,
-    metalness: 0.06,
+    roughness: 0.86,
+    metalness: 0.08,
+    envMapIntensity: 0.96,
   });
   const mossCapMat = new THREE.MeshStandardMaterial({
     map: textures.foliage,
-    color: 0x2f7036,
-    roughness: 0.78,
+    normalMap: textures.grassNormal,
+    roughnessMap: textures.grassRoughness,
+    color: 0x32753a,
+    roughness: 0.76,
+    envMapIntensity: 0.98,
   });
   const goldMat = new THREE.MeshPhysicalMaterial({
     map: textures.armorMetal,
-    color: 0xf4c44e,
-    roughness: 0.28,
-    metalness: 0.9,
+    normalMap: textures.armorNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: textures.armorRoughness,
+    metalnessMap: textures.armorMetalness,
+    color: 0xf5c852,
+    roughness: 0.22,
+    metalness: 0.94,
+    ior: 1.66,
+    anisotropy: 0.72,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.42,
   });
-  const sandstoneMat = new THREE.MeshStandardMaterial({
+  const sandstoneMat = new THREE.MeshPhysicalMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
-    color: 0xe2bc84,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: textures.sandstoneRoughness,
+    color: 0xe6c088,
     roughness: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 1.08,
   });
 
   // Inverted faceted rock spire underside

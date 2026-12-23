@@ -7,6 +7,7 @@ import {
   BrahmaTrialStage,
   DemonVariant,
   EnemySummonWarning,
+  QualityTier,
 } from '../types/world';
 import {
   ASTRA_CHALLENGE_LOCATIONS,
@@ -47,7 +48,7 @@ export interface QuestEngineBridge {
   getTaggedEnemyInfo: (tag: string) => { id: string; x: number; y: number; z: number; hp: number; maxHp: number } | null;
   stunEnemyById: (id: string, sec: number) => void;
   getParticleScale: () => number;
-  getQualityTier: () => 'HIGH' | 'MEDIUM' | 'LOW';
+  getQualityTier: () => QualityTier;
   triggerCameraShake: (amount: number) => void;
 }
 

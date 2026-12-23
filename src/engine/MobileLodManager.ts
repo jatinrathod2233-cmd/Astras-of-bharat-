@@ -29,7 +29,7 @@ export class MobileLodAssetCache {
   public readonly octCylinderGeo: THREE.CylinderGeometry;
   public readonly coneSixGeo: THREE.ConeGeometry;
   public readonly discGeo: THREE.CircleGeometry;
-  public readonly hexPeakGeo: THREE.ConeGeometry;
+  public readonly hexPeakGeo: THREE.CylinderGeometry;
 
   constructor(textures: ProceduralTextures) {
     this.unitBoxGeo = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
@@ -37,7 +37,28 @@ export class MobileLodAssetCache {
     this.octCylinderGeo = this.trackGeo(new THREE.CylinderGeometry(0.85, 1.0, 1, 6));
     this.coneSixGeo = this.trackGeo(new THREE.ConeGeometry(1.0, 1.0, 6));
     this.discGeo = this.trackGeo(new THREE.CircleGeometry(1, 8));
-    this.hexPeakGeo = this.trackGeo(new THREE.ConeGeometry(1, 1, 6));
+    // Organic asymmetric ridged alpine LOD silhouette instead of bare 6-sided cone
+    const farPeakGeo = new THREE.CylinderGeometry(0.09, 1.08, 1.0, 12, 4, false);
+    const fpPos = farPeakGeo.attributes.position;
+    for (let i = 0; i < fpPos.count; i++) {
+      const vx = fpPos.getX(i);
+      const vy = fpPos.getY(i);
+      const vz = fpPos.getZ(i);
+      const hNorm = Math.max(0, Math.min(1, vy + 0.5));
+      const ang = Math.atan2(vz, vx);
+      const rNow = Math.hypot(vx, vz);
+      const linR = 0.09 + (1.08 - 0.09) * (1 - hNorm);
+      const curveR = 0.09 + (1.08 - 0.09) * Math.pow(1 - hNorm, 1.32);
+      const profileScale = rNow > 0.001 ? curveR / Math.max(0.001, linR) : 1;
+      const ridge =
+        1 +
+        (1 - Math.abs(Math.sin(ang * 3 + hNorm * 1.9))) * 0.22 * (1 - hNorm * 0.4) +
+        Math.cos(ang * 6 - hNorm * 3.1) * 0.08;
+      fpPos.setX(i, vx * profileScale * ridge);
+      fpPos.setZ(i, vz * profileScale * ridge);
+    }
+    farPeakGeo.computeVertexNormals();
+    this.hexPeakGeo = this.trackGeo(farPeakGeo);
 
     this.templeStoneMat = this.trackMat(
       new THREE.MeshPhysicalMaterial({
@@ -428,27 +449,41 @@ export function wrapVolcanoWithLod(
   z: number,
   radius: number,
   height: number,
-  cache: MobileLodAssetCache
+  cache: MobileLodAssetCache,
+  baseYOverride?: number
 ): THREE.LOD {
   const lod = new THREE.LOD();
-  const baseY = groundHeightAt(x, z);
-  lod.position.set(x, baseY - 0.6, z);
+  const baseY = baseYOverride ?? groundHeightAt(x, z) - 0.6;
+  lod.position.set(x, baseY, z);
 
   fullGroup.position.set(0, 0, 0);
   lod.addLevel(fullGroup, 0);
 
   const farGroup = new THREE.Group();
-  const coarseConeGeo = cache.trackGeo(
-    new THREE.CylinderGeometry(radius * 0.23, radius, height, 8, 1, false)
-  );
-  const coarseCone = new THREE.Mesh(coarseConeGeo, cache.volcanoRockMat);
+  const coarseConeGeo = new THREE.CylinderGeometry(radius * 0.24, radius * 1.08, height, 12, 4, false);
+  const cPos = coarseConeGeo.attributes.position;
+  for (let i = 0; i < cPos.count; i++) {
+    const vx = cPos.getX(i);
+    const vy = cPos.getY(i);
+    const vz = cPos.getZ(i);
+    const hNorm = Math.max(0, Math.min(1, (vy + height * 0.5) / height));
+    const linR = radius * 0.24 + (radius * 1.08 - radius * 0.24) * (1 - hNorm);
+    const curveR = radius * 0.24 + (radius * 1.08 - radius * 0.24) * Math.pow(1 - hNorm, 1.38);
+    const ang = Math.atan2(vz, vx);
+    const rib = 1 + Math.sin(ang * 6 + hNorm * 2.5) * 0.08 * (1 - hNorm * 0.4);
+    const sc = (curveR / Math.max(0.001, linR)) * rib;
+    cPos.setX(i, vx * sc);
+    cPos.setZ(i, vz * sc);
+  }
+  coarseConeGeo.computeVertexNormals();
+  const coarseCone = new THREE.Mesh(cache.trackGeo(coarseConeGeo), cache.volcanoRockMat);
   coarseCone.position.y = height * 0.5;
   farGroup.add(coarseCone);
 
   const caldera = new THREE.Mesh(cache.discGeo, cache.volcanoMagmaMat);
   caldera.rotation.x = -Math.PI / 2;
   caldera.scale.setScalar(radius * 0.22);
-  caldera.position.y = height - 0.1;
+  caldera.position.y = height - height * 0.06;
   farGroup.add(caldera);
 
   lod.addLevel(farGroup, 245);
@@ -466,10 +501,11 @@ export function wrapBlackMountainWithLod(
   height: number,
   seed: number,
   cache: MobileLodAssetCache,
-  farMat?: THREE.Material
+  farMat?: THREE.Material,
+  baseYOverride?: number
 ): THREE.LOD {
   const lod = new THREE.LOD();
-  lod.position.set(x, groundHeightAt(x, z) - 0.8, z);
+  lod.position.set(x, baseYOverride ?? groundHeightAt(x, z) - 0.8, z);
 
   fullGroup.position.set(0, 0, 0);
   lod.addLevel(fullGroup, 0);
@@ -547,4 +583,45 @@ export function computeEntityLodTier(
   if (distSq <= medDistSq) return 'MEDIUM';
   if (distSq <= farDistSq) return 'FAR';
   return 'CULLED';
+}
+
+/**
+ * Returns a LOD transition distance multiplier derived from the active graphics tier.
+ * Lower tiers switch static structures, volcanoes, and forest sectors to lightweight silhouettes sooner
+ * for smooth FPS; ULTRA/EXTREME extend full-detail geometry significantly farther toward the horizon.
+ */
+export function getLodBiasForTier(tier: string): number {
+  switch (tier) {
+    case 'EXTREME':
+      return 1.75;
+    case 'ULTRA':
+      return 1.35;
+    case 'HIGH':
+      return 1.0;
+    case 'MEDIUM':
+      return 0.85;
+    case 'LOW':
+    default:
+      return 0.62;
+  }
+}
+
+/**
+ * Caches a THREE.LOD's original level distances once and applies a tier bias in-place
+ * without allocating objects during runtime quality switches or frame updates.
+ */
+export function applyLodDistanceBias(lod: THREE.LOD, bias: number): void {
+  const levels = lod.levels;
+  let baseDists = lod.userData._lodBaseDistances as number[] | undefined;
+  if (!baseDists || baseDists.length !== levels.length) {
+    baseDists = new Array<number>(levels.length);
+    for (let i = 0; i < levels.length; i++) {
+      baseDists[i] = levels[i].distance;
+    }
+    lod.userData._lodBaseDistances = baseDists;
+  }
+  const safeBias = Math.max(0.4, bias);
+  for (let i = 0; i < levels.length; i++) {
+    levels[i].distance = baseDists[i] * safeBias;
+  }
 }

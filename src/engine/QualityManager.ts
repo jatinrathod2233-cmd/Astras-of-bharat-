@@ -68,6 +68,8 @@ const TIER_RANK: Record<QualityTier, number> = {
   LOW: 0,
   MEDIUM: 1,
   HIGH: 2,
+  ULTRA: 3,
+  EXTREME: 4,
 };
 
 export interface FrameScaleAdjustment {
@@ -89,11 +91,24 @@ function clampTierToCeiling(
 }
 
 function isValidTier(v: unknown): v is QualityTier {
-  return v === 'HIGH' || v === 'MEDIUM' || v === 'LOW';
+  return (
+    v === 'EXTREME' ||
+    v === 'ULTRA' ||
+    v === 'HIGH' ||
+    v === 'MEDIUM' ||
+    v === 'LOW'
+  );
 }
 
 function isValidMode(v: unknown): v is QualityMode {
-  return v === 'AUTO' || v === 'HIGH' || v === 'MEDIUM' || v === 'LOW';
+  return (
+    v === 'AUTO' ||
+    v === 'EXTREME' ||
+    v === 'ULTRA' ||
+    v === 'HIGH' ||
+    v === 'MEDIUM' ||
+    v === 'LOW'
+  );
 }
 
 export function detectDeviceCapabilities(
@@ -129,6 +144,85 @@ export function buildQualityProfile(
   const maxSamples = envelope?.maxSamples ?? 4;
   const msaaHigh = isSoftwareGl ? 0 : Math.min(4, maxSamples || 4);
   const msaaLow = isSoftwareGl ? 0 : Math.min(2, maxSamples || 2);
+
+  if (tier === 'EXTREME' && !isSoftwareGl) {
+    const texSize: TextureResolutionTier = maxTex >= 4096 ? 2048 : 1024;
+    const keyShadow = Math.min(maxTex, 4096);
+    return {
+      tier: 'EXTREME',
+      pixelRatioCap: isMobile ? 2.5 : 3.0,
+      keyShadowSize: keyShadow,
+      shadowFrustumHalf: 42,
+      shadowType: THREE.PCFSoftShadowMap,
+      shadowsEnabled: true,
+      torchShadowSize: Math.min(maxTex, 1024),
+      torchShadowEnabled: true,
+      maxActiveNightLamps: isMobile ? 4 : 8,
+      composerSamples: msaaHigh,
+      composerHalfFloat: true,
+      underwaterScale: 1.0,
+      postProcessScale: 1.0,
+      sharpnessFactor: 1.0,
+      edgeEnhanceIntensity: 1.0,
+      smoothFilterStrength: 0.0,
+      toneMapping: THREE.ACESFilmicToneMapping,
+      particleScale: isMobile ? 1.15 : 1.5,
+      cameraFar: 5200,
+      fogFarScale: 0.0,
+      textureSize: texSize,
+      anisotropyCap: 16,
+      skipNonEssentialMipmaps: false,
+      distanceCullScale: isMobile ? 3.2 : 4.5,
+      shaderLevel: 'FULL',
+      allowEnvIbl: true,
+      vramBudgetMb,
+      bloomEnabled: true,
+      motionBlurEnabled: false,
+      cloudDetailEnabled: true,
+      waterfallDetailEnabled: true,
+      shaderSlopeBlendEnabled: true,
+    };
+  }
+
+  if (tier === 'ULTRA' && !isSoftwareGl) {
+    const texSize: TextureResolutionTier =
+      vramBudgetMb >= 280 && maxTex >= 4096 ? 2048 : 1024;
+    const keyShadow = Math.min(maxTex, isMobile ? 2048 : 4096);
+    return {
+      tier: 'ULTRA',
+      pixelRatioCap: isMobile ? 2.5 : 3.0,
+      keyShadowSize: keyShadow,
+      shadowFrustumHalf: isMobile ? 30 : 36,
+      shadowType: THREE.PCFSoftShadowMap,
+      shadowsEnabled: true,
+      torchShadowSize: Math.min(maxTex, 1024),
+      torchShadowEnabled: true,
+      maxActiveNightLamps: isMobile ? 4 : 6,
+      composerSamples: msaaHigh,
+      composerHalfFloat: true,
+      underwaterScale: 1.0,
+      postProcessScale: 1.0,
+      sharpnessFactor: 1.0,
+      edgeEnhanceIntensity: 1.0,
+      smoothFilterStrength: 0.0,
+      toneMapping: THREE.ACESFilmicToneMapping,
+      particleScale: isMobile ? 1.0 : 1.25,
+      cameraFar: 4800,
+      fogFarScale: 0.0,
+      textureSize: texSize,
+      anisotropyCap: 16,
+      skipNonEssentialMipmaps: false,
+      distanceCullScale: isMobile ? 2.8 : 3.8,
+      shaderLevel: 'FULL',
+      allowEnvIbl: true,
+      vramBudgetMb,
+      bloomEnabled: true,
+      motionBlurEnabled: false,
+      cloudDetailEnabled: true,
+      waterfallDetailEnabled: true,
+      shaderSlopeBlendEnabled: true,
+    };
+  }
 
   if (tier === 'HIGH' && !isSoftwareGl) {
     const texSize: TextureResolutionTier =
@@ -452,18 +546,30 @@ export class QualityManager {
    * Emergency GPU pressure relief triggered after a WebGL context loss so restored contexts
    * allocate lighter render targets, shadow maps, and pixel ratios instead of crash-looping.
    */
+  private getNextLowerTier(tier: QualityTier): QualityTier | null {
+    if (tier === 'EXTREME') return 'ULTRA';
+    if (tier === 'ULTRA') return 'HIGH';
+    if (tier === 'HIGH') return 'MEDIUM';
+    if (tier === 'MEDIUM') return 'LOW';
+    return null;
+  }
+
+  private getNextHigherTier(tier: QualityTier): QualityTier | null {
+    if (tier === 'LOW') return 'MEDIUM';
+    if (tier === 'MEDIUM') return 'HIGH';
+    if (tier === 'HIGH') return 'ULTRA';
+    if (tier === 'ULTRA') return 'EXTREME';
+    return null;
+  }
+
   public stepDownOnContextLoss(): boolean {
     this.memoryLockedUpgrades = true;
     this.thermalSteppedDownCount = Math.min(4, this.thermalSteppedDownCount + 1);
     this.thermalLockTimer = Math.max(this.thermalLockTimer, 45.0);
-    if (this.activeTier === 'HIGH') {
-      this.applyTierInternal('MEDIUM');
-      this.resetFrameMetrics(8.0);
-      return true;
-    }
-    if (this.activeTier === 'MEDIUM') {
-      this.applyTierInternal('LOW');
-      this.resetFrameMetrics(10.0);
+    const lower = this.getNextLowerTier(this.activeTier);
+    if (lower) {
+      this.applyTierInternal(lower);
+      this.resetFrameMetrics(lower === 'LOW' ? 10.0 : 8.0);
       return true;
     }
     this.resetFrameMetrics(8.0);
@@ -494,15 +600,11 @@ export class QualityManager {
     ) {
       this.thermalSteppedDownCount = Math.min(4, this.thermalSteppedDownCount + 1);
       this.thermalLockTimer = Math.max(this.thermalLockTimer, 40.0);
-      if (this.activeTier === 'HIGH') {
-        this.applyTierInternal('MEDIUM');
-        this.resetFrameMetrics(8.0);
-        return 'MEDIUM';
-      }
-      if (this.activeTier === 'MEDIUM') {
-        this.applyTierInternal('LOW');
-        this.resetFrameMetrics(10.0);
-        return 'LOW';
+      const lower = this.getNextLowerTier(this.activeTier);
+      if (lower) {
+        this.applyTierInternal(lower);
+        this.resetFrameMetrics(lower === 'LOW' ? 10.0 : 8.0);
+        return lower;
       }
     }
     return null;
@@ -529,17 +631,12 @@ export class QualityManager {
     const lockDuration = Math.min(90, 22 * this.thermalSteppedDownCount);
     this.thermalLockTimer = Math.max(this.thermalLockTimer, lockDuration);
 
-    if (this.activeTier === 'HIGH') {
+    const lower = this.getNextLowerTier(this.activeTier);
+    if (lower) {
       this.dynamicResScale = 1.0;
-      this.applyTierInternal('MEDIUM');
+      this.applyTierInternal(lower);
       this.resetFrameMetrics(6.5);
-      return 'MEDIUM';
-    }
-    if (this.activeTier === 'MEDIUM') {
-      this.dynamicResScale = 1.0;
-      this.applyTierInternal('LOW');
-      this.resetFrameMetrics(6.5);
-      return 'LOW';
+      return lower;
     }
     this.lowFpsAccum = 0;
     this.thermalSpikeAccum = 0;
@@ -677,17 +774,9 @@ export class QualityManager {
       this.highFpsAccum += rawDtSec;
       this.lowFpsAccum = Math.max(0, this.lowFpsAccum - rawDtSec * 2.0);
       if (this.highFpsAccum >= 9.5) {
-        if (this.activeTier === 'LOW') {
-          const next = clampTierToCeiling('MEDIUM', this.envelope.maxSafeTier);
-          if (next !== this.activeTier) {
-            this.applyTierInternal(next);
-            this.resetFrameMetrics(8.5);
-            this.frameResult.tierChanged = next;
-            return this.frameResult;
-          }
-        }
-        if (this.activeTier === 'MEDIUM') {
-          const next = clampTierToCeiling('HIGH', this.envelope.maxSafeTier);
+        const higher = this.getNextHigherTier(this.activeTier);
+        if (higher) {
+          const next = clampTierToCeiling(higher, this.envelope.maxSafeTier);
           if (next !== this.activeTier) {
             this.applyTierInternal(next);
             this.resetFrameMetrics(8.5);

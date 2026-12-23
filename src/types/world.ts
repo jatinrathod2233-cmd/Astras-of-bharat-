@@ -71,6 +71,30 @@ export interface AstraQuestHudState {
   allCompleted: boolean;
 }
 
+export interface AstraInventoryEntry {
+  id: AstraId;
+  collectedAt: number;
+  sourceShrineLabel: string;
+}
+
+export interface NearbyAstraPickup {
+  id: AstraId;
+  name: string;
+  sanskritTitle: string;
+  cssAccent: string;
+  sourceShrineLabel: string;
+  distanceM: number;
+  collected: boolean;
+}
+
+export interface AstraPickupToast {
+  id: AstraId;
+  name: string;
+  cssAccent: string;
+  sourceShrineLabel: string;
+  collectedAt: number;
+}
+
 export type NpcRole =
   | 'CITIZEN'
   | 'MINISTER'
@@ -85,7 +109,7 @@ export type MountKind = 'NONE' | 'RATHA' | 'HORSE' | 'ELEPHANT';
 export type PlayableHeroId = 'RAM' | 'HANUMAN' | 'LAKSHMAN' | 'BHARAT';
 export type CameraPerspective = 'FIRST_PERSON' | 'SECOND_PERSON';
 
-export type QualityTier = 'HIGH' | 'MEDIUM' | 'LOW';
+export type QualityTier = 'EXTREME' | 'ULTRA' | 'HIGH' | 'MEDIUM' | 'LOW';
 export type QualityMode = 'AUTO' | QualityTier;
 
 export interface HardwareBenchmarkSummary {
@@ -113,6 +137,10 @@ export interface WorldHudSnapshot {
   maxHp: number;
   prana: number;
   maxPrana: number;
+  energy: number;
+  maxEnergy: number;
+  staminaBoostSec: number;
+  cherryEatProgress: number; // 0..1 while eating a mountain cherry (2.0s)
   karma: number;
   wantedLevel: number; // 0 to 5 stars
   inChariot: boolean;

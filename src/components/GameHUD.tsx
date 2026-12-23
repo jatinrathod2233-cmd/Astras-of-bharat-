@@ -18,7 +18,7 @@ import {
 import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
 import type { LanSessionSnapshot } from '../engine/LanMultiplayerClient';
-import { AstraId, WorldHudSnapshot } from '../types/world';
+import { AstraId, AstraInventoryEntry, WorldHudSnapshot } from '../types/world';
 import { ControlLayoutMap } from '../utils/controlLayout';
 import { AstraIconBadge } from './AstraIcons';
 import { DivyastraRadialWheel } from './DivyastraRadialWheel';
@@ -28,6 +28,7 @@ import { TouchJoystick } from './TouchJoystick';
 
 interface GameHUDProps {
   hud: WorldHudSnapshot;
+  astraInventory?: AstraInventoryEntry[];
   muted: boolean;
   sprintActive: boolean;
   showPerfStats: boolean;
@@ -46,6 +47,7 @@ interface GameHUDProps {
   onAstra: () => void;
   onSelectAstra: (id: AstraId) => void;
   onShootAstra: () => void;
+  onOpenAstraBag?: () => void;
   onOpenHeroSwitcher: () => void;
   onHeroSpecial: () => void;
   onToggleFly: () => void;
@@ -62,6 +64,7 @@ const STAR_LEVELS = [1, 2, 3, 4, 5] as const;
 
 export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   hud,
+  astraInventory,
   muted,
   sprintActive,
   showPerfStats,
@@ -80,6 +83,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onAstra,
   onSelectAstra,
   onShootAstra,
+  onOpenAstraBag,
   onOpenHeroSwitcher,
   onHeroSpecial,
   onToggleFly,
@@ -93,6 +97,10 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const pranaPct = Math.max(0, Math.min(100, (hud.prana / hud.maxPrana) * 100));
+  const energyPct = Math.max(
+    0,
+    Math.min(100, (hud.energy / Math.max(1, hud.maxEnergy)) * 100)
+  );
   const astraEnergyPct = Math.max(
     0,
     Math.min(100, (hud.astraEnergy / Math.max(1, hud.maxAstraEnergy)) * 100)
@@ -117,6 +125,17 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const activeAstraCfg = hud.selectedAstra ? ASTRA_CONFIG[hud.selectedAstra] : null;
   const activeHeroCfg = HERO_PROFILES[hud.activeHeroId];
   const quest = hud.astraQuest;
+  const { availableAstras, availableUnlockedCount } = React.useMemo(() => {
+    const invIds = new Set(astraInventory?.map((e) => e.id) ?? []);
+    const merged = quest.astras.map((a) =>
+      a.unlocked || !invIds.has(a.id) ? a : { ...a, unlocked: true }
+    );
+    let count = 0;
+    for (let i = 0; i < merged.length; i++) {
+      if (merged[i].unlocked) count++;
+    }
+    return { availableAstras: merged, availableUnlockedCount: count };
+  }, [quest.astras, astraInventory]);
   const breathPct =
     quest.underwaterBreath !== null
       ? Math.max(0, Math.min(100, quest.underwaterBreath))
@@ -153,7 +172,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         centerY={desktopWheelCenter.y}
         hoveredAstra={desktopHoveredAstra}
         selectedAstra={hud.selectedAstra}
-        astras={quest.astras}
+        astras={availableAstras}
         astraEnergy={hud.astraEnergy}
         cooldowns={hud.astraCooldowns}
       />
@@ -265,7 +284,52 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 </div>
               </div>
 
-              {quest.unlockedCount > 0 && (
+              {/* Universal 100% Hero Energy / Stamina Bar (for running, fighting & Cherry Stamina Boost) */}
+              <div className="col-span-2 space-y-0.5 pt-0.5 border-t border-amber-200/10">
+                <div className="flex items-center justify-between font-mono-tabular text-[8.5px] text-[#EFE9DC]">
+                  <span
+                    className={`font-medium ${
+                      hud.staminaBoostSec > 0 ? 'text-rose-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {hud.staminaBoostSec > 0
+                      ? `Energy Boost ${Math.ceil(hud.staminaBoostSec)}s`
+                      : 'Energy / Stamina'}
+                  </span>
+                  <span>
+                    {Math.round(hud.energy)}/{hud.maxEnergy}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#1A202C]/90">
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      hud.staminaBoostSec > 0
+                        ? 'bg-gradient-to-r from-rose-500 via-amber-400 to-lime-300'
+                        : hud.energy < 20
+                        ? 'bg-rose-500'
+                        : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${energyPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {hud.cherryEatProgress > 0.01 && (
+                <div className="col-span-2 space-y-0.5 pt-0.5 border-t border-rose-400/25">
+                  <div className="flex items-center justify-between font-mono-tabular text-[8.5px] text-rose-200">
+                    <span className="font-medium">Eating Cherry…</span>
+                    <span>{(hud.cherryEatProgress * 2).toFixed(1)}s / 2.0s</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#1A202C]/90">
+                    <div
+                      className="h-full bg-gradient-to-r from-rose-500 to-amber-300 transition-all duration-75"
+                      style={{ width: `${Math.min(100, hud.cherryEatProgress * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {availableUnlockedCount > 0 && (
                 <div className="col-span-2 space-y-0.5 pt-0.5 border-t border-amber-200/10">
                   <div className="flex items-center justify-between font-mono-tabular text-[8.5px] text-[#EFE9DC]">
                     <span
@@ -317,7 +381,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </div>
 
               <div className="pointer-events-auto flex items-center gap-1 shrink-0">
-                {quest.astras.map((a) => (
+                {availableAstras.map((a) => (
                   <button
                     key={a.id}
                     type="button"
@@ -601,7 +665,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         stealthSpotted={hud.stealthSpotted}
         autoDriveActive={hud.autoDriveActive}
         selectedAstra={hud.selectedAstra}
-        astras={quest.astras}
+        astras={availableAstras}
         astraEnergy={hud.astraEnergy}
         astraCooldowns={hud.astraCooldowns}
         brahmastraAimReady={hud.brahmastraAimReady}
@@ -618,6 +682,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         onAstra={onAstra}
         onSelectAstra={onSelectAstra}
         onShootAstra={onShootAstra}
+        onOpenAstraBag={onOpenAstraBag}
         onHeroSpecial={onHeroSpecial}
         onToggleFly={onToggleFly}
         onJump={onJump}

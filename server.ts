@@ -5,6 +5,10 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  getBrahmaVoiceWav,
+  isBrahmaVoiceCue,
+} from './src/server/brahmastraVoiceService.ts';
+import {
   getLocalIpv4Addresses,
   LanRoomServer,
 } from './src/server/lanRoomServer.ts';
@@ -124,6 +128,25 @@ export function createApp(lanServer = new LanRoomServer()): express.Express {
       rooms: lanServer.listRooms(PORT),
     });
   });
+
+  app.get(
+    '/api/audio/brahmastra/:cue',
+    async (req: Request, res: Response): Promise<void> => {
+      const cue = String(req.params.cue ?? '').toLowerCase();
+      if (!isBrahmaVoiceCue(cue)) {
+        res.status(400).json({ ok: false, error: 'INVALID_VOICE_CUE' });
+        return;
+      }
+      const result = await getBrahmaVoiceWav(cue);
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.status(200).send(result.wav);
+    }
+  );
 
   return app;
 }

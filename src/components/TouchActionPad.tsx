@@ -68,6 +68,7 @@ interface TouchActionPadProps {
   onAstra: () => void;
   onSelectAstra: (id: AstraId) => void;
   onShootAstra: () => void;
+  onOpenAstraBag?: () => void;
   onHeroSpecial: () => void;
   onToggleFly: () => void;
   onJump: () => void;
@@ -112,6 +113,7 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
     onAstra,
     onSelectAstra,
     onShootAstra,
+    onOpenAstraBag,
     onHeroSpecial,
     onToggleFly,
     onJump,
@@ -149,11 +151,18 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
     const unlockedCount = astras.filter((a) => a.unlocked).length;
     const activeCfg = selectedAstra ? ASTRA_CONFIG[selectedAstra] : null;
     const activeCd = selectedAstra ? astraCooldowns[selectedAstra] ?? 0 : 0;
+    const activeEnergyCost = activeCfg ? Math.max(1, activeCfg.energyCost) : 1;
+    const activeEnergyPct = activeCfg
+      ? Math.max(0, Math.min(100, Math.round((astraEnergy / activeEnergyCost) * 100)))
+      : 0;
     const hasEnergy = activeCfg ? astraEnergy >= activeCfg.energyCost : false;
     const canShootAstra =
       !brahmastraSummoning &&
       Boolean(selectedAstra) &&
       (brahmastraAimReady || (activeCd <= 0.05 && hasEnergy));
+    const shootShortName = activeCfg
+      ? activeCfg.name.replace('astra', '').replace('vy', 'v')
+      : 'Pick Astra';
 
     const heroCfg = HERO_PROFILES[activeHeroId];
     const canHeroSpecial = heroAbilityCooldown <= 0.05;
@@ -360,23 +369,33 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
           </div>
         )}
 
-        {/* Divyastra Wheel Hold Button */}
+        {/* Divyastra Wheel Hold Button (opens Astra Bag if none collected yet) */}
         <div
           style={getWrapperStyle('ASTRA_WHEEL')}
           className="absolute z-20 select-none pointer-events-auto"
         >
           <button
             type="button"
-            disabled={unlockedCount === 0}
-            onPointerDown={handleWheelDown}
+            onPointerDown={(e) => {
+              if (unlockedCount === 0) {
+                e.stopPropagation();
+                onOpenAstraBag?.();
+                return;
+              }
+              handleWheelDown(e);
+            }}
             onPointerMove={handleWheelMove}
             onPointerUp={handleWheelUp}
             onPointerCancel={handleWheelUp}
-            aria-label="Hold to open Divyastra Radial Wheel"
-            className={`flex h-full w-full items-center justify-center gap-1 rounded-md border px-1.5 transition-colors ${
+            aria-label={
               unlockedCount > 0
-                ? 'border-amber-300/60 bg-[#1B1626]/80 text-amber-200 active:bg-amber-500/25 cursor-pointer'
-                : 'border-amber-200/15 bg-[#10131A]/55 text-[#7A7468] cursor-not-allowed'
+                ? 'Hold to open Divyastra Radial Wheel'
+                : 'Open Astra Inventory Bag'
+            }
+            className={`flex h-full w-full items-center justify-center gap-1 rounded-md border px-1.5 transition-colors cursor-pointer ${
+              unlockedCount > 0
+                ? 'border-amber-300/65 bg-[#1B1626]/90 text-amber-200 active:bg-amber-500/25'
+                : 'border-amber-300/40 bg-[#141722]/85 text-amber-200/90 active:bg-amber-500/20'
             }`}
           >
             {selectedAstra ? (
@@ -384,54 +403,91 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
             )}
-            <span className="text-[9px] font-semibold leading-none">
-              {unlockedCount > 0 ? 'દિવ્યાસ્ત્ર' : 'Locked'}
+            <span className="text-[9px] font-semibold leading-none whitespace-nowrap">
+              {unlockedCount > 0 ? 'દિવ્યાસ્ત્ર' : 'Astras'}
             </span>
           </button>
         </div>
 
-        {/* Dedicated Shoot Astra Button */}
+        {/* Dedicated Shoot Astra Button (high-contrast icon + energy bar; opens Bag if none equipped) */}
         <div
           style={getWrapperStyle('SHOOT_ASTRA')}
           className="absolute z-20 select-none pointer-events-auto"
         >
           <button
             type="button"
-            disabled={!canShootAstra}
+            disabled={Boolean(activeCfg) && !canShootAstra}
             onPointerDown={(e) => {
               e.stopPropagation();
+              if (!activeCfg) {
+                onOpenAstraBag?.();
+                return;
+              }
               if (canShootAstra) onShootAstra();
             }}
             aria-label={
               activeCfg
-                ? `Shoot ${activeCfg.name}`
-                : 'No Divyastra equipped'
+                ? `Shoot ${activeCfg.name} (X)`
+                : 'Open Astra Bag to equip an Astra for shooting'
             }
             style={
-              canShootAstra && activeCfg
-                ? { borderColor: activeCfg.cssAccent }
+              activeCfg
+                ? {
+                    borderColor: brahmastraAimReady
+                      ? '#FDE68A'
+                      : canShootAstra
+                      ? activeCfg.cssAccent
+                      : `${activeCfg.cssAccent}66`,
+                  }
                 : undefined
             }
-            className={`relative overflow-hidden flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-md border px-1 transition-colors ${
-              brahmastraAimReady
-                ? 'bg-amber-500/35 text-amber-100 cursor-pointer'
+            className={`relative overflow-hidden flex h-full w-full flex-col items-center justify-center rounded-md border px-1 transition-colors ${
+              !activeCfg
+                ? 'border-amber-300/45 bg-[#151822]/88 text-[#F5EEDF] active:bg-amber-500/25 cursor-pointer'
+                : brahmastraAimReady
+                ? 'bg-amber-500/40 text-amber-50 cursor-pointer'
                 : canShootAstra
-                ? 'bg-[#1D1528]/80 text-[#F5EEDF] active:bg-amber-500/30 cursor-pointer'
-                : 'border-amber-200/15 bg-[#10131A]/55 text-[#9B9384] cursor-not-allowed'
+                ? 'bg-[#1D1528]/92 text-[#F7F1E3] active:bg-amber-500/30 cursor-pointer'
+                : 'bg-[#12151F]/88 text-[#C9C1B2] cursor-not-allowed'
             }`}
           >
-            <span className="text-[9px] font-bold tracking-tight">
-              {brahmastraSummoning
-                ? 'Summon...'
-                : brahmastraAimReady
-                ? 'Unleash!'
-                : activeCd > 0.1
-                ? `${Math.ceil(activeCd)}s`
-                : 'Shoot (X)'}
+            <div className="flex items-center justify-center gap-0.5 leading-none">
+              {selectedAstra ? (
+                <AstraIconBadge
+                  id={selectedAstra}
+                  size={15}
+                  unlocked={canShootAstra || brahmastraAimReady}
+                  active={canShootAstra || brahmastraAimReady}
+                />
+              ) : (
+                <Crosshair className="h-3 w-3 text-amber-300 shrink-0" aria-hidden="true" />
+              )}
+              <span className="font-mono-tabular text-[9px] font-bold tracking-tight whitespace-nowrap">
+                {!activeCfg
+                  ? 'Shoot'
+                  : brahmastraSummoning
+                  ? 'Cast...'
+                  : brahmastraAimReady
+                  ? 'Fire!'
+                  : activeCd > 0.1
+                  ? `${Math.ceil(activeCd)}s`
+                  : !hasEnergy
+                  ? 'Low'
+                  : 'Shoot'}
+              </span>
+            </div>
+            <span className="mt-0.5 text-[7.5px] leading-none text-[#DDD4C4] truncate max-w-[52px]">
+              {shootShortName}
             </span>
-            <span className="text-[8px] text-[#C9C1B2] truncate max-w-[52px]">
-              {activeCfg ? activeCfg.name.replace('astra', '') : 'None'}
-            </span>
+            {activeCfg && (
+              <span
+                className="absolute bottom-0 left-0 h-1 transition-all duration-150"
+                style={{
+                  width: `${brahmastraAimReady ? 100 : activeEnergyPct}%`,
+                  backgroundColor: activeCfg.cssAccent,
+                }}
+              />
+            )}
           </button>
         </div>
 

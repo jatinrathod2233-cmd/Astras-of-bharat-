@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ControlCustomizerModal } from './components/ControlCustomizerModal';
 import {
   clampWheelCenter,
@@ -22,8 +22,12 @@ import {
   LanSessionSnapshot,
 } from './engine/LanMultiplayerClient';
 import { RamayanaWorldEngine } from './engine/RamayanaWorldEngine';
+import { AstraInventoryUI } from './components/AstraInventoryUI';
 import {
   AstraId,
+  AstraInventoryEntry,
+  AstraPickupToast,
+  NearbyAstraPickup,
   PlayableHeroId,
   PlayMode,
   QualityMode,
@@ -41,6 +45,10 @@ const INITIAL_HUD: WorldHudSnapshot = {
   maxHp: 100,
   prana: 100,
   maxPrana: 100,
+  energy: 100,
+  maxEnergy: 100,
+  staminaBoostSec: 0,
+  cherryEatProgress: 0,
   karma: 0,
   wantedLevel: 0,
   inChariot: false,
@@ -189,6 +197,13 @@ export default function App() {
   const [heroSwitcherOpen, setHeroSwitcherOpen] = useState(false);
   const heroSwitcherOpenRef = useRef(false);
   heroSwitcherOpenRef.current = heroSwitcherOpen;
+  const [astraInventory, setAstraInventory] = useState<AstraInventoryEntry[]>([]);
+  const [nearbyAstra, setNearbyAstra] = useState<NearbyAstraPickup | null>(null);
+  const [astraToast, setAstraToast] = useState<AstraPickupToast | null>(null);
+  const [astraBagOpen, setAstraBagOpen] = useState(false);
+  const astraBagOpenRef = useRef(false);
+  astraBagOpenRef.current = astraBagOpen;
+  const astraToastTimerRef = useRef<number | null>(null);
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [touchSprint, setTouchSprint] = useState(false);
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() =>
@@ -225,6 +240,22 @@ export default function App() {
   const hudRef = useRef<WorldHudSnapshot>(INITIAL_HUD);
   hudRef.current = hud;
 
+  const { availableAstras, availableUnlockedCount } = useMemo(() => {
+    const invIds = new Set(astraInventory.map((e) => e.id));
+    const merged = hud.astraQuest.astras.map((a) =>
+      a.unlocked || !invIds.has(a.id) ? a : { ...a, unlocked: true }
+    );
+    let count = 0;
+    for (let i = 0; i < merged.length; i++) {
+      if (merged[i].unlocked) count++;
+    }
+    return { availableAstras: merged, availableUnlockedCount: count };
+  }, [hud.astraQuest.astras, astraInventory]);
+  const availableAstrasRef = useRef(availableAstras);
+  availableAstrasRef.current = availableAstras;
+  const availableUnlockedCountRef = useRef(availableUnlockedCount);
+  availableUnlockedCountRef.current = availableUnlockedCount;
+
   // Separate refs for keyboard vs virtual joystick so they blend cleanly
   const modeRef = useRef<PlayMode>('TITLE');
   modeRef.current = mode;
@@ -237,6 +268,12 @@ export default function App() {
     lastX: number;
     lastY: number;
   }>({ id: null, lastX: 0, lastY: 0 });
+  const tapStartRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    timeMs: number;
+  } | null>(null);
 
   const syncCombinedMovement = useCallback(() => {
     const engine = engineRef.current;
@@ -346,6 +383,18 @@ export default function App() {
     const engine = new RamayanaWorldEngine(container, {
       onHudUpdate: (snapshot) => setHud(snapshot),
       onModeChange: (nextMode) => setMode(nextMode),
+      onNearbyAstraChange: (nearby) => setNearbyAstra(nearby),
+      onAstraInventoryChange: (entries) => setAstraInventory(entries),
+      onAstraPickupToast: (toast) => {
+        setAstraToast(toast);
+        if (astraToastTimerRef.current !== null) {
+          window.clearTimeout(astraToastTimerRef.current);
+        }
+        astraToastTimerRef.current = window.setTimeout(() => {
+          setAstraToast(null);
+          astraToastTimerRef.current = null;
+        }, 2800);
+      },
     });
     engineRef.current = engine;
     if (lanClientRef.current) {
@@ -358,6 +407,10 @@ export default function App() {
     (window as unknown as { __ramayanaEngine?: RamayanaWorldEngine }).__ramayanaEngine = engine;
 
     return () => {
+      if (astraToastTimerRef.current !== null) {
+        window.clearTimeout(astraToastTimerRef.current);
+        astraToastTimerRef.current = null;
+      }
       (window as unknown as { __ramayanaEngine?: RamayanaWorldEngine }).__ramayanaEngine = undefined;
       engine.setMultiplayerClient(null);
       engine.dispose();
@@ -431,6 +484,10 @@ export default function App() {
       if (!engine) return;
 
       if (e.code === 'Escape') {
+        if (astraBagOpenRef.current) {
+          setAstraBagOpen(false);
+          return;
+        }
         if (heroSwitcherOpenRef.current) {
           setHeroSwitcherOpen(false);
           return;
@@ -476,7 +533,7 @@ export default function App() {
         engine.input.shootAstraPressed = true;
       } else if (e.code === 'KeyQ' && !e.repeat) {
         const snapshot = hudRef.current;
-        if (snapshot.astraQuest.unlockedCount > 0) {
+        if (availableUnlockedCountRef.current > 0) {
           const vp = viewportRef.current;
           const bounds = stageRef.current?.getBoundingClientRect();
           const anchor = lastMouseRef.current
@@ -505,7 +562,7 @@ export default function App() {
       ) {
         const idx = Number(e.code.replace('Digit', '')) - 1;
         const candidateId = ASTRA_ORDER[idx];
-        const entry = hudRef.current.astraQuest.astras.find((a) => a.id === candidateId);
+        const entry = availableAstrasRef.current.find((a) => a.id === candidateId);
         if (entry?.unlocked) {
           engine.selectAstra(candidateId);
         }
@@ -554,7 +611,7 @@ export default function App() {
         desktopWheelCenterRef.current.y,
         localX,
         localY,
-        hudRef.current.astraQuest.astras
+        availableAstrasRef.current
       );
       if (next !== desktopHoveredRef.current) {
         desktopHoveredRef.current = next;
@@ -587,8 +644,15 @@ export default function App() {
         lastX: e.clientX,
         lastY: e.clientY,
       };
+      tapStartRef.current = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        timeMs: performance.now(),
+      };
     } else {
       lookPointerRef.current.id = null;
+      tapStartRef.current = null;
     }
   }, []);
 
@@ -610,6 +674,23 @@ export default function App() {
   }, []);
 
   const handleCanvasPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const tap = tapStartRef.current;
+    if (
+      e.type === 'pointerup' &&
+      modeRef.current === 'PLAYING' &&
+      !astraBagOpenRef.current &&
+      tap &&
+      tap.id === e.pointerId
+    ) {
+      const drift = Math.hypot(e.clientX - tap.x, e.clientY - tap.y);
+      const elapsedMs = performance.now() - tap.timeMs;
+      if (drift < 18 && elapsedMs < 420) {
+        engineRef.current?.tryTapAstraPickup(e.clientX, e.clientY);
+      }
+    }
+    if (tap && tap.id === e.pointerId) {
+      tapStartRef.current = null;
+    }
     activePointersRef.current.delete(e.pointerId);
     if (lookPointerRef.current.id === e.pointerId) {
       lookPointerRef.current.id = null;
@@ -660,6 +741,13 @@ export default function App() {
   }, []);
   const handleShootAstra = useCallback(() => {
     if (engineRef.current) engineRef.current.input.shootAstraPressed = true;
+  }, []);
+  const handleOpenAstraBag = useCallback(() => {
+    setAstraBagOpen(true);
+  }, []);
+  const handleShootInventoryAstra = useCallback((id: AstraId) => {
+    engineRef.current?.equipAndShootAstra(id);
+    setAstraBagOpen(false);
   }, []);
   const handleDismissStoryIntro = useCallback(() => {
     engineRef.current?.dismissStoryIntro();
@@ -766,6 +854,7 @@ export default function App() {
         {mode === 'PLAYING' && (
           <GameHUD
             hud={hud}
+            astraInventory={astraInventory}
             muted={muted}
             sprintActive={touchSprint}
             showPerfStats={showPerfStats}
@@ -784,6 +873,7 @@ export default function App() {
             onAstra={handleAstra}
             onSelectAstra={handleSelectAstra}
             onShootAstra={handleShootAstra}
+            onOpenAstraBag={handleOpenAstraBag}
             onOpenHeroSwitcher={() => setHeroSwitcherOpen(true)}
             onHeroSpecial={handleHeroSpecial}
             onToggleFly={handleToggleFly}
@@ -794,6 +884,28 @@ export default function App() {
             onToggleStealth={handleToggleStealth}
             onToggleAutoDrive={handleToggleAutoDrive}
             onToggleCameraPerspective={handleToggleCameraPerspective}
+          />
+        )}
+
+        {/* Proximity Touch Pickup Prompt, Confirmation Toast & Isolated Astra Bag */}
+        {mode === 'PLAYING' && (
+          <AstraInventoryUI
+            inventory={astraInventory}
+            nearbyAstra={nearbyAstra}
+            toast={astraToast}
+            bagOpen={astraBagOpen}
+            hasBottomPrompt={Boolean(hud.promptHint)}
+            selectedAstra={hud.selectedAstra}
+            onToggleBag={() => setAstraBagOpen((prev) => !prev)}
+            onCloseBag={() => setAstraBagOpen(false)}
+            onTapCollectPrompt={() => {
+              engineRef.current?.collectNearbyAstra();
+            }}
+            onClearInventory={() => {
+              engineRef.current?.clearAstraInventory();
+            }}
+            onEquipAstra={handleSelectAstra}
+            onShootAstra={handleShootInventoryAstra}
           />
         )}
 

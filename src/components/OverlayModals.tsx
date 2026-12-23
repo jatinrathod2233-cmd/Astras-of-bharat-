@@ -27,9 +27,11 @@ interface OverlayModalsProps {
 
 const QUALITY_OPTIONS: ReadonlyArray<{ mode: QualityMode; label: string }> = [
   { mode: 'AUTO', label: 'Auto' },
-  { mode: 'HIGH', label: 'High' },
-  { mode: 'MEDIUM', label: 'Medium' },
   { mode: 'LOW', label: 'Low' },
+  { mode: 'MEDIUM', label: 'Medium' },
+  { mode: 'HIGH', label: 'High' },
+  { mode: 'ULTRA', label: 'Ultra' },
+  { mode: 'EXTREME', label: 'Extreme' },
 ];
 
 export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
@@ -157,12 +159,12 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             aria-label="Start Game"
             className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2.5 rounded-lg border px-9 py-4 font-display text-base font-semibold tracking-wider transition-all duration-200 ${
               hud.assetsReady
-                ? 'border-amber-200/80 bg-[#D99B26] text-[#101319] opacity-100 hover:bg-[#E8AE3B] cursor-pointer shadow-lg'
-                : 'border-amber-200/20 bg-[#D99B26]/65 text-[#101319]/75 opacity-40 cursor-not-allowed'
+                ? 'border-amber-200/80 bg-[#c5c0b6] text-[#101319] opacity-100 hover:bg-[#E8AE3B] cursor-pointer shadow-lg'
+                : 'border-amber-200/20 bg-[#c5c0b6] text-[#101319]/75 opacity-40 cursor-not-allowed'
             }`}
           >
             <Play className="h-5 w-5 fill-current" aria-hidden="true" />
-            <span>Start</span>
+            <span className="bg-[#cbbca0]">Start</span>
           </button>
 
           <button
@@ -305,7 +307,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   {QUALITY_OPTIONS.map((opt) => {
                     const selected = hud.qualityMode === opt.mode;
                     return (

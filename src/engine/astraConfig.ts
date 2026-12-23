@@ -243,14 +243,20 @@ export const ASTRA_CHALLENGE_LOCATIONS = {
   BRAHMASTRA_ALTAR: { x: 0, z: 22 }, // Mahadev Central Sanctuary Trial Sanctum
 } as const;
 
-/** Mantra Voiceover + SpeechSynthesis Configuration for Brahmastra Summoning */
+/** Hindi Mantra + Distinct Warrior Voiceover Configuration for Brahmastra */
 export const BRAHMASTRA_MANTRA_CONFIG = {
   mantraText:
-    'Om Brahmaastraaya Namah. Om Brahma Devaaya Namah. Brahmaastra Prasheedha. Om Namo Brahmane',
-  lang: 'en-IN',
-  pitch: 0.72, // Deep young warrior-prince tone (0.6 - 0.8)
-  rate: 0.84,
+    'ॐ ब्रह्मास्त्राय नमः। हे ब्रह्मा देव के दिव्य अस्त्र, प्रकट हो।',
+  releaseText: 'ब्रह्मास्त्र! जागो, और अंधकार का नाश करो!',
+  lang: 'hi-IN',
+  pitch: 0.68, // Deep resonant sage-warrior Hindi tone
+  rate: 0.82,
+  releasePitch: 0.78, // Distinct thunderous warrior commander Hindi tone
+  releaseRate: 0.96,
   volume: 1.0,
-  /** Optional custom audio file path (leave empty for pure SpeechSynthesis + Vedic synth drone). */
+  /** Server-synthesized Hindi Gemini TTS WAV endpoints (with hi-IN SpeechSynthesis fallback). */
+  summonAudioUrl: '/api/audio/brahmastra/summon',
+  releaseAudioUrl: '/api/audio/brahmastra/release',
+  /** Optional custom audio file override (leave empty to use server Hindi TTS + fallback). */
   customAudioUrl: '',
 } as const;

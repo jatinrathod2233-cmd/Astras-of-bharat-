@@ -8,10 +8,13 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   AstraId,
+  AstraInventoryEntry,
+  AstraPickupToast,
   CameraPerspective,
   DemonVariant,
   InputState,
   MountKind,
+  NearbyAstraPickup,
   NpcRole,
   PlayableHeroId,
   PlayMode,
@@ -33,6 +36,7 @@ import {
   ASTRA_ORDER,
 } from './astraConfig';
 import { AstraQuestSystem } from './AstraQuestSystem';
+import { AstraPickupSystem } from './AstraPickupSystem';
 import {
   OptimisticDamageRecord,
   ProjectileSyncClient,
@@ -78,8 +82,10 @@ import { ObjectPoolManager, swapRemoveAt } from './ObjectPoolManager';
 import { OcclusionCullingManager } from './OcclusionCullingManager';
 import { QualityManager, QualityProfile } from './QualityManager';
 import {
+  applyLodDistanceBias,
   applyRigLodDetailTier,
   computeEntityLodTier,
+  getLodBiasForTier,
   MobileLodAssetCache,
   wrapBlackMountainWithLod,
   wrapBridgeWithLod,
@@ -190,6 +196,20 @@ import {
   waterSurfaceAt,
   WORLD_BOUNDS,
 } from './worldData';
+import {
+  CASTLE_SPEC,
+  createHanumanSkySanctuary,
+  GROUND_ASCENSION_PAD,
+  HANUMAN_ISLAND_SPEC,
+  hanumanIslandCeilingLimitAt,
+  hanumanIslandSupportHeightAt,
+  type HanumanSanctuaryResult,
+  ISLAND_RETURN_PAD,
+} from './hanumanSanctuary';
+import {
+  buildMountainFloraAndCherries,
+  type MountainFloraSystem,
+} from './mountainFlora';
 
 const PostSmoothAndUnderwaterShader = {
   uniforms: {
@@ -279,6 +299,9 @@ const _shadowDir = new THREE.Vector3();
 const _shadowRight = new THREE.Vector3();
 const _shadowUp = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
+const _pcgNorm = new THREE.Vector3();
+const _pcgQuat = new THREE.Quaternion();
+const _pcgYawQuat = new THREE.Quaternion();
 const _dummy = new THREE.Object3D();
 
 // Strict near clipping plane for razor-sharp 24-bit depth buffer across 4.5 km render distance
@@ -300,18 +323,18 @@ const _fpArmR1 = new THREE.Vector3();
 const _fpSpineTop = new THREE.Vector3();
 const _colMist = new THREE.Color(0xa8d8f8);
 const _colSunset = new THREE.Color(0xc96c42);
-const _colNightMist = new THREE.Color(0x040813);
+const _colNightMist = new THREE.Color(0x162747);
 const _colAsh = new THREE.Color(0x21171b);
 const _colUnderDay = new THREE.Color(0x0b4b75);
 const _colUnderNight = new THREE.Color(0x04192e);
 const _tmpUnderCol = new THREE.Color();
 const _colHemiDay = new THREE.Color(0xfff0d4);
-const _colHemiNight = new THREE.Color(0x162447);
+const _colHemiNight = new THREE.Color(0x466db2);
 const _colHemiAsh = new THREE.Color(0x7a5460);
-const _colGroundNight = new THREE.Color(0x05070c);
+const _colGroundNight = new THREE.Color(0x1b2b46);
 const _colKeyDay = new THREE.Color(0xfff5e0);
 const _colKeySunset = new THREE.Color(0xff9b52);
-const _colKeyMoon = new THREE.Color(0xa6c4ff);
+const _colKeyMoon = new THREE.Color(0xd2e5ff);
 const _colKeyAsh = new THREE.Color(0xff9666);
 const _colSkyHDay = new THREE.Color(0xa8d8f8);
 const _colSkyMDay = new THREE.Color(0x5aa4e8);
@@ -319,9 +342,9 @@ const _colSkyZDay = new THREE.Color(0x1e56a6);
 const _colSkyHDusk = new THREE.Color(0xe67c44);
 const _colSkyMDusk = new THREE.Color(0x5b3b68);
 const _colSkyZDusk = new THREE.Color(0x161c3d);
-const _colSkyHNight = new THREE.Color(0x050a16);
-const _colSkyMNight = new THREE.Color(0x03060f);
-const _colSkyZNight = new THREE.Color(0x010207);
+const _colSkyHNight = new THREE.Color(0x1b3360);
+const _colSkyMNight = new THREE.Color(0x0e1d3c);
+const _colSkyZNight = new THREE.Color(0x060f24);
 const _tmpSkyH = new THREE.Color();
 const _tmpSkyM = new THREE.Color();
 const _tmpSkyZ = new THREE.Color();
@@ -868,6 +891,9 @@ interface BlastEffect {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: WorldHudSnapshot) => void;
   onModeChange: (mode: PlayMode) => void;
+  onNearbyAstraChange?: (nearby: NearbyAstraPickup | null) => void;
+  onAstraInventoryChange?: (entries: AstraInventoryEntry[]) => void;
+  onAstraPickupToast?: (toast: AstraPickupToast) => void;
 }
 
 export class RamayanaWorldEngine {
@@ -884,6 +910,7 @@ export class RamayanaWorldEngine {
   private qualityManager: QualityManager;
   private dynamicScaler: DynamicAssetScaler;
   private lodCache: MobileLodAssetCache | null = null;
+  private scaledLods: THREE.LOD[] = [];
   private loadAbort = new AbortController();
   private worldReady = false;
   private pendingPlayOnReady = false;
@@ -919,6 +946,7 @@ export class RamayanaWorldEngine {
   private torchFlamesOuter: THREE.InstancedMesh | null = null;
   private torchFlamesCore: THREE.InstancedMesh | null = null;
   private torchFlameAnchors: Array<{ x: number; y: number; z: number; phase: number }> = [];
+  private nightPracticalAnchors: Array<{ x: number; y: number; z: number; phase: number; colorHex: number }> = [];
   private palaceTorchAnchors: Array<{ x: number; y: number; z: number; phase: number }> = [];
   private volcanoCraters: Array<{ x: number; y: number; z: number; radius: number }> = [];
   private volcanicBombMesh: THREE.InstancedMesh | null = null;
@@ -1061,6 +1089,12 @@ export class RamayanaWorldEngine {
     moveTimer: number;
     phase: number;
     isCaveDweller: boolean;
+    aiState: 'PATROL' | 'GRAZE' | 'DRINK' | 'STALK' | 'FLEE';
+    targetX: number;
+    targetZ: number;
+    stateTimer: number;
+    drinkTargetX: number;
+    drinkTargetZ: number;
   }> = [];
   private ascensionActive = false;
   private ascensionElapsed = 0;
@@ -1080,6 +1114,9 @@ export class RamayanaWorldEngine {
   private playerHorizSpeed = 0;
   private playerTurnRate = 0;
   private walkPhase = 0;
+  private isClimbing = false;
+  private climbPhase = 0;
+  private climbSlopeGrade = 0;
   private lastResolvedMoveSpeed = 0;
   private grounded = true;
   private hp = 100;
@@ -1111,10 +1148,20 @@ export class RamayanaWorldEngine {
     group: THREE.Group;
   }> = [];
   private floatingIslandWfUniforms: Array<{ uTime: { value: number } }> = [];
+  private hanumanSanctuary: HanumanSanctuaryResult | null = null;
+  private skyPadCooldownUntilMs = 0;
+  private mountainFlora: MountainFloraSystem | null = null;
+  private energy = 100;
+  private maxEnergy = 100;
+  private staminaBoostTimer = 0;
+  private energyExhausted = false;
+  private activeCherryIdx = -1;
+  private cherryEatProgress = 0;
   private composer: EffectComposer | null = null;
   private composerRenderTarget: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private postPass: ShaderPass | null = null;
+  private composerDirty = true;
   private underwaterSoftwareQuad: THREE.Mesh | null = null;
   private skyUniforms: {
     uHorizonColor: { value: THREE.Color };
@@ -1130,6 +1177,7 @@ export class RamayanaWorldEngine {
   private terrainShaderUniforms: {
     uSlopeDetail: { value: number };
     uTerrTime: { value: number };
+    uTerrDaylight: { value: number };
   } | null = null;
   private waterShaderUniforms: {
     uTime: { value: number };
@@ -1166,6 +1214,10 @@ export class RamayanaWorldEngine {
   private chariotAutoWpIdx = 0;
   private chariotAutoGoalKey = '';
   private chariotReverseIntent = false;
+  private lastChariotGaitStep = 0;
+  private lastAnimalGaitStep = 0;
+  private lastSprintAnimalState = false;
+  private nextAmbientAnimalCallAt = 5.5;
   private seatedOnThrone = false;
   private isRamSwimming = false;
   private autoDriveActive = false;
@@ -1244,6 +1296,9 @@ export class RamayanaWorldEngine {
 
   private astraVfx: AstraVfxManager | null = null;
   private astraQuest: AstraQuestSystem | null = null;
+  private astraPickupSystem: AstraPickupSystem | null = null;
+  /** Transient runtime slot for firing Astras collected in the isolated pickup bag without mutating core quest saves. */
+  private equippedInventoryAstra: AstraId | null = null;
   private astraEnergy = ASTRA_MAX_ENERGY;
   private astraCooldowns: Record<AstraId, number> = {
     AGNEYASTRA: 0,
@@ -1385,20 +1440,24 @@ export class RamayanaWorldEngine {
     this.scene.add(this.rimLight.target);
 
     // Secondary Dynamic Shadow-Casting SpotLight for nearest active Street Lamp / Torch flame at night (disabled in daytime & LOW tier)
-    this.torchShadowLight = new THREE.SpotLight(0xff9b38, 0, 28, Math.PI * 0.44, 0.6, 1.4);
+    this.torchShadowLight = new THREE.SpotLight(0xff9b38, 0, 36, Math.PI * 0.46, 0.55, 1.25);
     this.torchShadowLight.castShadow = false;
     const initTorchShadowSize = Math.max(256, initProfile.torchShadowSize || 512);
     this.torchShadowLight.shadow.mapSize.set(initTorchShadowSize, initTorchShadowSize);
     this.torchShadowLight.shadow.camera.near = 0.4;
-    this.torchShadowLight.shadow.camera.far = 28;
+    this.torchShadowLight.shadow.camera.far = 36;
     this.torchShadowLight.shadow.bias = -0.00025;
     this.torchShadowLight.shadow.normalBias = 0.02;
     this.scene.add(this.torchShadowLight);
     this.scene.add(this.torchShadowLight.target);
 
-    // Warm Architectural Bounce RectAreaLights inside Sabha & Palace portals (desktop HIGH only for mobile fillrate budget)
+    // Warm Architectural Bounce RectAreaLights inside Sabha & Palace portals (desktop HIGH/ULTRA/EXTREME only)
     if (!this.isSoftwareGl) {
-      const allowAreaBounce = initProfile.tier === 'HIGH' && !this.hardwareEnvelope.isMobile;
+      const allowAreaBounce =
+        (initProfile.tier === 'HIGH' ||
+          initProfile.tier === 'ULTRA' ||
+          initProfile.tier === 'EXTREME') &&
+        !this.hardwareEnvelope.isMobile;
       this.sabhaBounceLight = new THREE.RectAreaLight(0xffcfa0, 2.2, 8.5, 4.0);
       this.sabhaBounceLight.position.set(SABHA_HALL_POS.x, groundHeightAt(SABHA_HALL_POS.x, SABHA_HALL_POS.z) + 4.4, SABHA_HALL_POS.z);
       this.sabhaBounceLight.lookAt(SABHA_HALL_POS.x, 0, SABHA_HALL_POS.z);
@@ -1425,18 +1484,16 @@ export class RamayanaWorldEngine {
     this.volcanoGlowLight.position.set(DEMON_VILLAGE_CENTER_X + 60, 62, DEMON_VILLAGE_CENTER_Z - 18);
     this.scene.add(this.volcanoGlowLight);
 
-    // Dynamic Starlight + Pooled Street Lamp & Torch PointLights for Exclusive Night Illumination
+    // Dynamic Starlight + Pooled Street Lamp, Torch & Mountain Practical PointLights for Exclusive Night Illumination
     for (let i = 0; i < 8; i++) {
-      const lp = new THREE.PointLight(0xff9b38, 0, 26, 1.4);
+      const lp = new THREE.PointLight(0xff9b38, 0, 38, 1.25);
       this.scene.add(lp);
       this.nightLampLights.push(lp);
     }
 
-    // Unified Post-Processing Pipeline: lightweight screen-space edge smoothing (~35%-40% sharpness retention) + underwater volume + OutputPass.
-    const rtWidth = container.clientWidth || window.innerWidth;
-    const rtHeight = container.clientHeight || window.innerHeight;
+    // Unified Post-Processing Pipeline: allocate HalfFloat MSAA composer lazily when submerged to save VRAM & eliminate resize stalls.
     if (!this.isSoftwareGl) {
-      this.rebuildPostComposer(rtWidth, rtHeight, initProfile);
+      this.composerDirty = true;
     } else {
       const swOverlayMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -1558,36 +1615,53 @@ export class RamayanaWorldEngine {
     if (!profile.allowEnvIbl || this.dynamicScaler.isEnvStripped()) {
       return;
     }
-    // Synthesize a warm golden-hour Ayodhya sky/sun/terracotta-meadow equirectangular IBL probe
+    // Synthesize a high-contrast golden-hour Ayodhya azure sky + solar specular + emerald-sandstone bounce IBL probe
     const eqCanvas = document.createElement('canvas');
-    eqCanvas.width = 256;
-    eqCanvas.height = 128;
+    eqCanvas.width = 512;
+    eqCanvas.height = 256;
     const ctx = eqCanvas.getContext('2d');
     if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 0, 128);
-      grad.addColorStop(0.0, '#36609e');
-      grad.addColorStop(0.28, '#7eaad4');
-      grad.addColorStop(0.46, '#f6d8a8');
-      grad.addColorStop(0.52, '#c89b62');
-      grad.addColorStop(0.68, '#7d623e');
-      grad.addColorStop(1.0, '#3e4729');
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, '#1e4a8c');
+      grad.addColorStop(0.24, '#568fd1');
+      grad.addColorStop(0.43, '#b8dcf7');
+      grad.addColorStop(0.49, '#ffe2ad');
+      grad.addColorStop(0.53, '#d4a366');
+      grad.addColorStop(0.68, '#7a633d');
+      grad.addColorStop(1.0, '#364526');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillRect(0, 0, 512, 256);
 
-      // Warm golden solar specular reflection lobe for bronze/gold armor, water & marble
-      const sunGrad = ctx.createRadialGradient(168, 36, 2, 168, 36, 46);
-      sunGrad.addColorStop(0.0, 'rgba(255, 250, 232, 0.96)');
-      sunGrad.addColorStop(0.32, 'rgba(255, 214, 138, 0.58)');
-      sunGrad.addColorStop(1.0, 'rgba(255, 190, 110, 0.0)');
+      // Crisp warm solar specular reflection hotspot for royal gold armor, temple kalashas & water
+      const sunGrad = ctx.createRadialGradient(336, 70, 4, 336, 70, 96);
+      sunGrad.addColorStop(0.0, 'rgba(255, 253, 240, 1.0)');
+      sunGrad.addColorStop(0.18, 'rgba(255, 224, 152, 0.85)');
+      sunGrad.addColorStop(0.48, 'rgba(255, 195, 110, 0.34)');
+      sunGrad.addColorStop(1.0, 'rgba(255, 180, 95, 0.0)');
       ctx.fillStyle = sunGrad;
-      ctx.fillRect(110, 0, 116, 92);
+      ctx.fillRect(220, 0, 232, 184);
 
-      // Soft cool skylight counter-fill lobe
-      const coolGrad = ctx.createRadialGradient(48, 30, 4, 48, 30, 42);
-      coolGrad.addColorStop(0.0, 'rgba(182, 214, 255, 0.45)');
-      coolGrad.addColorStop(1.0, 'rgba(130, 175, 240, 0.0)');
+      // Cool azure skylight counter-fill lobe for silhouette rim separation
+      const coolGrad = ctx.createRadialGradient(96, 58, 8, 96, 58, 88);
+      coolGrad.addColorStop(0.0, 'rgba(182, 218, 255, 0.56)');
+      coolGrad.addColorStop(1.0, 'rgba(120, 170, 240, 0.0)');
       ctx.fillStyle = coolGrad;
-      ctx.fillRect(0, 0, 100, 80);
+      ctx.fillRect(0, 0, 210, 165);
+
+      // Warm sandstone courtyard bounce lobe (lower hemisphere indirect GI for arches & gold armor undersides)
+      const sandBounce = ctx.createRadialGradient(256, 176, 8, 256, 176, 145);
+      sandBounce.addColorStop(0.0, 'rgba(232, 186, 120, 0.42)');
+      sandBounce.addColorStop(0.55, 'rgba(186, 144, 88, 0.16)');
+      sandBounce.addColorStop(1.0, 'rgba(120, 92, 54, 0.0)');
+      ctx.fillStyle = sandBounce;
+      ctx.fillRect(100, 120, 312, 136);
+
+      // Subtle emerald forest valley indirect fill on outer flanks
+      const emeraldBounce = ctx.createRadialGradient(72, 198, 6, 72, 198, 96);
+      emeraldBounce.addColorStop(0.0, 'rgba(84, 140, 74, 0.34)');
+      emeraldBounce.addColorStop(1.0, 'rgba(54, 92, 48, 0.0)');
+      ctx.fillStyle = emeraldBounce;
+      ctx.fillRect(0, 132, 180, 124);
     }
 
     const eqTex = new THREE.CanvasTexture(eqCanvas);
@@ -1917,7 +1991,19 @@ export class RamayanaWorldEngine {
     composer.setSize(w, h);
     composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Zero bloom haze / zero DoF / zero softening blur — underwater shader handles volume only when submerged
+    // Strictly selective HDR glow ONLY on emissive Astras, torches & solar glints (high threshold >= 0.95 preserves 100% texture crispness)
+    if (profile.bloomEnabled && (profile.tier === 'ULTRA' || profile.tier === 'EXTREME')) {
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(w, h),
+        profile.tier === 'EXTREME' ? 0.22 : 0.16,
+        profile.tier === 'EXTREME' ? 0.28 : 0.22,
+        profile.tier === 'EXTREME' ? 0.94 : 0.96
+      );
+      composer.addPass(bloomPass);
+      this.bloomPass = bloomPass;
+    }
+
+    // Zero DoF / zero softening blur — underwater shader handles volume only when submerged
     const postPass = new ShaderPass(PostSmoothAndUnderwaterShader);
     postPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
     postPass.uniforms.uSharpness.value = 1.0;
@@ -1931,6 +2017,30 @@ export class RamayanaWorldEngine {
 
     this.composer = composer;
     this.postPass = postPass;
+    this.composerDirty = false;
+  }
+
+  private disposePostComposer(): void {
+    try {
+      this.bloomPass?.dispose();
+    } catch {
+      // Ignore disposal errors on lost context
+    }
+    this.bloomPass = null;
+    try {
+      this.composer?.dispose();
+    } catch {
+      // Ignore disposal errors on lost context
+    }
+    this.composer = null;
+    this.postPass = null;
+    try {
+      this.composerRenderTarget?.dispose();
+    } catch {
+      // Ignore disposal errors on lost context
+    }
+    this.composerRenderTarget = null;
+    this.composerDirty = true;
   }
 
   private applyQualityProfile(profile: QualityProfile): void {
@@ -1967,6 +2077,8 @@ export class RamayanaWorldEngine {
       this.keyLight.shadow.map = null;
       this.keyLight.shadow.mapSize.set(targetKeyShadow, targetKeyShadow);
     }
+    this.keyLight.shadow.radius =
+      profile.tier === 'EXTREME' || profile.tier === 'ULTRA' ? 2.2 : 1.5;
     const frustumHalf = profile.shadowFrustumHalf;
     if (this.keyLight.shadow.camera.right !== frustumHalf) {
       this.keyLight.shadow.camera.left = -frustumHalf;
@@ -1988,7 +2100,11 @@ export class RamayanaWorldEngine {
       this.torchShadowLight.intensity = 0;
     }
 
-    const allowAreaBounce = profile.tier === 'HIGH' && !this.hardwareEnvelope.isMobile;
+    const allowAreaBounce =
+      (profile.tier === 'HIGH' ||
+        profile.tier === 'ULTRA' ||
+        profile.tier === 'EXTREME') &&
+      !this.hardwareEnvelope.isMobile;
     if (this.sabhaBounceLight) {
       this.sabhaBounceLight.visible = allowAreaBounce;
     }
@@ -2016,7 +2132,11 @@ export class RamayanaWorldEngine {
     this.astraVfx?.setShaderQuality(this.dynamicScaler.getTargetShaderLevel());
 
     if (!this.isSoftwareGl) {
-      this.rebuildPostComposer(width, height, profile);
+      if (this.cameraSubmerged > 0.002) {
+        this.rebuildPostComposer(width, height, profile);
+      } else {
+        this.disposePostComposer();
+      }
     }
 
     if (this.skyUniforms) {
@@ -2024,6 +2144,17 @@ export class RamayanaWorldEngine {
     }
     if (this.terrainShaderUniforms) {
       this.terrainShaderUniforms.uSlopeDetail.value = profile.shaderSlopeBlendEnabled ? 1.0 : 0.0;
+    }
+
+    // Apply tier-aware LOD transition distance bias so weaker hardware drops to far proxies earlier
+    // while ULTRA/EXTREME push full photorealistic silhouettes far toward the horizon
+    const lodBias = getLodBiasForTier(profile.tier);
+    for (let i = 0; i < this.scaledLods.length; i++) {
+      const lod = this.scaledLods[i];
+      applyLodDistanceBias(lod, lodBias);
+      if (lod.visible) {
+        lod.update(this.camera);
+      }
     }
 
     const pScale = profile.particleScale;
@@ -2271,6 +2402,33 @@ export class RamayanaWorldEngine {
       });
       this.showStoryIntro = !this.astraQuest.introSeen;
       this.input.selectedAstra = this.astraQuest.selectedAstra;
+      this.astraPickupSystem = new AstraPickupSystem(this.scene, {
+        onNearbyChange: this.callbacks.onNearbyAstraChange,
+        onInventoryChange: (entries) => {
+          if (
+            this.equippedInventoryAstra &&
+            !entries.some((e) => e.id === this.equippedInventoryAstra)
+          ) {
+            this.equippedInventoryAstra = null;
+          }
+          if (!this.getEffectiveSelectedAstra() && entries.length > 0) {
+            this.equippedInventoryAstra = entries[0].id;
+            this.input.selectedAstra = entries[0].id;
+          }
+          this.callbacks.onAstraInventoryChange?.(entries);
+          this.emitHud();
+        },
+        onPickupToast: (toast) => {
+          // Auto-equip newly picked-up Astra into transient slot so Shoot Astra (X) lights up immediately
+          this.equippedInventoryAstra = toast.id;
+          this.input.selectedAstra = toast.id;
+          if (toast.id === 'BRAHMASTRA') {
+            soundEngine.preloadBrahmaVoices();
+          }
+          this.callbacks.onAstraPickupToast?.(toast);
+          this.emitHud();
+        },
+      });
       this.resetWorldEntities();
       // Register scene & pool materials and immediately enforce hardware-appropriate shader level before compileAsync
       this.dynamicScaler.registerObjectTree(this.scene, true);
@@ -2931,52 +3089,109 @@ export class RamayanaWorldEngine {
           );
         }
         float skyFbm(vec2 p) {
-          float v = 0.55 * skyNoise(p);
-          p *= 2.07;
-          v += 0.30 * skyNoise(p);
-          p *= 2.05;
-          v += 0.15 * skyNoise(p);
+          float v = 0.50 * skyNoise(p);
+          p = mat2(0.80, 0.60, -0.60, 0.80) * p * 2.04 + vec2(3.7, 1.9);
+          v += 0.27 * skyNoise(p);
+          p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.06 + vec2(7.3, -2.4);
+          v += 0.14 * skyNoise(p);
+          p = p * 2.05 + vec2(-4.1, 5.2);
+          v += 0.06 * skyNoise(p);
+          p = p * 2.03 + vec2(1.8, -6.3);
+          v += 0.03 * skyNoise(p);
           return v;
         }
 
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 baseSky = h < 0.28
-            ? mix(uHorizonColor, uMidColor, h / 0.28)
-            : mix(uMidColor, uZenithColor, (h - 0.28) / 0.72);
+          float rawY = dir.y;
 
-          float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-          float sunHalo = pow(sunDot, 22.0) * (1.0 - uNightFactor * 0.85);
-          baseSky += vec3(1.0, 0.48, 0.16) * pow(sunDot, 5.0) * (0.52 * uTwilight);
-          baseSky += vec3(1.0, 0.86, 0.58) * sunHalo * 0.48;
+          // Physical optical-depth Rayleigh gradient (rich deep sapphire zenith -> luminous atmospheric horizon)
+          float horizonExp = exp(-max(0.0, rawY) * 5.2);
+          float midBand = smoothstep(0.0, 0.34, h);
+          vec3 zenithGrad = mix(uMidColor, uZenithColor, pow(smoothstep(0.18, 0.92, h), 0.85));
+          vec3 baseSky = mix(zenithGrad, uHorizonColor, horizonExp * 0.92 + (1.0 - midBand) * 0.18);
 
-          float moonDot = max(0.0, dot(dir, normalize(uMoonDir)));
-          baseSky += vec3(0.24, 0.34, 0.56) * pow(moonDot, 14.0) * (0.55 * uNightFactor);
+          // Rayleigh warm horizon belt during sunrise/sunset
+          vec3 sunNorm = normalize(uSunDir);
+          vec3 moonNorm = normalize(uMoonDir);
+          float sunDot = max(0.0, dot(dir, sunNorm));
+          float antiSun = max(0.0, dot(dir, -sunNorm));
+          float rayleighHorizon = exp(-abs(rawY) * 6.5);
+          vec3 sunsetBelt = mix(vec3(1.0, 0.56, 0.24), vec3(0.95, 0.36, 0.22), 1.0 - sunDot);
+          baseSky += sunsetBelt * rayleighHorizon * uTwilight * (0.48 + 0.38 * sunDot);
+          baseSky += vec3(0.24, 0.30, 0.56) * rayleighHorizon * antiSun * uTwilight * 0.34;
 
-          // Subtle diagonal Milky Way galactic haze at night
-          if (uNightFactor > 0.05 && dir.y > 0.04) {
-            float mwPlane = dir.x * 0.55 + dir.y * 0.45 - dir.z * 0.70;
-            float mwBand = exp(-mwPlane * mwPlane * 9.5) * smoothstep(0.05, 0.35, dir.y);
-            float mwDust = skyNoise(dir.xz * 6.5 + dir.y * 4.0);
-            baseSky += vec3(0.08, 0.12, 0.24) * mwBand * (0.45 + 0.55 * mwDust) * uNightFactor;
+          // Crisp solar Mie scattering aureole & warm corona glare
+          float sunHaloTight = pow(sunDot, 220.0) * (1.0 - uNightFactor * 0.92);
+          float sunHalo = pow(sunDot, 28.0) * (1.0 - uNightFactor * 0.86);
+          float mieGlare = pow(sunDot, 5.5) * (1.0 - uNightFactor * 0.78);
+          baseSky += vec3(1.0, 0.95, 0.82) * sunHaloTight * 0.95;
+          baseSky += vec3(1.0, 0.82, 0.54) * sunHalo * 0.58;
+          baseSky += mix(vec3(1.0, 0.94, 0.84), vec3(1.0, 0.58, 0.28), uTwilight) * mieGlare * 0.18;
+
+          // Lunar halo & cool indigo night airglow
+          float moonDot = max(0.0, dot(dir, moonNorm));
+          baseSky += vec3(0.32, 0.46, 0.76) * pow(moonDot, 18.0) * (0.62 * uNightFactor);
+          baseSky += vec3(0.68, 0.80, 1.0) * pow(moonDot, 140.0) * (0.45 * uNightFactor);
+          baseSky += vec3(0.05, 0.09, 0.19) * exp(-max(0.0, rawY) * 3.8) * uNightFactor;
+
+          // Subtle diagonal Milky Way galactic dust band at night
+          if (uNightFactor > 0.05 && rawY > 0.03) {
+            float mwPlane = dir.x * 0.52 + dir.y * 0.48 - dir.z * 0.71;
+            float mwBand = exp(-mwPlane * mwPlane * 8.2) * smoothstep(0.04, 0.36, rawY);
+            float mwDust = skyFbm(dir.xz * 4.5 + dir.y * 3.2);
+            baseSky += vec3(0.11, 0.16, 0.30) * mwBand * (0.40 + 0.65 * mwDust) * uNightFactor;
           }
 
-          // Multi-layered procedural volumetric sky clouds above horizon (skipped on LOW tier)
-          if (uCloudDetail > 0.5 && dir.y > 0.035) {
-            vec2 cloudUv = dir.xz / (dir.y + 0.16) * 1.45 + vec2(uTime * 0.009, uTime * 0.004);
-            float c1 = skyFbm(cloudUv);
-            float c2 = skyNoise(cloudUv * 2.8 - vec2(uTime * 0.012, 0.0));
-            float cloudDensity = smoothstep(0.50, 0.78, c1 * 0.78 + c2 * 0.22);
-            float horizonFade = smoothstep(0.035, 0.22, dir.y);
-            float cloudAlpha = cloudDensity * horizonFade * mix(0.68, 0.28, uNightFactor);
+          // Two-layer volumetric clouds: lower dramatic cumulus + upper silk cirrus
+          if (uCloudDetail > 0.5 && rawY > 0.02) {
+            // Layer 1: Sculpted Volumetric Cumulus with 2-tap directional solar self-shadowing
+            vec2 wind1 = vec2(uTime * 0.0075, uTime * 0.0032);
+            vec2 cloudUv = dir.xz / (rawY + 0.17) * 1.42 + wind1;
+            float macro = skyFbm(cloudUv * 0.62);
+            float detail = skyFbm(cloudUv * 1.65 - wind1 * 0.4);
+            float rawField = macro * 0.68 + detail * 0.32;
+            float cloudDensity = smoothstep(0.45, 0.78, rawField);
 
-            vec3 dayCloud = mix(vec3(0.84, 0.86, 0.90), vec3(1.0, 0.97, 0.92), pow(sunDot, 3.0) * 0.6 + c2 * 0.4);
-            vec3 duskCloud = mix(vec3(0.45, 0.30, 0.44), vec3(1.0, 0.58, 0.32), pow(sunDot, 2.0));
-            vec3 nightCloud = mix(vec3(0.04, 0.06, 0.11), vec3(0.22, 0.30, 0.46), pow(moonDot, 4.0));
-            vec3 cloudCol = mix(dayCloud, duskCloud, clamp(uTwilight * 0.92, 0.0, 1.0));
+            vec2 sunStep = sunNorm.xz * 0.075;
+            float sample1 = skyFbm((cloudUv + sunStep) * 0.62) * 0.68 + skyFbm((cloudUv + sunStep) * 1.65) * 0.32;
+            float sample2 = skyFbm((cloudUv + sunStep * 2.1) * 0.62) * 0.68 + detail * 0.32;
+            float lightTrans = clamp(0.54 + (rawField - sample1) * 3.6 + (rawField - sample2) * 1.8, 0.14, 1.0);
+            float silverLining = pow(sunDot, 7.5) * (1.0 - cloudDensity * 0.52) * smoothstep(0.2, 0.65, cloudDensity);
+
+            float horizonFade = smoothstep(0.02, 0.18, rawY);
+            float cloudAlpha = cloudDensity * horizonFade * mix(0.84, 0.38, uNightFactor);
+
+            vec3 dayShadow = vec3(0.50, 0.59, 0.74);
+            vec3 dayLit = vec3(1.0, 0.98, 0.95);
+            vec3 dayCloud = mix(dayShadow, dayLit, lightTrans * (0.72 + 0.28 * pow(sunDot, 1.8)));
+
+            vec3 duskShadow = vec3(0.28, 0.20, 0.36);
+            vec3 duskLit = vec3(1.0, 0.58, 0.30);
+            vec3 duskCloud = mix(duskShadow, duskLit, lightTrans * (0.45 + 0.55 * pow(sunDot, 1.4)));
+
+            vec3 nightShadow = vec3(0.05, 0.08, 0.16);
+            vec3 nightLit = vec3(0.28, 0.39, 0.62);
+            vec3 nightCloud = mix(nightShadow, nightLit, lightTrans * (0.45 + 0.55 * pow(moonDot, 2.2)));
+
+            vec3 cloudCol = mix(dayCloud, duskCloud, clamp(uTwilight * 0.95, 0.0, 1.0));
             cloudCol = mix(cloudCol, nightCloud, uNightFactor);
+            cloudCol += vec3(1.0, 0.93, 0.78) * silverLining * 0.62 * (1.0 - uNightFactor * 0.75);
             baseSky = mix(baseSky, cloudCol, cloudAlpha);
+
+            // Layer 2: Delicate high-altitude wispy Cirrus ribbons
+            vec2 cirrusUv = dir.xz / (rawY + 0.26) * vec2(0.85, 2.35) + vec2(uTime * 0.0034, -uTime * 0.0018);
+            float cirrus = smoothstep(0.56, 0.86, skyFbm(cirrusUv)) * smoothstep(0.10, 0.42, rawY);
+            vec3 cirrusCol = mix(vec3(0.96, 0.98, 1.0), vec3(1.0, 0.72, 0.50), clamp(uTwilight * 0.9, 0.0, 1.0));
+            cirrusCol = mix(cirrusCol, vec3(0.24, 0.34, 0.54), uNightFactor);
+            baseSky = mix(baseSky, cirrusCol, cirrus * mix(0.28, 0.12, uNightFactor));
+          }
+
+          // Subtle soft atmosphere below horizon for soaring high-altitude floating island views
+          if (rawY < 0.0) {
+            vec3 lowGlow = mix(uHorizonColor * 0.88, vec3(0.08, 0.14, 0.28), uNightFactor);
+            baseSky = mix(baseSky, lowGlow, smoothstep(0.0, -0.35, rawY));
           }
 
           gl_FragColor = vec4(baseSky, 1.0);
@@ -3266,15 +3481,19 @@ export class RamayanaWorldEngine {
     this.terrainShaderUniforms = {
       uSlopeDetail: { value: initProf.shaderSlopeBlendEnabled ? 1.0 : 0.0 },
       uTerrTime: { value: 0.0 },
+      uTerrDaylight: { value: 1.0 },
     };
-    terrainMat.customProgramCacheKey = () => 'ayodhya-terrain-pbr-v1';
+    terrainMat.customProgramCacheKey = () => 'ayodhya-terrain-pbr-v2';
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSlopeDetail = this.terrainShaderUniforms!.uSlopeDetail;
       shader.uniforms.uTerrTime = this.terrainShaderUniforms!.uTerrTime;
+      shader.uniforms.uTerrDaylight = this.terrainShaderUniforms!.uTerrDaylight;
       shader.vertexShader =
         `
+        attribute vec2 aBakedLight;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
+        varying vec2 vBakedLight;
         ` +
         shader.vertexShader.replace(
           '#include <worldpos_vertex>',
@@ -3282,35 +3501,44 @@ export class RamayanaWorldEngine {
           #include <worldpos_vertex>
           vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);
+          vBakedLight = aBakedLight;
           `
         );
       shader.fragmentShader =
         `
         uniform float uSlopeDetail;
         uniform float uTerrTime;
+        uniform float uTerrDaylight;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
+        varying vec2 vBakedLight;
         ` +
         shader.fragmentShader
           .replace(
             '#include <color_fragment>',
             `
             #include <color_fragment>
+            // Zero-cost baked heightfield sky-AO & directional mountain/valley self-shadowing
+            float bakedAO = mix(0.62, 1.0, vBakedLight.x);
+            float bakedSun = mix(0.84, mix(0.64, 1.06, vBakedLight.y), uTerrDaylight);
+            diffuseColor.rgb *= bakedAO * bakedSun;
             if (uSlopeDetail > 0.5) {
-              // Break texture tiling across open fields with subtle world-space organic macro variation
+              // Break texture tiling across open fields with multi-frequency world-space organic macro variation
               float macroA = sin(vTerrainWorldPos.x * 0.043 + cos(vTerrainWorldPos.z * 0.037) * 1.4);
               float macroB = cos(vTerrainWorldPos.z * 0.061 - sin(vTerrainWorldPos.x * 0.052) * 1.1);
-              float macroTone = 0.91 + 0.14 * (macroA * 0.5 + macroB * 0.5 + 0.5);
+              float macroC = sin(vTerrainWorldPos.x * 0.16 - vTerrainWorldPos.z * 0.14) * 0.5 + 0.5;
+              float macroTone = 0.89 + 0.15 * (macroA * 0.45 + macroB * 0.40 + macroC * 0.15 + 0.5);
               diffuseColor.rgb *= macroTone;
 
               // Expose stratified granite/earth along steep slopes & riverbanks
-              float slopeAmt = smoothstep(0.92, 0.68, abs(vTerrainWorldNorm.y));
-              vec3 slopeRock = vTerrainWorldPos.x > 2100.0 ? vec3(0.14, 0.11, 0.14) : vec3(0.42, 0.36, 0.28);
-              diffuseColor.rgb = mix(diffuseColor.rgb, slopeRock, slopeAmt * 0.65);
+              float slopeAmt = smoothstep(0.92, 0.66, abs(vTerrainWorldNorm.y));
+              float strataRipple = 0.88 + 0.14 * sin(vTerrainWorldPos.y * 1.35 + macroA * 1.6);
+              vec3 slopeRock = (vTerrainWorldPos.x > 2100.0 ? vec3(0.14, 0.11, 0.14) : vec3(0.42, 0.36, 0.28)) * strataRipple;
+              diffuseColor.rgb = mix(diffuseColor.rgb, slopeRock, slopeAmt * 0.68);
 
               // Wet darkened shoreline soil near Sarayu water surface
-              float wetBand = (1.0 - smoothstep(-0.75, 0.22, vTerrainWorldPos.y)) * step(vTerrainWorldPos.x, 260.0);
-              diffuseColor.rgb *= mix(1.0, 0.64, wetBand * 0.72);
+              float wetBand = (1.0 - smoothstep(-0.75, 0.24, vTerrainWorldPos.y)) * step(vTerrainWorldPos.x, 260.0);
+              diffuseColor.rgb *= mix(1.0, 0.60, wetBand * 0.74);
             }
             `
           )
@@ -3381,6 +3609,10 @@ export class RamayanaWorldEngine {
           const uv = geo.attributes.uv;
           const norm = geo.attributes.normal;
           const colors = new Float32Array(pos.count * 3);
+          const bakedLight = new Float32Array(pos.count * 2);
+          const aoSampleDist = Math.max(6.0, Math.min(28.0, (stepX + stepZ) * 1.1));
+          const sunStep1 = Math.max(12.0, stepX * 1.4);
+          const sunStep2 = sunStep1 * 2.5;
 
           let minY = Infinity;
           let maxY = -Infinity;
@@ -3421,12 +3653,16 @@ export class RamayanaWorldEngine {
             if (wz < -156 && Math.abs(wx) < 620) {
               const entryMask = THREE.MathUtils.smoothstep(-wz, 156, 198);
               const slopeFactor = 1 - THREE.MathUtils.clamp(_v1.y, 0.35, 1.0);
+              // Keep all walkable mountain slopes richly grass-covered; expose grey granite only on steep cliffs & high crags
               const rockBlend = THREE.MathUtils.clamp(
-                THREE.MathUtils.smoothstep(wy, 130, 215) + slopeFactor * 0.9,
+                THREE.MathUtils.smoothstep(wy, 215, 290) * 0.65 +
+                  THREE.MathUtils.smoothstep(slopeFactor, 0.28, 0.56) * 0.85,
                 0,
                 1
               );
-              const snowBlend = THREE.MathUtils.smoothstep(wy, 240, 315);
+              const snowBlend =
+                THREE.MathUtils.smoothstep(wy, 240, 315) *
+                THREE.MathUtils.smoothstep(_v1.y, 0.58, 0.85);
               cMtnCol.copy(cAlpineForest).lerp(cGranite, rockBlend).lerp(cSnow, snowBlend);
 
               const gp = mountainGardenProximity(wx, wz);
@@ -3468,8 +3704,40 @@ export class RamayanaWorldEngine {
             colors[i * 3] = cTmp.r;
             colors[i * 3 + 1] = cTmp.g;
             colors[i * 3 + 2] = cTmp.b;
+
+            // Baked sky-visibility Ambient Occlusion (4-direction horizon slope concavity)
+            const avgNeigh =
+              (groundHeightAt(wx + aoSampleDist, wz) +
+                groundHeightAt(wx - aoSampleDist, wz) +
+                groundHeightAt(wx, wz + aoSampleDist) +
+                groundHeightAt(wx, wz - aoSampleDist)) *
+              0.25;
+            const concavity = (avgNeigh - wy) / aoSampleDist;
+            const riverBasinAo = wz >= -208 && riverDist < rw + 3.5 ? 0.12 : 0.0;
+            const skyAo = THREE.MathUtils.clamp(
+              1.0 - Math.max(0, concavity) * 1.15 - riverBasinAo,
+              0.38,
+              1.0
+            );
+
+            // Baked directional golden-hour mountain/valley soft self-shadowing
+            const hSun1 = groundHeightAt(wx + sunStep1 * 0.72, wz - sunStep1 * 0.42);
+            const hSun2 = groundHeightAt(wx + sunStep2 * 0.72, wz - sunStep2 * 0.42);
+            const slopeRay = Math.max(
+              (hSun1 - wy) / sunStep1,
+              (hSun2 - wy) / sunStep2
+            );
+            const sunVis = THREE.MathUtils.clamp(
+              1.0 - Math.max(0, slopeRay - 0.16) * 1.25,
+              0.22,
+              1.0
+            );
+
+            bakedLight[i * 2] = skyAo;
+            bakedLight[i * 2 + 1] = sunVis;
           }
           geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+          geo.setAttribute('aBakedLight', new THREE.BufferAttribute(bakedLight, 2));
           geo.computeBoundingSphere();
 
           const mesh = new THREE.Mesh(geo, terrainMat);
@@ -3639,7 +3907,9 @@ export class RamayanaWorldEngine {
     const mahadev = createMahadevStatueModel(textures, 0, 0);
     this.shivlingWaterUniforms = mahadev.waterUniforms;
     const mahadevBaseY = groundHeightAt(0, 0);
-    const mahadevLod = wrapMahadevWithLod(mahadev.group, 0, 0, this.lodCache!);
+    const mahadevLod = this.trackScaledLod(
+      wrapMahadevWithLod(mahadev.group, 0, 0, this.lodCache!)
+    );
     mahadevLod.autoUpdate = false;
     this.scene.add(mahadevLod);
     this.lockStaticHierarchy(mahadevLod);
@@ -3692,7 +3962,7 @@ export class RamayanaWorldEngine {
       uDaylight: { value: 1.0 },
       uSunDir: { value: new THREE.Vector3(0.5, 0.7, -0.4).normalize() },
     };
-    waterMat.customProgramCacheKey = () => 'sarayu-water-pbr-v1';
+    waterMat.customProgramCacheKey = () => 'sarayu-water-pbr-v2';
     waterMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.waterShaderUniforms!.uTime;
       shader.uniforms.uDaylight = this.waterShaderUniforms!.uDaylight;
@@ -3719,23 +3989,28 @@ export class RamayanaWorldEngine {
           '#include <dithering_fragment>',
           `
           vec3 waterViewDir = normalize(vViewPosition);
-          vec3 wNorm = normalize(vNormal);
+          // Micro-ripple normal perturbation from dual river wave harmonics
+          float rSin = sin(vWaterWorldPos.x * 2.1 + vWaterWorldPos.z * 1.4 - uTime * 2.6);
+          float rCos = cos(vWaterWorldPos.x * 1.6 - vWaterWorldPos.z * 2.3 - uTime * 2.1);
+          vec3 wNorm = normalize(vNormal + vec3(rSin * 0.08, 0.0, rCos * 0.08));
           float wDotN = clamp(dot(waterViewDir, wNorm), 0.0, 1.0);
-          float schlickFresnel = 0.03 + 0.97 * pow(1.0 - wDotN, 4.5);
+          float schlickFresnel = 0.03 + 0.97 * pow(1.0 - wDotN, 4.4);
 
-          // Animated sunlit surface caustics + golden sky reflection + solar specular glint
+          // Animated sunlit surface caustics + sky/horizon reflection + crisp specular glints
           float waveA = sin(vWaterWorldPos.x * 1.35 + vWaterWorldPos.z * 0.85 - uTime * 2.1);
           float waveB = cos(vWaterWorldPos.x * 0.92 - vWaterWorldPos.z * 1.45 - uTime * 1.65);
-          float causticGlint = pow(max(0.0, waveA * waveB), 4.0) * (0.28 + 0.55 * uDaylight);
-          vec3 skyReflCol = mix(vec3(0.08, 0.14, 0.28), vec3(0.68, 0.86, 0.98), uDaylight);
+          float waveC = sin(vWaterWorldPos.x * 2.8 + vWaterWorldPos.z * 2.2 - uTime * 3.1);
+          float causticGlint = pow(max(0.0, waveA * waveB), 4.0) * (0.28 + 0.58 * uDaylight);
+          float glitter = pow(max(0.0, waveB * waveC), 8.0) * (0.18 + 0.65 * uDaylight);
+          vec3 skyReflCol = mix(vec3(0.08, 0.14, 0.30), vec3(0.64, 0.84, 0.99), uDaylight);
 
           vec3 reflDir = reflect(-waterViewDir, wNorm);
-          float sunSpec = pow(max(0.0, dot(reflDir, normalize(uSunDir))), 72.0) * uDaylight;
+          float sunSpec = pow(max(0.0, dot(reflDir, normalize(uSunDir))), 112.0) * (0.25 + 0.95 * uDaylight);
 
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyReflCol, schlickFresnel * 0.52);
-          gl_FragColor.rgb += vec3(0.45, 0.85, 0.98) * causticGlint * 0.35;
-          gl_FragColor.rgb += vec3(1.0, 0.92, 0.72) * sunSpec * 0.85;
-          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.24, 0.0, 0.96);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyReflCol, schlickFresnel * 0.58);
+          gl_FragColor.rgb += vec3(0.45, 0.88, 1.0) * causticGlint * 0.38;
+          gl_FragColor.rgb += vec3(1.0, 0.94, 0.76) * (sunSpec * 1.05 + glitter * 0.42);
+          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.26, 0.0, 0.96);
           #include <dithering_fragment>
           `
         );
@@ -3872,12 +4147,14 @@ export class RamayanaWorldEngine {
           });
         });
       });
-      const bridgeLod = wrapBridgeWithLod(
-        bridgeGroup,
-        RIVER_CENTER_X,
-        bz,
-        BRIDGE_HALF_SPAN,
-        this.lodCache!
+      const bridgeLod = this.trackScaledLod(
+        wrapBridgeWithLod(
+          bridgeGroup,
+          RIVER_CENTER_X,
+          bz,
+          BRIDGE_HALF_SPAN,
+          this.lodCache!
+        )
       );
       bridgeLod.autoUpdate = false;
       this.scene.add(bridgeLod);
@@ -4100,7 +4377,9 @@ export class RamayanaWorldEngine {
     BUILDING_LOCATIONS.forEach((b) => {
       if (b.type === 'TEMPLE') {
         const built = createTempleModel(textures, b.x, b.z, b.scale, b.rot);
-        const lod = wrapTempleWithLod(built.group, b.x, b.z, b.scale, b.rot, lodCache);
+        const lod = this.trackScaledLod(
+          wrapTempleWithLod(built.group, b.x, b.z, b.scale, b.rot, lodCache)
+        );
         lod.autoUpdate = false;
         this.scene.add(lod);
         this.lockStaticHierarchy(lod);
@@ -4122,7 +4401,9 @@ export class RamayanaWorldEngine {
         });
       } else {
         const built = createPavilionModel(textures, b.x, b.z, b.scale, b.rot);
-        const lod = wrapPavilionWithLod(built.group, b.x, b.z, b.scale, b.rot, lodCache);
+        const lod = this.trackScaledLod(
+          wrapPavilionWithLod(built.group, b.x, b.z, b.scale, b.rot, lodCache)
+        );
         lod.autoUpdate = false;
         this.scene.add(lod);
         this.lockStaticHierarchy(lod);
@@ -4139,14 +4420,16 @@ export class RamayanaWorldEngine {
     // 5g. 5 km Volcanic Demon Village Scenery wrapped with THREE.LOD & Solid Core Occluders
     DEMON_VILLAGE_STRUCTURES.forEach((s) => {
       const built = createDemonStructureModel(textures, s.x, s.z, s.scale, s.rot, s.kind);
-      const lod = wrapDemonStructureWithLod(
-        built.group,
-        s.x,
-        s.z,
-        s.scale,
-        s.rot,
-        s.kind,
-        lodCache
+      const lod = this.trackScaledLod(
+        wrapDemonStructureWithLod(
+          built.group,
+          s.x,
+          s.z,
+          s.scale,
+          s.rot,
+          s.kind,
+          lodCache
+        )
       );
       lod.autoUpdate = false;
       this.scene.add(lod);
@@ -4170,10 +4453,30 @@ export class RamayanaWorldEngine {
       }
     });
 
+    const sampleMinPerimeterY = (cx: number, cz: number, rad: number): number => {
+      let minH = groundHeightAt(cx, cz);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const hInner = groundHeightAt(cx + cosA * rad * 0.85, cz + sinA * rad * 0.85);
+        const hOuter = groundHeightAt(cx + cosA * rad, cz + sinA * rad);
+        if (hInner < minH) minH = hInner;
+        if (hOuter < minH) minH = hOuter;
+      }
+      return minH;
+    };
+
     this.volcanoCraters = [];
     DEMON_VOLCANOES.forEach((v) => {
-      const built = createVolcanoModel(v.x, v.z, v.radius, v.height, textures);
-      const lod = wrapVolcanoWithLod(built.group, v.x, v.z, v.radius, v.height, lodCache);
+      const vBaseY = groundHeightAt(v.x, v.z);
+      const minEdgeH = sampleMinPerimeterY(v.x, v.z, v.radius);
+      const embeddedBaseY = Math.min(vBaseY, minEdgeH) - 2.5;
+      const adjHeight = v.height + Math.max(0, vBaseY - embeddedBaseY);
+      const built = createVolcanoModel(v.x, v.z, v.radius, adjHeight, textures, embeddedBaseY);
+      const lod = this.trackScaledLod(
+        wrapVolcanoWithLod(built.group, v.x, v.z, v.radius, adjHeight, lodCache, embeddedBaseY)
+      );
       lod.autoUpdate = false;
       this.scene.add(lod);
       this.lockStaticHierarchy(lod);
@@ -4183,14 +4486,13 @@ export class RamayanaWorldEngine {
         onVisible: () => lod.update(this.camera),
       });
       // Solid opaque volcanic mountain interior core occluder (strictly inset inside basalt cone!)
-      const vBaseY = groundHeightAt(v.x, v.z);
       const coreR = v.radius * 0.42;
       this.occlusionManager.registerSolidOccluder({
         minX: v.x - coreR,
-        minY: vBaseY,
+        minY: embeddedBaseY,
         minZ: v.z - coreR,
         maxX: v.x + coreR,
-        maxY: vBaseY + v.height * 0.62,
+        maxY: embeddedBaseY + adjHeight * 0.62,
         maxZ: v.z + coreR,
       });
 
@@ -4210,8 +4512,8 @@ export class RamayanaWorldEngine {
           x: v.x,
           z: v.z,
           radius: v.radius * tier.rFrac,
-          height: v.height * tier.hFrac,
-          baseY: vBaseY,
+          height: adjHeight * tier.hFrac,
+          baseY: embeddedBaseY,
         });
       });
     });
@@ -4229,8 +4531,32 @@ export class RamayanaWorldEngine {
       [2672, 136, 36, 48],
     ];
     blackMountains.forEach(([mx, mz, mr, mh], idx) => {
-      const mtn = createBlackMountainModel(mx, mz, mr, mh, idx * 1.73 + 0.5, textures);
-      const lod = wrapBlackMountainWithLod(mtn, mx, mz, mr, mh, idx * 1.73 + 0.5, lodCache);
+      const mBaseY = groundHeightAt(mx, mz);
+      const minEdgeH = sampleMinPerimeterY(mx, mz, mr);
+      const embeddedBaseY = Math.min(mBaseY, minEdgeH) - 2.5;
+      const adjHeight = mh + Math.max(0, mBaseY - embeddedBaseY);
+      const mtn = createBlackMountainModel(
+        mx,
+        mz,
+        mr,
+        adjHeight,
+        idx * 1.73 + 0.5,
+        textures,
+        embeddedBaseY
+      );
+      const lod = this.trackScaledLod(
+        wrapBlackMountainWithLod(
+          mtn,
+          mx,
+          mz,
+          mr,
+          adjHeight,
+          idx * 1.73 + 0.5,
+          lodCache,
+          undefined,
+          embeddedBaseY
+        )
+      );
       lod.autoUpdate = false;
       this.scene.add(lod);
       this.lockStaticHierarchy(lod);
@@ -4239,14 +4565,13 @@ export class RamayanaWorldEngine {
         skipFogCull: true,
         onVisible: () => lod.update(this.camera),
       });
-      const mBaseY = groundHeightAt(mx, mz);
       const coreR = mr * 0.44;
       this.occlusionManager.registerSolidOccluder({
         minX: mx - coreR,
-        minY: mBaseY,
+        minY: embeddedBaseY,
         minZ: mz - coreR,
         maxX: mx + coreR,
-        maxY: mBaseY + mh * 0.56,
+        maxY: embeddedBaseY + adjHeight * 0.56,
         maxZ: mz + coreR,
       });
 
@@ -4254,8 +4579,8 @@ export class RamayanaWorldEngine {
         x: mx,
         z: mz,
         radius: mr * 0.85,
-        height: mh,
-        baseY: mBaseY,
+        height: adjHeight,
+        baseY: embeddedBaseY,
       });
     });
 
@@ -4518,6 +4843,21 @@ export class RamayanaWorldEngine {
         skipFogCull: true,
       });
     });
+
+    // Colossal 2 km Floating Island Sanctuary: Meditating Lord Hanuman, Hanuman Garh Castle & Huge Royal Bedroom
+    const padGroundY = groundHeightAt(GROUND_ASCENSION_PAD.x, GROUND_ASCENSION_PAD.z);
+    this.hanumanSanctuary = createHanumanSkySanctuary(textures, padGroundY);
+    this.scene.add(this.hanumanSanctuary.group);
+    this.scene.add(this.hanumanSanctuary.groundPadGroup);
+    this.colliders.push(...this.hanumanSanctuary.colliders);
+    this.occlusionManager.registerFromObject(this.hanumanSanctuary.group, {
+      alwaysKeepWithinDist: 4500,
+      skipFogCull: true,
+    });
+    this.occlusionManager.registerFromObject(this.hanumanSanctuary.groundPadGroup, {
+      alwaysKeepWithinDist: 800,
+      skipFogCull: true,
+    });
   }
 
   private buildColossalSevenRangeEcosystem(): void {
@@ -4546,23 +4886,60 @@ export class RamayanaWorldEngine {
       [-35, -885, 92, 186],
     ];
     spireDefs.forEach(([sx, sz, sr, sh], idx) => {
+      const overlapsGarden = MOUNTAIN_GARDENS.some(
+        (g) => Math.hypot(sx - g.x, sz - g.z) < sr + g.radius + 8
+      );
+      const overlapsCave = MOUNTAIN_CAVES.some(
+        (c) => Math.hypot(sx - c.x, sz - c.z) < sr + c.radius + 8
+      );
       if (
         mountainTrailProximity(sx, sz).dist < 14 ||
-        mountainStreamProximity(sx, sz).dist < 10
+        mountainStreamProximity(sx, sz).dist < 10 ||
+        overlapsGarden ||
+        overlapsCave
       ) {
         return;
       }
-      const spire = createBlackMountainModel(sx, sz, sr, sh, idx * 1.73 + 0.5, textures);
+      // Embed cleanly below the lowest terrain height around the spire perimeter so no edge ever floats
+      const baseH = groundHeightAt(sx, sz);
+      let minEdgeH = baseH;
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const hInner = groundHeightAt(sx + cosA * sr * 0.85, sz + sinA * sr * 0.85);
+        const hOuter = groundHeightAt(sx + cosA * sr, sz + sinA * sr);
+        if (hInner < minEdgeH) minEdgeH = hInner;
+        if (hOuter < minEdgeH) minEdgeH = hOuter;
+      }
+      const embeddedBaseY = Math.min(baseH, minEdgeH) - 10;
+      const adjH = sh + Math.max(0, baseH - embeddedBaseY);
+      const spire = createBlackMountainModel(
+        sx,
+        sz,
+        sr,
+        adjH,
+        idx * 1.73 + 0.5,
+        textures,
+        embeddedBaseY
+      );
       spire.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (!mesh.isMesh) return;
         const pos = mesh.geometry.attributes.position;
         if (pos) {
+          if (!mesh.geometry.attributes.normal) {
+            mesh.geometry.computeVertexNormals();
+          }
+          const norm = mesh.geometry.attributes.normal;
           const cols = new Float32Array(pos.count * 3);
           for (let vi = 0; vi < pos.count; vi++) {
             const vy = pos.getY(vi);
-            const t = THREE.MathUtils.clamp(vy / Math.max(1, sh), 0, 1);
-            const snow = THREE.MathUtils.smoothstep(t, 0.42, 0.78);
+            const ny = norm ? norm.getY(vi) : 0.7;
+            const t = THREE.MathUtils.clamp(vy / Math.max(1, adjH), 0, 1);
+            const snow =
+              THREE.MathUtils.smoothstep(t, 0.38, 0.76) *
+              THREE.MathUtils.smoothstep(ny, 0.42, 0.78);
             cols[vi * 3] = THREE.MathUtils.lerp(0.42, 0.93, snow);
             cols[vi * 3 + 1] = THREE.MathUtils.lerp(0.41, 0.96, snow);
             cols[vi * 3 + 2] = THREE.MathUtils.lerp(0.40, 0.99, snow);
@@ -4571,9 +4948,7 @@ export class RamayanaWorldEngine {
         }
         mesh.material = cragMat;
       });
-      // Embed cleanly into the mountain ridge height below
-      const baseH = groundHeightAt(sx, sz);
-      spire.position.y = baseH - 12;
+      spire.position.y = embeddedBaseY;
       this.scene.add(spire);
       this.lockStaticHierarchy(spire);
       this.occlusionManager.registerFromObject(spire, {
@@ -4594,6 +4969,13 @@ export class RamayanaWorldEngine {
       for (let ci = 0; ci < built.colliders.length; ci++) {
         this.colliders.push(built.colliders[ci]);
       }
+      this.nightPracticalAnchors.push({
+        x: cave.x,
+        y: cave.y + 2.2,
+        z: cave.z,
+        phase: cave.rangeIndex * 1.41,
+        colorHex: cave.crystalHex,
+      });
     });
 
     // 3. Six Terraced Himalayan Plateau Gardens with Lotus Pools & Lantern Pillars
@@ -4608,6 +4990,13 @@ export class RamayanaWorldEngine {
       for (let ci = 0; ci < built.colliders.length; ci++) {
         this.circleColliders.push(built.colliders[ci]);
       }
+      this.nightPracticalAnchors.push({
+        x: garden.x,
+        y: garden.y + 3.1,
+        z: garden.z,
+        phase: garden.rangeIndex * 1.93,
+        colorHex: 0xffb85c,
+      });
     });
 
     // 4. Four Flowing Alpine Streams & Steep Mountain Cascades Feeding the Sarayu Headwaters
@@ -4769,6 +5158,15 @@ export class RamayanaWorldEngine {
         _dummy.updateMatrix();
         cairnInst.setMatrixAt(i, _dummy.matrix);
         lampInst.setMatrixAt(i, _dummy.matrix);
+        if (i % 2 === 0) {
+          this.nightPracticalAnchors.push({
+            x: ms.x,
+            y: ms.y + 1.35,
+            z: ms.z,
+            phase: i * 0.85,
+            colorHex: 0xffad42,
+          });
+        }
       }
       cairnInst.instanceMatrix.needsUpdate = true;
       lampInst.instanceMatrix.needsUpdate = true;
@@ -4778,6 +5176,18 @@ export class RamayanaWorldEngine {
       this.occlusionManager.registerFromObject(cairnInst, { alwaysKeepWithinDist: 400 });
       this.occlusionManager.registerFromObject(lampInst, { alwaysKeepWithinDist: 400 });
     }
+
+    // Full lush mountain grass cover, embedded alpine rocks & 2-second edible cherry plants
+    this.mountainFlora = buildMountainFloraAndCherries(
+      textures,
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.mountainFlora.group);
+    this.lockStaticHierarchy(this.mountainFlora.group);
+    this.occlusionManager.registerFromObject(this.mountainFlora.group, {
+      alwaysKeepWithinDist: 4500,
+      skipFogCull: true,
+    });
   }
 
   private populateMountainForests(): void {
@@ -4835,6 +5245,28 @@ export class RamayanaWorldEngine {
     shrubGeo.scale(1.25, 0.72, 1.15);
     shrubGeo.translate(0, 0.42, 0);
 
+    // PCG Slope-Normal-Aligned Alpine Fern & Mountain Grass Clump Geometry (3 crossed tapered blades)
+    const blade1 = new THREE.ConeGeometry(0.32, 1.12, 4);
+    blade1.translate(0, 0.56, 0);
+    const blade2 = new THREE.ConeGeometry(0.28, 0.96, 4);
+    blade2.rotateZ(0.28);
+    blade2.rotateY(2.1);
+    blade2.translate(0.12, 0.48, 0.08);
+    const blade3 = new THREE.ConeGeometry(0.27, 0.92, 4);
+    blade3.rotateZ(-0.26);
+    blade3.rotateY(-1.9);
+    blade3.translate(-0.12, 0.46, -0.08);
+    const grassClumpGeo = mergeGeometries([blade1, blade2, blade3], false);
+    blade1.dispose();
+    blade2.dispose();
+    blade3.dispose();
+    const grassClumpMat = new THREE.MeshStandardMaterial({
+      map: textures.foliage,
+      color: 0xffffff,
+      roughness: 0.84,
+      flatShading: true,
+    });
+
     const boulderGeo = new THREE.DodecahedronGeometry(1.3, 0);
     const boulderMat = new THREE.MeshStandardMaterial({
       map: textures.rockCliff,
@@ -4843,69 +5275,110 @@ export class RamayanaWorldEngine {
       flatShading: true,
     });
 
-    interface TreeItem {
+    interface PCGInstanceItem {
       x: number;
       y: number;
       z: number;
+      nx: number;
+      ny: number;
+      nz: number;
       ry: number;
       scale: number;
       r: number;
       g: number;
       b: number;
     }
-    const pineSectors = new Map<string, TreeItem[]>();
-    const broadSectors = new Map<string, TreeItem[]>();
-    const shrubSectors = new Map<string, TreeItem[]>();
-    const boulderSectors = new Map<string, TreeItem[]>();
+    const pineSectors = new Map<string, PCGInstanceItem[]>();
+    const broadSectors = new Map<string, PCGInstanceItem[]>();
+    const shrubSectors = new Map<string, PCGInstanceItem[]>();
+    const grassSectors = new Map<string, PCGInstanceItem[]>();
+    const boulderSectors = new Map<string, PCGInstanceItem[]>();
     const SECTOR_SZ = 170;
     const tint = new THREE.Color();
 
     const isClearMountainSpot = (x: number, z: number, minTrailClear: number): boolean => {
-      if (z > -168 || z < -890 || Math.abs(x) > 515) return false;
+      if (z > -166 || z < -895 || Math.abs(x) > 515) return false;
       const tr = mountainTrailProximity(x, z);
       if (tr.dist < tr.halfWidth + minTrailClear) return false;
       const st = mountainStreamProximity(x, z);
-      if (st.dist < st.halfWidth + 2.4) return false;
+      if (st.dist < st.halfWidth + 2.2) return false;
       const gd = mountainGardenProximity(x, z);
-      if (gd.garden && gd.dist < gd.garden.radius + 3.0) return false;
+      if (gd.garden && gd.dist < gd.garden.radius + 2.8) return false;
       const cv = mountainCaveProximity(x, z);
-      if (cv.cave && cv.dist < cv.cave.radius + 3.6) return false;
+      if (cv.cave && cv.dist < cv.cave.radius + 3.4) return false;
       return true;
     };
 
+    const sampleSlopeAndNormal = (
+      x: number,
+      z: number
+    ): { dhdx: number; dhdz: number; slope: number; nx: number; ny: number; nz: number } => {
+      const hL = groundHeightAt(x - 1.8, z);
+      const hR = groundHeightAt(x + 1.8, z);
+      const hD = groundHeightAt(x, z - 1.8);
+      const hU = groundHeightAt(x, z + 1.8);
+      const dhdx = (hR - hL) / 3.6;
+      const dhdz = (hU - hD) / 3.6;
+      const len = Math.hypot(-dhdx, 1, -dhdz);
+      return {
+        dhdx,
+        dhdz,
+        slope: Math.hypot(dhdx, dhdz),
+        nx: -dhdx / len,
+        ny: 1 / len,
+        nz: -dhdz / len,
+      };
+    };
+
+    const pushSector = (map: Map<string, PCGInstanceItem[]>, item: PCGInstanceItem) => {
+      const key = `${Math.floor(item.x / SECTOR_SZ)}:${Math.floor(item.z / SECTOR_SZ)}`;
+      let list = map.get(key);
+      if (!list) {
+        list = [];
+        map.set(key, list);
+      }
+      list.push(item);
+    };
+
+    // Biome 1 & 2: Procedural Broadleaf Foothill Woods & Dense Himalayan Conifer Forest
     let tries = 0;
     let totalTrees = 0;
-    while (totalTrees < 880 && tries < 5600) {
+    while (totalTrees < 1340 && tries < 7800) {
       tries++;
-      const rx = (nextRand() - 0.5) * 980;
-      const rz = -170 - nextRand() * 700;
-      if (!isClearMountainSpot(rx, rz, 2.8)) continue;
+      const rx = (nextRand() - 0.5) * 990;
+      const rz = -168 - nextRand() * 715;
+      if (!isClearMountainSpot(rx, rz, 2.7)) continue;
 
       const y = groundHeightAt(rx, rz);
-      if (y < 4.0 || y > 248) continue;
+      if (y < 3.5 || y > 246) continue;
 
-      // Avoid extreme sheer cliff walls
-      const slopeX = Math.abs(groundHeightAt(rx + 2.2, rz) - groundHeightAt(rx - 2.2, rz)) / 4.4;
-      const slopeZ = Math.abs(groundHeightAt(rx, rz + 2.2) - groundHeightAt(rx, rz - 2.2)) / 4.4;
-      if (Math.max(slopeX, slopeZ) > 1.25) continue;
+      const sn = sampleSlopeAndNormal(rx, rz);
+      if (sn.slope > 1.32) continue;
 
-      const scale = 0.82 + nextRand() * 0.72;
+      // Krummholz dwarfing above timberline (y > 188m)
+      const alpineT = THREE.MathUtils.clamp((y - 180) / 65, 0, 1);
+      const scale = (0.78 + nextRand() * 0.78) * THREE.MathUtils.lerp(1.0, 0.52, alpineT);
       const ry = nextRand() * Math.PI * 2;
-      const isPine = y > 68 || nextRand() > 0.34;
+      const isPine = y > 58 || nextRand() > 0.36;
       if (isPine) {
-        tint.setHSL(0.32 + (nextRand() - 0.5) * 0.06, 0.45 + nextRand() * 0.16, 0.25 + nextRand() * 0.15);
+        tint.setHSL(0.32 + (nextRand() - 0.5) * 0.06, 0.44 + nextRand() * 0.16, 0.24 + nextRand() * 0.15);
       } else {
         tint.setHSL(0.26 + (nextRand() - 0.5) * 0.08, 0.48 + nextRand() * 0.18, 0.33 + nextRand() * 0.16);
       }
 
-      const key = `${Math.floor(rx / SECTOR_SZ)}:${Math.floor(rz / SECTOR_SZ)}`;
-      const targetMap = isPine ? pineSectors : broadSectors;
-      let list = targetMap.get(key);
-      if (!list) {
-        list = [];
-        targetMap.set(key, list);
-      }
-      list.push({ x: rx, y, z: rz, ry, scale, r: tint.r, g: tint.g, b: tint.b });
+      pushSector(isPine ? pineSectors : broadSectors, {
+        x: rx,
+        y,
+        z: rz,
+        nx: sn.nx,
+        ny: sn.ny,
+        nz: sn.nz,
+        ry,
+        scale,
+        r: tint.r,
+        g: tint.g,
+        b: tint.b,
+      });
       totalTrees++;
 
       if (totalTrees % 2 === 0 && y < 225) {
@@ -4919,51 +5392,115 @@ export class RamayanaWorldEngine {
       }
     }
 
-    // Alpine Shrubs & Wildflowers along trails, forest understory & stream edges
-    for (let s = 0; s < 680; s++) {
-      const rx = (nextRand() - 0.5) * 960;
-      const rz = -168 - nextRand() * 680;
-      if (!isClearMountainSpot(rx, rz, 1.4)) continue;
+    // Biome Shrubs & Alpine Flowering Rhododendron / Juniper Bushes
+    let shrubTries = 0;
+    let totalShrubs = 0;
+    while (totalShrubs < 920 && shrubTries < 4200) {
+      shrubTries++;
+      const rx = (nextRand() - 0.5) * 970;
+      const rz = -167 - nextRand() * 700;
+      if (!isClearMountainSpot(rx, rz, 1.3)) continue;
       const y = groundHeightAt(rx, rz);
-      if (y < 2.0 || y > 245) continue;
+      if (y < 2.0 || y > 255) continue;
+      const sn = sampleSlopeAndNormal(rx, rz);
+      if (sn.slope > 1.42) continue;
 
-      const scale = 0.65 + nextRand() * 0.75;
+      const scale = 0.62 + nextRand() * 0.82;
       const ry = nextRand() * Math.PI * 2;
-      if (s % 5 === 0) {
-        // Flowering alpine rhododendron / marigold bush
-        tint.setHSL(nextRand() > 0.5 ? 0.94 : 0.09, 0.76, 0.55);
+      if (totalShrubs % 5 === 0) {
+        tint.setHSL(nextRand() > 0.5 ? 0.94 : 0.09, 0.78, 0.54);
       } else {
-        tint.setHSL(0.28 + (nextRand() - 0.5) * 0.07, 0.44, 0.32 + nextRand() * 0.14);
+        tint.setHSL(0.28 + (nextRand() - 0.5) * 0.07, 0.44, 0.3 + nextRand() * 0.15);
       }
-      const key = `${Math.floor(rx / SECTOR_SZ)}:${Math.floor(rz / SECTOR_SZ)}`;
-      let list = shrubSectors.get(key);
-      if (!list) {
-        list = [];
-        shrubSectors.set(key, list);
-      }
-      list.push({ x: rx, y, z: rz, ry, scale, r: tint.r, g: tint.g, b: tint.b });
+      pushSector(shrubSectors, {
+        x: rx,
+        y,
+        z: rz,
+        nx: sn.nx,
+        ny: sn.ny,
+        nz: sn.nz,
+        ry,
+        scale,
+        r: tint.r,
+        g: tint.g,
+        b: tint.b,
+      });
+      totalShrubs++;
     }
 
-    // Mountain Granite Boulders across ridges, stream banks & cave aprons
-    for (let b = 0; b < 220; b++) {
+    // Slope-Normal-Aligned Alpine Fern & Meadow Grass Groundcover across all 7 Mountain Ranges
+    let grassTries = 0;
+    let totalGrass = 0;
+    while (totalGrass < 1450 && grassTries < 5600) {
+      grassTries++;
       const rx = (nextRand() - 0.5) * 960;
-      const rz = -170 - nextRand() * 710;
-      if (!isClearMountainSpot(rx, rz, 1.8)) continue;
+      const rz = -166 - nextRand() * 700;
+      if (!isClearMountainSpot(rx, rz, 0.95)) continue;
       const y = groundHeightAt(rx, rz);
-      if (y < 3.0 || y > 320) continue;
-      const scale = 0.75 + nextRand() * 1.35;
+      if (y < 1.5 || y > 262) continue;
+      const sn = sampleSlopeAndNormal(rx, rz);
+      if (sn.slope > 1.58) continue;
+
+      const nearStream = mountainStreamProximity(rx, rz).dist < 9.5;
+      const scale = (nearStream ? 0.95 : 0.72) + nextRand() * 0.75;
       const ry = nextRand() * Math.PI * 2;
-      const key = `${Math.floor(rx / SECTOR_SZ)}:${Math.floor(rz / SECTOR_SZ)}`;
-      let list = boulderSectors.get(key);
-      if (!list) {
-        list = [];
-        boulderSectors.set(key, list);
+      if (nearStream) {
+        tint.setHSL(0.31 + (nextRand() - 0.5) * 0.05, 0.58, 0.36 + nextRand() * 0.14);
+      } else if (y > 190) {
+        tint.setHSL(0.24 + (nextRand() - 0.5) * 0.06, 0.42, 0.38 + nextRand() * 0.14);
+      } else {
+        tint.setHSL(0.27 + (nextRand() - 0.5) * 0.06, 0.5, 0.32 + nextRand() * 0.16);
       }
-      list.push({ x: rx, y: y + 0.15, z: rz, ry, scale, r: 1, g: 1, b: 1 });
+
+      pushSector(grassSectors, {
+        x: rx,
+        y,
+        z: rz,
+        nx: sn.nx,
+        ny: sn.ny,
+        nz: sn.nz,
+        ry,
+        scale,
+        r: tint.r,
+        g: tint.g,
+        b: tint.b,
+      });
+      totalGrass++;
+    }
+
+    // Mountain Granite Boulders across scree slopes, stream banks & cave aprons
+    let boulderTries = 0;
+    let totalBoulders = 0;
+    while (totalBoulders < 340 && boulderTries < 1800) {
+      boulderTries++;
+      const rx = (nextRand() - 0.5) * 980;
+      const rz = -170 - nextRand() * 725;
+      if (!isClearMountainSpot(rx, rz, 1.7)) continue;
+      const y = groundHeightAt(rx, rz);
+      if (y < 3.0 || y > 348) continue;
+      const sn = sampleSlopeAndNormal(rx, rz);
+      if (sn.slope > 1.9) continue;
+
+      const scale = 0.75 + nextRand() * 1.45;
+      const ry = nextRand() * Math.PI * 2;
+      pushSector(boulderSectors, {
+        x: rx,
+        y: y + 0.12,
+        z: rz,
+        nx: sn.nx,
+        ny: sn.ny,
+        nz: sn.nz,
+        ry,
+        scale,
+        r: 1,
+        g: 1,
+        b: 1,
+      });
+      totalBoulders++;
     }
 
     const emitSectorTrees = (
-      sectors: Map<string, TreeItem[]>,
+      sectors: Map<string, PCGInstanceItem[]>,
       trunkGeo: THREE.BufferGeometry,
       crownGeo: THREE.BufferGeometry,
       keepDist: number
@@ -4986,7 +5523,7 @@ export class RamayanaWorldEngine {
 
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          _dummy.position.set(it.x, it.y - 0.15, it.z);
+          _dummy.position.set(it.x, it.y - 0.18, it.z);
           _dummy.rotation.set(0, it.ry, 0);
           _dummy.scale.setScalar(it.scale);
           _dummy.updateMatrix();
@@ -5017,8 +5554,8 @@ export class RamayanaWorldEngine {
       });
     };
 
-    emitSectorTrees(pineSectors, pineTrunkGeo, pineFoliageGeo, 140);
-    emitSectorTrees(broadSectors, broadTrunkGeo, broadCrownGeo, 140);
+    emitSectorTrees(pineSectors, pineTrunkGeo, pineFoliageGeo, 145);
+    emitSectorTrees(broadSectors, broadTrunkGeo, broadCrownGeo, 145);
 
     shrubSectors.forEach((items) => {
       const mesh = new THREE.InstancedMesh(shrubGeo, pineFoliageMat, items.length);
@@ -5032,8 +5569,11 @@ export class RamayanaWorldEngine {
       let maxZ = -Infinity;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        _pcgNorm.set(it.nx * 0.45, THREE.MathUtils.lerp(1, it.ny, 0.45), it.nz * 0.45).normalize();
+        _pcgQuat.setFromUnitVectors(_worldUp, _pcgNorm);
+        _pcgYawQuat.setFromAxisAngle(_worldUp, it.ry);
         _dummy.position.set(it.x, it.y, it.z);
-        _dummy.rotation.set(0, it.ry, 0);
+        _dummy.quaternion.copy(_pcgQuat).multiply(_pcgYawQuat);
         _dummy.scale.setScalar(it.scale);
         _dummy.updateMatrix();
         mesh.setMatrixAt(i, _dummy.matrix);
@@ -5054,7 +5594,48 @@ export class RamayanaWorldEngine {
       this.occlusionManager.registerBounds(
         mesh,
         { minX, minY, minZ, maxX, maxY, maxZ },
-        { alwaysKeepWithinDist: 95 }
+        { alwaysKeepWithinDist: 100 }
+      );
+    });
+
+    grassSectors.forEach((items) => {
+      const mesh = new THREE.InstancedMesh(grassClumpGeo, grassClumpMat, items.length);
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        _pcgNorm.set(it.nx, it.ny, it.nz).normalize();
+        _pcgQuat.setFromUnitVectors(_worldUp, _pcgNorm);
+        _pcgYawQuat.setFromAxisAngle(_worldUp, it.ry);
+        _dummy.position.set(it.x, it.y - 0.05, it.z);
+        _dummy.quaternion.copy(_pcgQuat).multiply(_pcgYawQuat);
+        _dummy.scale.setScalar(it.scale);
+        _dummy.updateMatrix();
+        mesh.setMatrixAt(i, _dummy.matrix);
+        tint.setRGB(it.r, it.g, it.b);
+        mesh.setColorAt(i, tint);
+        if (it.x - 1.5 < minX) minX = it.x - 1.5;
+        if (it.y - 0.5 < minY) minY = it.y - 0.5;
+        if (it.z - 1.5 < minZ) minZ = it.z - 1.5;
+        if (it.x + 1.5 > maxX) maxX = it.x + 1.5;
+        if (it.y + 1.8 > maxY) maxY = it.y + 1.8;
+        if (it.z + 1.5 > maxZ) maxZ = it.z + 1.5;
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      this.scene.add(mesh);
+      this.lockStaticHierarchy(mesh);
+      this.occlusionManager.registerBounds(
+        mesh,
+        { minX, minY, minZ, maxX, maxY, maxZ },
+        { alwaysKeepWithinDist: 92 }
       );
     });
 
@@ -5071,8 +5652,11 @@ export class RamayanaWorldEngine {
       let maxZ = -Infinity;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        _pcgNorm.set(it.nx * 0.55, THREE.MathUtils.lerp(1, it.ny, 0.55), it.nz * 0.55).normalize();
+        _pcgQuat.setFromUnitVectors(_worldUp, _pcgNorm);
+        _pcgYawQuat.setFromAxisAngle(_worldUp, it.ry);
         _dummy.position.set(it.x, it.y, it.z);
-        _dummy.rotation.set(it.ry * 0.3, it.ry, it.ry * 0.2);
+        _dummy.quaternion.copy(_pcgQuat).multiply(_pcgYawQuat);
         _dummy.scale.set(it.scale * 1.15, it.scale * 0.78, it.scale);
         _dummy.updateMatrix();
         mesh.setMatrixAt(i, _dummy.matrix);
@@ -5090,7 +5674,7 @@ export class RamayanaWorldEngine {
       this.occlusionManager.registerBounds(
         mesh,
         { minX, minY, minZ, maxX, maxY, maxZ },
-        { alwaysKeepWithinDist: 110 }
+        { alwaysKeepWithinDist: 115 }
       );
     });
   }
@@ -5110,9 +5694,9 @@ export class RamayanaWorldEngine {
     }
 
     const spawns: WildlifeSpawnSpec[] = [
-      // Tigers (9) — Range 1–6 forests, stream banks & Vyaghra Guha Cave (R3)
+      // Tigers (11) — Range 1–7 forests, stream banks & Vyaghra Guha Cave (R3)
       { species: 'TIGER', x: 46, z: -339, patrolRadius: 4.5, baseSpeed: 2.3, isCaveDweller: true },
-      { species: 'TIGER', x: -72, z: -206, patrolRadius: 14, baseSpeed: 3.1 },
+      { species: 'TIGER', x: -72, z: -206, patrolRadius: 15, baseSpeed: 3.1 },
       { species: 'TIGER', x: 98, z: -215, patrolRadius: 16, baseSpeed: 3.2 },
       { species: 'TIGER', x: -162, z: -310, patrolRadius: 15, baseSpeed: 3.0 },
       { species: 'TIGER', x: 14, z: -395, patrolRadius: 16, baseSpeed: 3.2 },
@@ -5120,8 +5704,10 @@ export class RamayanaWorldEngine {
       { species: 'TIGER', x: 245, z: -435, patrolRadius: 17, baseSpeed: 3.0 },
       { species: 'TIGER', x: -120, z: -598, patrolRadius: 16, baseSpeed: 2.9 },
       { species: 'TIGER', x: 58, z: -630, patrolRadius: 15, baseSpeed: 3.0 },
+      { species: 'TIGER', x: 192, z: -348, patrolRadius: 16, baseSpeed: 3.1 },
+      { species: 'TIGER', x: -190, z: -522, patrolRadius: 17, baseSpeed: 3.1 },
 
-      // Lions (8) — Simha-Dvara Cave (R2), rocky ridge overlooks & sunny meadows
+      // Lions (9) — Simha-Dvara Cave (R2), rocky ridge overlooks & sunny meadows
       { species: 'LION', x: 176, z: -236, patrolRadius: 4.2, baseSpeed: 2.2, isCaveDweller: true },
       { species: 'LION', x: 155, z: -268, patrolRadius: 15, baseSpeed: 3.0 },
       { species: 'LION', x: -128, z: -262, patrolRadius: 14, baseSpeed: 2.9 },
@@ -5130,8 +5716,9 @@ export class RamayanaWorldEngine {
       { species: 'LION', x: -292, z: -492, patrolRadius: 16, baseSpeed: 2.9 },
       { species: 'LION', x: -168, z: -685, patrolRadius: 15, baseSpeed: 2.8 },
       { species: 'LION', x: 96, z: -692, patrolRadius: 16, baseSpeed: 2.9 },
+      { species: 'LION', x: 235, z: -582, patrolRadius: 16, baseSpeed: 3.0 },
 
-      // Wild Elephants (8) — Gaja-Mandira Cave (R4), foothill groves & alpine streams
+      // Wild Elephants (10) — Gaja-Mandira Cave (R4), foothill groves & alpine streams
       { species: 'ELEPHANT', x: -252, z: -386, patrolRadius: 5.0, baseSpeed: 1.9, isCaveDweller: true },
       { species: 'ELEPHANT', x: -38, z: -185, patrolRadius: 12, baseSpeed: 2.2 },
       { species: 'ELEPHANT', x: 64, z: -195, patrolRadius: 12, baseSpeed: 2.1 },
@@ -5140,26 +5727,35 @@ export class RamayanaWorldEngine {
       { species: 'ELEPHANT', x: -195, z: -356, patrolRadius: 15, baseSpeed: 2.2 },
       { species: 'ELEPHANT', x: 218, z: -362, patrolRadius: 15, baseSpeed: 2.1 },
       { species: 'ELEPHANT', x: 18, z: -495, patrolRadius: 14, baseSpeed: 2.0 },
+      { species: 'ELEPHANT', x: -92, z: -348, patrolRadius: 14, baseSpeed: 2.1 },
+      { species: 'ELEPHANT', x: 152, z: -430, patrolRadius: 14, baseSpeed: 2.1 },
 
-      // Spotted Mountain Deer (16) — Gardens, forest glades, trail edges & Mriga-Vana Grotto (R7)
+      // Spotted Mountain Deer (23) — Gardens, forest glades, trail edges & Mriga-Vana Grotto (R7)
       { species: 'DEER', x: 258, z: -393, patrolRadius: 4.5, baseSpeed: 2.5, isCaveDweller: true, hasAntlers: true },
-      { species: 'DEER', x: -16, z: -176, patrolRadius: 11, baseSpeed: 3.4, hasAntlers: true },
-      { species: 'DEER', x: 26, z: -178, patrolRadius: 11, baseSpeed: 3.3, hasAntlers: false },
-      { species: 'DEER', x: -92, z: -236, patrolRadius: 12, baseSpeed: 3.2, hasAntlers: true },
-      { species: 'DEER', x: -86, z: -244, patrolRadius: 12, baseSpeed: 3.3, hasAntlers: false },
-      { species: 'DEER', x: 132, z: -242, patrolRadius: 12, baseSpeed: 3.2, hasAntlers: true },
-      { species: 'DEER', x: 140, z: -252, patrolRadius: 12, baseSpeed: 3.4, hasAntlers: false },
-      { species: 'DEER', x: -16, z: -322, patrolRadius: 13, baseSpeed: 3.1, hasAntlers: true },
-      { species: 'DEER', x: -24, z: -330, patrolRadius: 13, baseSpeed: 3.2, hasAntlers: false },
-      { species: 'DEER', x: 282, z: -492, patrolRadius: 12, baseSpeed: 3.1, hasAntlers: true },
-      { species: 'DEER', x: 290, z: -502, patrolRadius: 12, baseSpeed: 3.3, hasAntlers: false },
-      { species: 'DEER', x: -202, z: -692, patrolRadius: 12, baseSpeed: 3.1, hasAntlers: true },
-      { species: 'DEER', x: -212, z: -700, patrolRadius: 12, baseSpeed: 3.0, hasAntlers: false },
-      { species: 'DEER', x: 40, z: -642, patrolRadius: 13, baseSpeed: 3.2, hasAntlers: true },
-      { species: 'DEER', x: 48, z: -652, patrolRadius: 13, baseSpeed: 3.1, hasAntlers: false },
-      { species: 'DEER', x: -58, z: -468, patrolRadius: 14, baseSpeed: 3.3, hasAntlers: true },
+      { species: 'DEER', x: -16, z: -176, patrolRadius: 12, baseSpeed: 3.4, hasAntlers: true },
+      { species: 'DEER', x: 26, z: -178, patrolRadius: 12, baseSpeed: 3.3, hasAntlers: false },
+      { species: 'DEER', x: -92, z: -236, patrolRadius: 13, baseSpeed: 3.2, hasAntlers: true },
+      { species: 'DEER', x: -86, z: -244, patrolRadius: 13, baseSpeed: 3.3, hasAntlers: false },
+      { species: 'DEER', x: 132, z: -242, patrolRadius: 13, baseSpeed: 3.2, hasAntlers: true },
+      { species: 'DEER', x: 140, z: -252, patrolRadius: 13, baseSpeed: 3.4, hasAntlers: false },
+      { species: 'DEER', x: -16, z: -322, patrolRadius: 14, baseSpeed: 3.1, hasAntlers: true },
+      { species: 'DEER', x: -24, z: -330, patrolRadius: 14, baseSpeed: 3.2, hasAntlers: false },
+      { species: 'DEER', x: 282, z: -492, patrolRadius: 13, baseSpeed: 3.1, hasAntlers: true },
+      { species: 'DEER', x: 290, z: -502, patrolRadius: 13, baseSpeed: 3.3, hasAntlers: false },
+      { species: 'DEER', x: -202, z: -692, patrolRadius: 13, baseSpeed: 3.1, hasAntlers: true },
+      { species: 'DEER', x: -212, z: -700, patrolRadius: 13, baseSpeed: 3.0, hasAntlers: false },
+      { species: 'DEER', x: 40, z: -642, patrolRadius: 14, baseSpeed: 3.2, hasAntlers: true },
+      { species: 'DEER', x: 48, z: -652, patrolRadius: 14, baseSpeed: 3.1, hasAntlers: false },
+      { species: 'DEER', x: -58, z: -468, patrolRadius: 15, baseSpeed: 3.3, hasAntlers: true },
+      { species: 'DEER', x: -42, z: -212, patrolRadius: 12, baseSpeed: 3.3, hasAntlers: false },
+      { species: 'DEER', x: 68, z: -232, patrolRadius: 12, baseSpeed: 3.2, hasAntlers: true },
+      { species: 'DEER', x: -145, z: -292, patrolRadius: 14, baseSpeed: 3.2, hasAntlers: false },
+      { species: 'DEER', x: 112, z: -328, patrolRadius: 14, baseSpeed: 3.3, hasAntlers: true },
+      { species: 'DEER', x: -125, z: -435, patrolRadius: 14, baseSpeed: 3.2, hasAntlers: false },
+      { species: 'DEER', x: 175, z: -468, patrolRadius: 14, baseSpeed: 3.2, hasAntlers: true },
+      { species: 'DEER', x: -85, z: -555, patrolRadius: 14, baseSpeed: 3.1, hasAntlers: false },
 
-      // Leopards (9) — Chita-Shila Cave (R5), Gupt-Nidhi Cave (R6), high alpine crags & forests
+      // Leopards (11) — Chita-Shila Cave (R5), Gupt-Nidhi Cave (R6), high alpine crags & forests
       { species: 'LEOPARD', x: -244, z: -611, patrolRadius: 4.5, baseSpeed: 2.4, isCaveDweller: true },
       { species: 'LEOPARD', x: 68, z: -677, patrolRadius: 4.5, baseSpeed: 2.4, isCaveDweller: true },
       { species: 'LEOPARD', x: -128, z: -219, patrolRadius: 4.2, baseSpeed: 2.3, isCaveDweller: true },
@@ -5169,7 +5765,31 @@ export class RamayanaWorldEngine {
       { species: 'LEOPARD', x: 215, z: -545, patrolRadius: 16, baseSpeed: 3.4 },
       { species: 'LEOPARD', x: -72, z: -718, patrolRadius: 16, baseSpeed: 3.2 },
       { species: 'LEOPARD', x: 24, z: -726, patrolRadius: 15, baseSpeed: 3.3 },
+      { species: 'LEOPARD', x: -48, z: -365, patrolRadius: 16, baseSpeed: 3.4 },
+      { species: 'LEOPARD', x: 268, z: -615, patrolRadius: 15, baseSpeed: 3.3 },
     ];
+
+    const nearestStreamBank = (wx: number, wz: number): { x: number; z: number } => {
+      let bestX = wx;
+      let bestZ = wz;
+      let bestDistSq = Infinity;
+      for (let si = 0; si < MOUNTAIN_STREAMS.length; si++) {
+        const pts = MOUNTAIN_STREAMS[si].points;
+        for (let pi = 0; pi < pts.length; pi++) {
+          const p = pts[pi];
+          const dx = p.x - wx;
+          const dz = p.z - wz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            const len = Math.max(1, Math.sqrt(dSq));
+            bestX = p.x - (dx / len) * (MOUNTAIN_STREAMS[si].halfWidth + 1.8);
+            bestZ = p.z - (dz / len) * (MOUNTAIN_STREAMS[si].halfWidth + 1.8);
+          }
+        }
+      }
+      return { x: bestX, z: bestZ };
+    };
 
     spawns.forEach((sp, idx) => {
       let rig: WildlifeRig;
@@ -5195,6 +5815,7 @@ export class RamayanaWorldEngine {
       const sx = sp.x + Math.cos(startAngle) * Math.min(sp.patrolRadius * 0.5, 4);
       const sz = sp.z + Math.sin(startAngle) * Math.min(sp.patrolRadius * 0.5, 4);
       const sy = groundHeightAt(sx, sz);
+      const bank = nearestStreamBank(sp.x, sp.z);
 
       rig.group.position.set(sx, sy, sz);
       rig.group.rotation.order = 'YXZ';
@@ -5219,6 +5840,12 @@ export class RamayanaWorldEngine {
         moveTimer: 4.5 + (idx % 5) * 1.4,
         phase: idx * 1.31,
         isCaveDweller: Boolean(sp.isCaveDweller),
+        aiState: idx % 5 === 0 ? 'GRAZE' : 'PATROL',
+        targetX: sx,
+        targetZ: sz,
+        stateTimer: 3.5 + (idx % 6) * 1.5,
+        drinkTargetX: bank.x,
+        drinkTargetZ: bank.z,
       });
     });
   }
@@ -5551,7 +6178,9 @@ export class RamayanaWorldEngine {
     beam2.position.y = 8.45;
     group.add(beam2);
 
-    const toranaLod = wrapToranaWithLod(group, x, z, rotY, this.lodCache!);
+    const toranaLod = this.trackScaledLod(
+      wrapToranaWithLod(group, x, z, rotY, this.lodCache!)
+    );
     toranaLod.autoUpdate = false;
     this.scene.add(toranaLod);
     this.lockStaticHierarchy(toranaLod);
@@ -5559,6 +6188,12 @@ export class RamayanaWorldEngine {
       alwaysKeepWithinDist: 75,
       onVisible: () => toranaLod.update(this.camera),
     });
+  }
+
+  private trackScaledLod(lod: THREE.LOD): THREE.LOD {
+    applyLodDistanceBias(lod, getLodBiasForTier(this.qualityManager.getTier()));
+    this.scaledLods.push(lod);
+    return lod;
   }
 
   private populateInstancedNature(): void {
@@ -5845,6 +6480,7 @@ export class RamayanaWorldEngine {
       lod.addLevel(lod0Group, 0);
       lod.addLevel(lod1Group, 140);
       lod.autoUpdate = false;
+      this.trackScaledLod(lod);
 
       this.scene.add(lod);
       this.lockStaticHierarchy(lod);
@@ -6344,6 +6980,7 @@ export class RamayanaWorldEngine {
       lod.addLevel(lod0, 0);
       lod.addLevel(lod1, 115);
       lod.autoUpdate = false;
+      this.trackScaledLod(lod);
       this.scene.add(lod);
       this.lockStaticHierarchy(lod);
       this.occlusionManager.registerBounds(
@@ -6368,6 +7005,18 @@ export class RamayanaWorldEngine {
       this.torchFlamesCore!.setMatrixAt(fIdx, _dummy.matrix);
       this.torchFlameAnchors.push(pa);
     });
+
+    // Register all avenue & palace flames into pooled practical lights alongside mountain caves, gardens, and trail lanterns
+    for (let ti = 0; ti < this.torchFlameAnchors.length; ti++) {
+      const a = this.torchFlameAnchors[ti];
+      this.nightPracticalAnchors.push({
+        x: a.x,
+        y: a.y,
+        z: a.z,
+        phase: a.phase,
+        colorHex: 0xff9b38,
+      });
+    }
 
     embers.instanceMatrix.needsUpdate = true;
     this.torchFlamesOuter.instanceMatrix.needsUpdate = true;
@@ -6554,6 +7203,12 @@ export class RamayanaWorldEngine {
     this.hp = this.maxHp;
     this.maxPrana = activeProfile.maxPrana;
     this.prana = this.maxPrana;
+    this.maxEnergy = 100;
+    this.energy = 100;
+    this.staminaBoostTimer = 0;
+    this.energyExhausted = false;
+    this.activeCherryIdx = -1;
+    this.cherryEatProgress = 0;
     this.karma = 0;
     this.wantedLevel = 0;
     this.mountedChariotIndex = null;
@@ -6841,6 +7496,12 @@ export class RamayanaWorldEngine {
     if (islandH !== null && islandH > h) {
       h = islandH;
     }
+
+    // Walkable 2 km Hanuman Floating Island, Castle Hall, Huge Royal Bedroom & King-Size Bed dais
+    const hanumanH = hanumanIslandSupportHeightAt(x, z, refY);
+    if (hanumanH !== null && hanumanH > h) {
+      h = hanumanH;
+    }
     return h;
   }
 
@@ -7005,6 +7666,10 @@ export class RamayanaWorldEngine {
           minCeil = sub2Y;
         }
       }
+    }
+    const hanumanCeil = hanumanIslandCeilingLimitAt(px, py, pz);
+    if (hanumanCeil !== null && (minCeil === null || hanumanCeil < minCeil)) {
+      minCeil = hanumanCeil;
     }
     return minCeil;
   }
@@ -7711,7 +8376,23 @@ export class RamayanaWorldEngine {
     this.setStealthMode(wasStealth);
     this.cameraManualHold = 0;
     this.camChariotLockTimer = 0.7;
-    soundEngine.playMountChariot();
+    this.lastSprintAnimalState = false;
+    if (kind === 'RATHA') {
+      const ch = this.chariots[index];
+      this.lastChariotGaitStep = ch ? Math.floor(ch.gaitPhase / Math.PI) : 0;
+      soundEngine.playMountChariot();
+      soundEngine.playHorseNeigh(0.58, false);
+    } else if (kind === 'ELEPHANT') {
+      const an = this.animals[index];
+      this.lastAnimalGaitStep = an ? Math.floor(an.gaitPhase / Math.PI) : 0;
+      soundEngine.playMountChariot();
+      soundEngine.playElephantTrumpet(0.95, true);
+    } else {
+      const an = this.animals[index];
+      this.lastAnimalGaitStep = an ? Math.floor(an.gaitPhase / Math.PI) : 0;
+      soundEngine.playMountChariot();
+      soundEngine.playHorseNeigh(0.92, true);
+    }
     this.emitHud();
   }
 
@@ -10494,14 +11175,59 @@ export class RamayanaWorldEngine {
     );
   }
 
+  private isAstraShootable(id: AstraId | null): boolean {
+    if (!id) return false;
+    return Boolean(this.astraQuest?.unlocked[id] || this.astraPickupSystem?.hasAstra(id));
+  }
+
+  private getEffectiveSelectedAstra(): AstraId | null {
+    if (this.astraQuest?.selectedAstra && this.astraQuest.unlocked[this.astraQuest.selectedAstra]) {
+      return this.equippedInventoryAstra && this.astraPickupSystem?.hasAstra(this.equippedInventoryAstra)
+        ? this.equippedInventoryAstra
+        : this.astraQuest.selectedAstra;
+    }
+    if (this.equippedInventoryAstra && this.isAstraShootable(this.equippedInventoryAstra)) {
+      return this.equippedInventoryAstra;
+    }
+    return this.astraQuest?.selectedAstra ?? null;
+  }
+
   public selectAstra(id: AstraId | null): void {
-    if (this.astraQuest?.selectAstra(id)) {
-      this.input.selectedAstra = this.astraQuest.selectedAstra;
+    if (id === null) {
+      this.equippedInventoryAstra = null;
+      this.input.selectedAstra = null;
+      if (this.brahmaSummonPhase === 'AIM_READY') this.abortBrahmaSummon();
+      this.emitHud();
+      return;
+    }
+    if (this.astraQuest?.unlocked[id]) {
+      if (this.astraQuest.selectAstra(id)) {
+        this.equippedInventoryAstra = null;
+        this.input.selectedAstra = id;
+        if (id === 'BRAHMASTRA') soundEngine.preloadBrahmaVoices();
+        if (this.brahmaSummonPhase === 'AIM_READY' && id !== 'BRAHMASTRA') {
+          this.abortBrahmaSummon();
+        }
+        this.emitHud();
+      }
+      return;
+    }
+    if (this.astraPickupSystem?.hasAstra(id)) {
+      this.equippedInventoryAstra = id;
+      this.input.selectedAstra = id;
+      if (id === 'BRAHMASTRA') soundEngine.preloadBrahmaVoices();
       if (this.brahmaSummonPhase === 'AIM_READY' && id !== 'BRAHMASTRA') {
         this.abortBrahmaSummon();
       }
       this.emitHud();
     }
+  }
+
+  public equipAndShootAstra(id: AstraId): boolean {
+    if (!this.isAstraShootable(id)) return false;
+    this.selectAstra(id);
+    this.input.shootAstraPressed = true;
+    return true;
   }
 
   public dismissStoryIntro(): void {
@@ -10513,6 +11239,31 @@ export class RamayanaWorldEngine {
   public dismissUnlockPopup(): void {
     this.astraQuest?.dismissUnlockPopup();
     this.emitHud();
+  }
+
+  public tryTapAstraPickup(clientX: number, clientY: number): boolean {
+    if (!this.astraPickupSystem) return false;
+    return this.astraPickupSystem.tryTapCollect(
+      clientX,
+      clientY,
+      this.renderer.domElement,
+      this.camera
+    );
+  }
+
+  public collectNearbyAstra(): boolean {
+    return this.astraPickupSystem?.collectNearby() ?? false;
+  }
+
+  public clearAstraInventory(): void {
+    this.equippedInventoryAstra = null;
+    this.astraPickupSystem?.clearInventory();
+    this.input.selectedAstra = this.getEffectiveSelectedAstra();
+    this.emitHud();
+  }
+
+  public getAstraInventorySnapshot(): AstraInventoryEntry[] {
+    return this.astraPickupSystem?.getInventorySnapshot() ?? [];
   }
 
   private abortBrahmaSummon(): void {
@@ -10631,6 +11382,10 @@ export class RamayanaWorldEngine {
       meshGroup = this.poolManager.acquire<THREE.Group>(poolKey);
       soundEngine.playBowShot();
     }
+    const fightEnergyMult = this.staminaBoostTimer > 0 ? 0.5 : 1.0;
+    const fightCost = (isChakra || astraId ? 10 : 5) * fightEnergyMult;
+    this.energy = Math.max(0, this.energy - fightCost);
+    if (this.energy <= 1.5) this.energyExhausted = true;
 
     const startY =
       this.mountedChariotIndex !== null
@@ -11271,7 +12026,15 @@ export class RamayanaWorldEngine {
       this.playerY + 1.35,
       this.playerZ + Math.cos(viewYaw + 0.6) * 2.2
     );
-    this.heroFillLight.intensity = (0.55 + lampProximity * 1.35) * this.daylightFactor;
+    // Keep hero clearly readable at night using crisp moonlit silver fill (warming near diyas/lamps)
+    const warmBlend = Math.max(this.daylightFactor, lampProximity * 0.95);
+    const fillR = THREE.MathUtils.lerp(0xd2 / 255, 0xff / 255, warmBlend);
+    const fillG = THREE.MathUtils.lerp(0xe4 / 255, 0xba / 255, warmBlend);
+    const fillB = THREE.MathUtils.lerp(0xff / 255, 0x6b / 255, warmBlend);
+    this.heroFillLight.color.setRGB(fillR, fillG, fillB);
+    this.heroFillLight.distance = THREE.MathUtils.lerp(11, 18, this.nightFactor);
+    this.heroFillLight.intensity =
+      THREE.MathUtils.lerp(0.65, 2.25, this.nightFactor) + lampProximity * 1.35;
   }
 
   private updateHairAndCapePhysics(dt: number, elapsed: number): void {
@@ -12258,6 +13021,82 @@ export class RamayanaWorldEngine {
     }
   }
 
+  private applyClimbingPose(
+    rig: CharacterRig,
+    climbPhase: number,
+    moveIntensity: number,
+    slopeGrade: number,
+    elapsed: number,
+    dt: number,
+    poseState?: CharacterPoseState
+  ): void {
+    // Contralateral rock-wall climbing: opposite hand & foot pull/reach along steep mountain incline
+    const leanFactor = THREE.MathUtils.clamp((slopeGrade - 0.65) * 0.25, 0.14, 0.42);
+    const activeAmp = THREE.MathUtils.clamp(moveIntensity, 0.08, 1.0);
+    const reachL = Math.sin(climbPhase) * activeAmp;
+    const reachR = Math.sin(climbPhase + Math.PI) * activeAmp;
+    const swayIdle = Math.sin(elapsed * 2.2) * 0.03;
+
+    const tLeftArm = -1.62 + reachL * 0.68 + swayIdle;
+    const tRightArm = -1.62 + reachR * 0.68 - swayIdle;
+    const tLeftElbow = -0.82 - Math.max(0, -reachL) * 0.58;
+    const tRightElbow = -0.82 - Math.max(0, -reachR) * 0.58;
+
+    // Knees tucked & alternating foothold push
+    const tLeftHip = -0.78 - reachR * 0.45;
+    const tRightHip = -0.78 - reachL * 0.45;
+    const tLeftKnee = 1.08 + Math.max(0, reachR) * 0.42;
+    const tRightKnee = 1.08 + Math.max(0, reachL) * 0.42;
+    const tLeftAnkle = -0.32;
+    const tRightAnkle = -0.32;
+
+    const tHipY = 0.85 + Math.abs(Math.sin(climbPhase)) * 0.03 * activeAmp;
+    const tTorsoRotX = leanFactor + 0.14;
+    const tTorsoRotY = Math.sin(climbPhase) * 0.14 * activeAmp;
+    const tTorsoRotZ = Math.cos(climbPhase) * 0.05 * activeAmp;
+
+    const pose = rig === this.ramRig ? this.ramPose : poseState;
+    if (pose) {
+      const lam = 16;
+      pose.leftHip = THREE.MathUtils.damp(pose.leftHip, tLeftHip, lam, dt);
+      pose.rightHip = THREE.MathUtils.damp(pose.rightHip, tRightHip, lam, dt);
+      pose.leftKnee = THREE.MathUtils.damp(pose.leftKnee, tLeftKnee, lam, dt);
+      pose.rightKnee = THREE.MathUtils.damp(pose.rightKnee, tRightKnee, lam, dt);
+      pose.leftAnkle = THREE.MathUtils.damp(pose.leftAnkle, tLeftAnkle, lam, dt);
+      pose.rightAnkle = THREE.MathUtils.damp(pose.rightAnkle, tRightAnkle, lam, dt);
+      pose.leftLegZ = THREE.MathUtils.damp(pose.leftLegZ, 0.1, lam, dt);
+      pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, -0.1, lam, dt);
+      pose.leftArm = THREE.MathUtils.damp(pose.leftArm, tLeftArm, lam, dt);
+      pose.rightArm = THREE.MathUtils.damp(pose.rightArm, tRightArm, lam, dt);
+      pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, 0.14, lam, dt);
+      pose.rightArmZ = THREE.MathUtils.damp(pose.rightArmZ, -0.14, lam, dt);
+      pose.leftElbow = THREE.MathUtils.damp(pose.leftElbow, tLeftElbow, lam, dt);
+      pose.rightElbow = THREE.MathUtils.damp(pose.rightElbow, tRightElbow, lam, dt);
+      pose.hipY = THREE.MathUtils.damp(pose.hipY, tHipY, lam, dt);
+      pose.torsoRotX = THREE.MathUtils.damp(pose.torsoRotX, tTorsoRotX, lam, dt);
+      pose.torsoRotY = THREE.MathUtils.damp(pose.torsoRotY, tTorsoRotY, lam, dt);
+      pose.torsoRotZ = THREE.MathUtils.damp(pose.torsoRotZ, tTorsoRotZ, lam, dt);
+      pose.pleatRotX = THREE.MathUtils.damp(pose.pleatRotX, -0.22, lam, dt);
+
+      rig.leftLeg.rotation.set(pose.leftHip, 0, pose.leftLegZ);
+      rig.rightLeg.rotation.set(pose.rightHip, 0, pose.rightLegZ);
+      rig.leftKnee.rotation.x = pose.leftKnee;
+      rig.rightKnee.rotation.x = pose.rightKnee;
+      rig.leftAnkle.rotation.x = pose.leftAnkle;
+      rig.rightAnkle.rotation.x = pose.rightAnkle;
+      rig.leftArm.rotation.set(pose.leftArm, 0, pose.leftArmZ);
+      rig.rightArm.rotation.set(pose.rightArm, 0, pose.rightArmZ);
+      rig.leftElbow.rotation.x = pose.leftElbow;
+      rig.rightElbow.rotation.x = pose.rightElbow;
+
+      rig.leftLeg.position.y = pose.hipY;
+      rig.rightLeg.position.y = pose.hipY;
+      rig.torso.position.y = pose.hipY;
+      rig.torso.rotation.set(pose.torsoRotX, pose.torsoRotY, pose.torsoRotZ);
+      if (rig.centerPleat) rig.centerPleat.rotation.x = pose.pleatRotX;
+    }
+  }
+
   private stepSimulation(rawDt: number, elapsed: number): void {
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
@@ -12275,7 +13114,11 @@ export class RamayanaWorldEngine {
     for (const aId of ASTRA_ORDER) {
       this.astraCooldowns[aId] = Math.max(0, this.astraCooldowns[aId] - dt);
     }
-    if (this.input.selectedAstra !== (this.astraQuest?.selectedAstra ?? null)) {
+    if (
+      !this.equippedInventoryAstra &&
+      this.input.selectedAstra !== (this.astraQuest?.selectedAstra ?? null) &&
+      (this.input.selectedAstra === null || this.astraQuest?.unlocked[this.input.selectedAstra])
+    ) {
       this.astraQuest?.selectAstra(this.input.selectedAstra);
     }
 
@@ -12329,8 +13172,8 @@ export class RamayanaWorldEngine {
     this.input.cameraDeltaX = 0;
     this.input.cameraDeltaY = 0;
 
-    // Keep SkyDome & Starfield centered smoothly relative to player across 2.5 km world & step seamless day-night cycle
-    const dayCycleDurationSec = 140;
+    // Keep SkyDome & Starfield centered smoothly relative to player across 2.5 km world & step 5-min day-night cycle (3-min day, 2-min night)
+    const dayCycleDurationSec = 300;
     this.dayTime = (this.dayTime + dt / dayCycleDurationSec) % 1.0;
     if (this.skyDome) {
       this.skyDome.position.set(this.playerX, 0, this.playerZ);
@@ -12377,6 +13220,39 @@ export class RamayanaWorldEngine {
       const baseY = typeof isl.userData.baseY === 'number' ? isl.userData.baseY : isl.position.y;
       const phase = typeof isl.userData.phase === 'number' ? isl.userData.phase : i;
       isl.position.y = baseY + Math.sin(elapsed * 0.65 + phase) * 1.1;
+    }
+    this.hanumanSanctuary?.update(elapsed);
+
+    // Effortless Lotus Ascension Pad portal between Ayodhya plains & the 2 km Hanuman Sky Island
+    const nowPadMs = performance.now();
+    if (nowPadMs >= this.skyPadCooldownUntilMs && this.mountedChariotIndex === null && this.mountedAnimalIndex === null) {
+      const distGroundPad = Math.hypot(this.playerX - GROUND_ASCENSION_PAD.x, this.playerZ - GROUND_ASCENSION_PAD.z);
+      const distIslandPad = Math.hypot(this.playerX - ISLAND_RETURN_PAD.x, this.playerZ - ISLAND_RETURN_PAD.z);
+      if (this.playerY < 45 && distGroundPad < 3.6) {
+        this.skyPadCooldownUntilMs = nowPadMs + 2400;
+        this.playerX = ISLAND_RETURN_PAD.x + 18;
+        this.playerZ = ISLAND_RETURN_PAD.z;
+        this.playerY = HANUMAN_ISLAND_SPEC.deckY + 0.4;
+        this.playerYaw = Math.PI / 2;
+        this.playerVelY = 0;
+        this.grounded = true;
+        this.isFlying = false;
+        soundEngine.playMissionChime();
+        this.astraVfx?.spawnSpriteBurst(this.playerX, this.playerY + 1.0, this.playerZ, 18, 'GOLD', 2.4, 5.5, 0.7, 0.6, this.qualityManager.getProfile().particleScale);
+        this.emitHud();
+      } else if (this.playerY > HANUMAN_ISLAND_SPEC.deckY - 12 && distIslandPad < 3.6) {
+        this.skyPadCooldownUntilMs = nowPadMs + 2400;
+        this.playerX = GROUND_ASCENSION_PAD.x - 10;
+        this.playerZ = GROUND_ASCENSION_PAD.z;
+        this.playerY = groundHeightAt(this.playerX, this.playerZ);
+        this.playerYaw = -Math.PI / 2;
+        this.playerVelY = 0;
+        this.grounded = true;
+        this.isFlying = false;
+        soundEngine.playMissionChime();
+        this.astraVfx?.spawnSpriteBurst(this.playerX, this.playerY + 1.0, this.playerZ, 18, 'GOLD', 2.4, 5.5, 0.7, 0.6, this.qualityManager.getProfile().particleScale);
+        this.emitHud();
+      }
     }
 
     // Animate Mountable Sacred Elephants & Royal Ashvas (visibility culled after camera lookAt)
@@ -12444,6 +13320,48 @@ export class RamayanaWorldEngine {
       }
     }
 
+    // Subtle distance-attenuated ambient horse & elephant sounds around stables and courtyards
+    if (elapsed >= this.nextAmbientAnimalCallAt && !this.brahmaSummonPhase.startsWith('SUMMON')) {
+      let bestDistSq = 40 * 40;
+      let bestKind: 'HORSE' | 'ELEPHANT' | null = null;
+      for (let i = 0; i < this.animals.length; i++) {
+        const a = this.animals[i];
+        if (i === this.mountedAnimalIndex && Math.abs(a.speed) > 0.6) continue;
+        const dx = a.x - pxIdle;
+        const dz = a.z - pzIdle;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestKind = a.kind === 'ELEPHANT' ? 'ELEPHANT' : 'HORSE';
+        }
+      }
+      for (let i = 0; i < this.chariots.length; i++) {
+        const ch = this.chariots[i];
+        if (i === this.mountedChariotIndex && Math.abs(ch.speed) > 1.0) continue;
+        const dx = ch.x - pxIdle;
+        const dz = ch.z - pzIdle;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestKind = 'HORSE';
+        }
+      }
+      if (bestKind) {
+        const dist = Math.sqrt(bestDistSq);
+        const atten = THREE.MathUtils.clamp((1 - dist / 40) * 0.62, 0.08, 0.58);
+        if (bestKind === 'ELEPHANT') {
+          if (Math.random() < 0.42) soundEngine.playElephantTrumpet(atten, false);
+          else soundEngine.playElephantRumble(atten * 1.15);
+        } else {
+          if (Math.random() < 0.48) soundEngine.playHorseNeigh(atten, false);
+          else soundEngine.playHorseSnort(atten * 1.15);
+        }
+        this.nextAmbientAnimalCallAt = elapsed + 7.5 + Math.random() * 6.5;
+      } else {
+        this.nextAmbientAnimalCallAt = elapsed + 2.5;
+      }
+    }
+
     // Gentle river water & normal ripple animation + volcanic bombs/smoke + Demon Village atmosphere shift
     if (this.textures) {
       this.textures.water.offset.y -= dt * 0.35;
@@ -12508,6 +13426,32 @@ export class RamayanaWorldEngine {
         this.triggerThroneAscension();
         soundEngine.playMountChariot();
         this.emitHud();
+      } else if (
+        this.playerY < 45 &&
+        Math.hypot(this.playerX - GROUND_ASCENSION_PAD.x, this.playerZ - GROUND_ASCENSION_PAD.z) < 7.0
+      ) {
+        this.skyPadCooldownUntilMs = performance.now() + 2400;
+        this.playerX = ISLAND_RETURN_PAD.x + 18;
+        this.playerZ = ISLAND_RETURN_PAD.z;
+        this.playerY = HANUMAN_ISLAND_SPEC.deckY + 0.4;
+        this.playerYaw = Math.PI / 2;
+        this.playerVelY = 0;
+        this.grounded = true;
+        soundEngine.playMissionChime();
+        this.emitHud();
+      } else if (
+        this.playerY > HANUMAN_ISLAND_SPEC.deckY - 12 &&
+        Math.hypot(this.playerX - ISLAND_RETURN_PAD.x, this.playerZ - ISLAND_RETURN_PAD.z) < 7.0
+      ) {
+        this.skyPadCooldownUntilMs = performance.now() + 2400;
+        this.playerX = GROUND_ASCENSION_PAD.x - 10;
+        this.playerZ = GROUND_ASCENSION_PAD.z;
+        this.playerY = groundHeightAt(this.playerX, this.playerZ);
+        this.playerYaw = -Math.PI / 2;
+        this.playerVelY = 0;
+        this.grounded = true;
+        soundEngine.playMissionChime();
+        this.emitHud();
       } else {
         const nearMount = this.findNearestMount();
         if (nearMount) {
@@ -12549,6 +13493,11 @@ export class RamayanaWorldEngine {
           this.chariotAutoWpIdx = 0;
           this.chariotAutoGoalKey = '';
           soundEngine.playMountChariot();
+          if (this.mountedAnimalIndex !== null && this.animals[this.mountedAnimalIndex]?.kind === 'ELEPHANT') {
+            soundEngine.playElephantRumble(0.85);
+          } else {
+            soundEngine.playHorseSnort(0.75);
+          }
           this.emitHud();
         }
       }
@@ -12727,6 +13676,13 @@ export class RamayanaWorldEngine {
             ch.yaw
           );
         }
+        const chStep = Math.floor(ch.gaitPhase / Math.PI);
+        if (chStep !== this.lastChariotGaitStep && Math.abs(ch.speed) > 1.2) {
+          this.lastChariotGaitStep = chStep;
+          soundEngine.playHorseHoofStep(chariotSpdNorm, 0.78);
+        } else if (Math.abs(ch.speed) <= 1.2) {
+          this.lastChariotGaitStep = chStep;
+        }
 
         // Chariot ramming damage against Rakshasas (disabled while stealth mode is active to bypass hostiles)
         if (!this.stealthActive && Math.abs(ch.speed) > 10) {
@@ -12856,6 +13812,24 @@ export class RamayanaWorldEngine {
         an.vz = (an.z - startAnZ) / Math.max(0.001, dt);
         const animalStride = isEle ? 2.6 : 2.25;
         an.gaitPhase += (movedDist / animalStride) * Math.PI * 2;
+        const anStep = Math.floor(an.gaitPhase / Math.PI);
+        const anSpdNorm = THREE.MathUtils.clamp(Math.abs(an.speed) / Math.max(1, maxSpeed), 0, 1);
+        if (anStep !== this.lastAnimalGaitStep && Math.abs(an.speed) > (isEle ? 0.6 : 0.8)) {
+          this.lastAnimalGaitStep = anStep;
+          if (isEle) {
+            soundEngine.playElephantFootstep(anSpdNorm, 0.95, true);
+          } else {
+            soundEngine.playHorseHoofStep(anSpdNorm, 0.92);
+          }
+        } else if (Math.abs(an.speed) <= 0.6) {
+          this.lastAnimalGaitStep = anStep;
+        }
+        const sprintNow = Boolean(this.input.sprint);
+        if (sprintNow && !this.lastSprintAnimalState && Math.abs(an.speed) > (isEle ? 2.0 : 3.5)) {
+          if (isEle) soundEngine.playElephantTrumpet(0.86, true);
+          else soundEngine.playHorseNeigh(0.8, false);
+        }
+        this.lastSprintAnimalState = sprintNow;
 
         const anObj = an.horseRig ? an.horseRig.group : an.elephantRig!.group;
         anObj.position.set(an.x, an.y, an.z);
@@ -12935,18 +13909,20 @@ export class RamayanaWorldEngine {
       let resolvedDist = 0;
       if (mag > 0.08 && _v1.lengthSq() > 0.001) {
         _v1.normalize();
+        const canSprint = this.input.sprint && !this.energyExhausted && this.energy > 0.5;
+        const boostMult = this.staminaBoostTimer > 0 ? 1.22 : this.energy > 60 ? 1.08 : 1.0;
         const moveSpeed = this.isFlying
-          ? this.input.sprint
-            ? activeProfile.flySpeed * 1.45
+          ? canSprint
+            ? activeProfile.flySpeed * 1.45 * boostMult
             : activeProfile.flySpeed
           : swimming
-          ? this.input.sprint
-            ? 8.8
+          ? canSprint
+            ? 8.8 * boostMult
             : 5.8
           : this.stealthActive
           ? 6.0
-          : this.input.sprint
-          ? activeProfile.sprintSpeed
+          : canSprint
+          ? activeProfile.sprintSpeed * boostMult
           : activeProfile.walkSpeed;
         const nextX = this.playerX + _v1.x * moveSpeed * mag * dt;
         const nextZ = this.playerZ + _v1.z * moveSpeed * mag * dt;
@@ -13019,7 +13995,7 @@ export class RamayanaWorldEngine {
         this.input.jumpPressed = false;
         this.playerVelY = THREE.MathUtils.damp(this.playerVelY, targetFlyVelY, 8.0, dt);
         const flyCeil = this.floatingIslandCeilingLimitAt(this.playerX, this.playerY, this.playerZ);
-        const maxFlyY = flyCeil !== null ? Math.min(215, Math.max(groundY, flyCeil - 1.75)) : 215;
+        const maxFlyY = flyCeil !== null ? Math.min(420, Math.max(groundY, flyCeil - 1.75)) : 420;
         this.playerY = THREE.MathUtils.clamp(
           this.playerY + this.playerVelY * dt,
           groundY,
@@ -13208,6 +14184,83 @@ export class RamayanaWorldEngine {
       this.prana + dt * 5.5 * HERO_PROFILES[this.activeHeroId].pranaRegenMultiplier
     );
 
+    // Universal 100-point Hero Energy / Stamina & 2-second Edible Mountain Cherry System
+    this.staminaBoostTimer = Math.max(0, this.staminaBoostTimer - dt);
+    const isActivelySprinting =
+      this.mountedChariotIndex === null &&
+      this.mountedAnimalIndex === null &&
+      this.input.sprint &&
+      !this.stealthActive &&
+      !this.energyExhausted &&
+      this.lastResolvedMoveSpeed > 8.5;
+    if (isActivelySprinting) {
+      const drainRate = this.staminaBoostTimer > 0 ? 5.5 : 11.5;
+      this.energy = Math.max(0, this.energy - dt * drainRate);
+      if (this.energy <= 1.5) {
+        this.energyExhausted = true;
+      }
+    } else {
+      const regenRate =
+        this.staminaBoostTimer > 0
+          ? 20.0
+          : this.lastResolvedMoveSpeed < 1.2
+          ? 12.5
+          : 7.5;
+      this.energy = Math.min(this.maxEnergy, this.energy + dt * regenRate);
+      if (this.energyExhausted && this.energy >= 12) {
+        this.energyExhausted = false;
+      }
+    }
+
+    if (this.mountainFlora) {
+      this.mountainFlora.update(elapsed);
+      if (this.mountedChariotIndex === null && this.mountedAnimalIndex === null) {
+        const cherryIdx = this.mountainFlora.findRipeCherryNear(
+          this.playerX,
+          this.playerY,
+          this.playerZ,
+          3.4
+        );
+        if (cherryIdx >= 0) {
+          if (this.activeCherryIdx !== cherryIdx) {
+            this.activeCherryIdx = cherryIdx;
+            this.cherryEatProgress = 0;
+          }
+          this.cherryEatProgress = Math.min(1, this.cherryEatProgress + dt / 2.0);
+          if (this.cherryEatProgress >= 1.0) {
+            this.mountainFlora.markCherryEaten(cherryIdx, elapsed);
+            this.activeCherryIdx = -1;
+            this.cherryEatProgress = 0;
+            this.energy = this.maxEnergy; // Full 100% Energy restored!
+            this.energyExhausted = false;
+            this.staminaBoostTimer = 15.0; // 15s Cherry Stamina Boost!
+            this.hp = Math.min(this.maxHp, this.hp + 12);
+            this.prana = Math.min(this.maxPrana, this.prana + 18);
+            soundEngine.playAstraCollect();
+            this.astraVfx?.spawnSpriteBurst(
+              this.playerX,
+              this.playerY + 1.1,
+              this.playerZ,
+              14,
+              'EMBER',
+              1.6,
+              4.2,
+              0.55,
+              0.55,
+              this.qualityManager.getProfile().particleScale
+            );
+            this.emitHud();
+          }
+        } else {
+          this.activeCherryIdx = -1;
+          this.cherryEatProgress = 0;
+        }
+      } else {
+        this.activeCherryIdx = -1;
+        this.cherryEatProgress = 0;
+      }
+    }
+
     if (!summonLocked && this.input.fireHeld) {
       this.bowDrawHoldTimer = 0.42;
       if (this.fireCooldown <= 0) {
@@ -13221,8 +14274,8 @@ export class RamayanaWorldEngine {
 
     if (this.input.shootAstraPressed) {
       this.input.shootAstraPressed = false;
-      const activeAstra = this.astraQuest?.selectedAstra ?? null;
-      if (activeAstra && this.astraQuest?.unlocked[activeAstra]) {
+      const activeAstra = this.getEffectiveSelectedAstra();
+      if (activeAstra && this.isAstraShootable(activeAstra)) {
         const cfg = ASTRA_CONFIG[activeAstra];
         if (activeAstra === 'BRAHMASTRA') {
           if (
@@ -13239,6 +14292,7 @@ export class RamayanaWorldEngine {
             this.astraVfx?.setStormCyclone(0, this.playerX, this.playerZ, 0);
             if (this.astraVfx) this.astraVfx.handLotusRig.group.visible = false;
             soundEngine.setAmbienceDuck(false);
+            soundEngine.playBrahmaReleaseVoice();
             this.bowDrawHoldTimer = 0.45;
             this.fireArrow(false, 'BRAHMASTRA');
             if (this.stealthActive) this.setStealthMode(false);
@@ -14723,6 +15777,9 @@ export class RamayanaWorldEngine {
     if (this.astraQuest) {
       this.astraQuest.update(dt, elapsed);
     }
+    if (this.astraPickupSystem) {
+      this.astraPickupSystem.update(dt, elapsed, this.playerX, this.playerY, this.playerZ);
+    }
     if (this.astraVfx) {
       // Flush throttled server validation ticks for persistent elemental hazard zones
       if (this.projectileSync.isServerEnabled()) {
@@ -15936,41 +16993,152 @@ export class RamayanaWorldEngine {
       const dxP = w.x - this.playerX;
       const dzP = w.z - this.playerZ;
       const pDistSq = dxP * dxP + dzP * dzP;
-      const nearPlayer = pDistSq < 10.5 * 10.5 && Math.abs(w.y - this.playerY) < 5.0;
+      const nearPlayer = pDistSq < 11.5 * 11.5 && Math.abs(w.y - this.playerY) < 5.5;
+      const isPredator = w.species === 'TIGER' || w.species === 'LION' || w.species === 'LEOPARD';
 
-      if (w.pauseTimer > 0 && !nearPlayer) {
-        w.pauseTimer -= dt;
-        if (w.pauseTimer <= 0) {
-          w.moveTimer = 4.2 + ((i * 37) % 10) * 0.45;
+      // Multi-state AI transitions
+      w.stateTimer -= dt;
+      if (w.species === 'DEER' && (nearPlayer || (this.playerHorizSpeed > 8 && pDistSq < 280))) {
+        w.aiState = 'FLEE';
+        w.stateTimer = 2.6;
+      } else if (w.species === 'DEER' && w.aiState !== 'FLEE') {
+        // React to nearby big cats stalking within 26m
+        for (let pi = 0; pi < this.mountainWildlife.length; pi++) {
+          const other = this.mountainWildlife[pi];
+          if (other.species === 'TIGER' || other.species === 'LION' || other.species === 'LEOPARD') {
+            const pdx = other.x - w.x;
+            const pdz = other.z - w.z;
+            if (pdx * pdx + pdz * pdz < 26 * 26) {
+              w.aiState = 'FLEE';
+              w.targetX = w.x - pdx;
+              w.targetZ = w.z - pdz;
+              w.stateTimer = 3.0;
+              break;
+            }
+          }
         }
-        // Calm idle breathing & looking around
+      }
+
+      if (w.stateTimer <= 0) {
+        const cycle = (i + Math.floor(elapsed * 0.25)) % 4;
+        if (!w.isCaveDweller && cycle === 1) {
+          w.aiState = 'DRINK';
+          w.stateTimer = 7.5;
+        } else if ((w.species === 'DEER' || w.species === 'ELEPHANT') && cycle === 2) {
+          w.aiState = 'GRAZE';
+          w.stateTimer = 4.2 + ((i * 19) % 5) * 0.6;
+        } else if (isPredator && !w.isCaveDweller && cycle === 3) {
+          // Look for nearest deer within 36m to stalk
+          let foundPrey = false;
+          let bestPreySq = 36 * 36;
+          for (let di = 0; di < this.mountainWildlife.length; di++) {
+            const prey = this.mountainWildlife[di];
+            if (prey.species !== 'DEER') continue;
+            const px = prey.x - w.x;
+            const pz = prey.z - w.z;
+            const dSq = px * px + pz * pz;
+            if (dSq < bestPreySq) {
+              bestPreySq = dSq;
+              w.targetX = prey.x;
+              w.targetZ = prey.z;
+              foundPrey = true;
+            }
+          }
+          w.aiState = foundPrey ? 'STALK' : 'PATROL';
+          w.stateTimer = foundPrey ? 5.5 : 6.0;
+        } else {
+          w.aiState = 'PATROL';
+          w.stateTimer = 5.0 + ((i * 23) % 6) * 0.9;
+        }
+      }
+
+      // Compute movement destination & speed per AI state
+      let isMoving = true;
+      let speedScale = 1.0;
+      let goalX = w.homeX;
+      let goalZ = w.homeZ;
+
+      if (w.aiState === 'FLEE') {
+        speedScale = 1.72;
+        if (nearPlayer && pDistSq > 0.04) {
+          const invP = 1 / Math.sqrt(pDistSq);
+          goalX = w.x + dxP * invP * 18;
+          goalZ = w.z + dzP * invP * 18;
+        } else {
+          goalX = w.targetX;
+          goalZ = w.targetZ;
+        }
+      } else if (w.aiState === 'DRINK') {
+        const dBank = Math.hypot(w.drinkTargetX - w.x, w.drinkTargetZ - w.z);
+        if (dBank < 2.2) {
+          isMoving = false;
+          for (let l = 0; l < w.rig.legs.length; l++) {
+            w.rig.legs[l].rotation.x *= Math.max(0, 1 - dt * 6);
+          }
+          w.rig.headPivot.rotation.x = 0.42 + Math.sin(elapsed * 4.5 + w.phase) * 0.12;
+          w.rig.headPivot.rotation.y = Math.sin(elapsed * 0.9 + w.phase) * 0.1;
+          w.rig.tailPivot.rotation.y = Math.sin(elapsed * 2.4 + w.phase) * 0.22;
+        } else {
+          speedScale = 0.85;
+          goalX = w.drinkTargetX;
+          goalZ = w.drinkTargetZ;
+        }
+      } else if (w.aiState === 'GRAZE') {
+        isMoving = false;
         for (let l = 0; l < w.rig.legs.length; l++) {
           w.rig.legs[l].rotation.x *= Math.max(0, 1 - dt * 6);
         }
-        w.rig.headPivot.rotation.y = Math.sin(elapsed * 0.85 + w.phase) * 0.24;
-        w.rig.headPivot.rotation.x = Math.sin(elapsed * 1.4 + w.phase) * 0.08;
-        w.rig.tailPivot.rotation.y = Math.sin(elapsed * 2.2 + w.phase) * 0.2;
-      } else {
-        w.moveTimer -= dt;
-        if (w.moveTimer <= 0 && !nearPlayer) {
-          w.pauseTimer = 1.6 + ((i * 19) % 7) * 0.5;
+        w.rig.headPivot.rotation.x = 0.36 + Math.sin(elapsed * 2.8 + w.phase) * 0.08;
+        w.rig.headPivot.rotation.y = Math.sin(elapsed * 1.1 + w.phase) * 0.22;
+        w.rig.tailPivot.rotation.y = Math.sin(elapsed * 2.1 + w.phase) * 0.18;
+      } else if (w.aiState === 'STALK') {
+        const homeDistSq = (w.x - w.homeX) * (w.x - w.homeX) + (w.z - w.homeZ) * (w.z - w.homeZ);
+        if (homeDistSq > (w.patrolRadius * 2.2) * (w.patrolRadius * 2.2)) {
+          w.aiState = 'PATROL';
+          w.stateTimer = 4.0;
+        } else {
+          speedScale = 0.72;
+          goalX = w.targetX;
+          goalZ = w.targetZ;
         }
+      }
 
-        const speedScale = w.species === 'DEER' && nearPlayer ? 1.55 : 1.0;
+      if (w.aiState === 'PATROL') {
+        if (w.pauseTimer > 0 && !nearPlayer) {
+          w.pauseTimer -= dt;
+          if (w.pauseTimer <= 0) {
+            w.moveTimer = 4.2 + ((i * 37) % 10) * 0.45;
+          }
+          isMoving = false;
+          for (let l = 0; l < w.rig.legs.length; l++) {
+            w.rig.legs[l].rotation.x *= Math.max(0, 1 - dt * 6);
+          }
+          w.rig.headPivot.rotation.y = Math.sin(elapsed * 0.85 + w.phase) * 0.24;
+          w.rig.headPivot.rotation.x = Math.sin(elapsed * 1.4 + w.phase) * 0.08;
+          w.rig.tailPivot.rotation.y = Math.sin(elapsed * 2.2 + w.phase) * 0.2;
+        } else {
+          w.moveTimer -= dt;
+          if (w.moveTimer <= 0 && !nearPlayer) {
+            w.pauseTimer = 1.6 + ((i * 19) % 7) * 0.5;
+          }
+          const speed = w.baseSpeed;
+          const angularStep = (speed / Math.max(2.5, w.patrolRadius)) * w.angularDir * dt;
+          w.patrolAngle += angularStep;
+          goalX = w.homeX + Math.cos(w.patrolAngle) * w.patrolRadius;
+          goalZ = w.homeZ + Math.sin(w.patrolAngle) * w.patrolRadius;
+        }
+      }
+
+      if (isMoving) {
         const speed = w.baseSpeed * speedScale;
-        const angularStep = (speed / Math.max(2.5, w.patrolRadius)) * w.angularDir * dt;
-        w.patrolAngle += angularStep;
-
-        const targetX = w.homeX + Math.cos(w.patrolAngle) * w.patrolRadius;
-        const targetZ = w.homeZ + Math.sin(w.patrolAngle) * w.patrolRadius;
-        let vx = targetX - w.x;
-        let vz = targetZ - w.z;
+        let vx = goalX - w.x;
+        let vz = goalZ - w.z;
 
         // Softly steer away if player walks directly into personal space
-        if (pDistSq > 0.04 && pDistSq < 16.0 && Math.abs(w.y - this.playerY) < 4.5) {
+        if (pDistSq > 0.04 && pDistSq < 18.0 && Math.abs(w.y - this.playerY) < 4.5) {
           const invP = 1 / Math.sqrt(pDistSq);
-          vx += dxP * invP * 3.5;
-          vz += dzP * invP * 3.5;
+          vx += dxP * invP * 3.8;
+          vz += dzP * invP * 3.8;
         }
 
         const vLen = Math.hypot(vx, vz);
@@ -15980,22 +17148,30 @@ export class RamayanaWorldEngine {
           const stepDist = Math.min(speed * dt, vLen + speed * dt * 0.5);
           const nx = w.x + vx * stepDist;
           const nz = w.z + vz * stepDist;
+          const lookY = groundHeightAt(nx + vx * 1.1, nz + vz * 1.1);
           const ny = groundHeightAt(nx, nz);
 
-          // Avoid leaping off vertical cliff faces
-          if (Math.abs(ny - w.y) <= 2.4 * Math.max(0.4, stepDist + 0.35)) {
+          // Cliff & dropoff feeler avoidance: turn back if ahead slope exceeds safe climbing grade
+          if (
+            Math.abs(ny - w.y) <= 2.2 * Math.max(0.4, stepDist + 0.35) &&
+            Math.abs(lookY - ny) <= 2.35
+          ) {
             w.x = nx;
             w.z = nz;
             w.y = ny;
           } else {
             w.angularDir *= -1;
+            if (w.aiState === 'DRINK' || w.aiState === 'STALK') {
+              w.aiState = 'PATROL';
+              w.stateTimer = 3.5;
+            }
           }
 
           const targetYaw = Math.atan2(vx, vz);
           let yawDiff = targetYaw - w.yaw;
           while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
           while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-          w.yaw += yawDiff * Math.min(1, dt * 5.2);
+          w.yaw += yawDiff * Math.min(1, dt * 5.4);
         }
 
         const gaitFreq = w.species === 'ELEPHANT' ? 4.2 : w.species === 'DEER' ? 8.2 : 6.6;
@@ -16008,7 +17184,8 @@ export class RamayanaWorldEngine {
         w.rig.legs[2].rotation.x = -swing * 0.92;
         w.rig.legs[3].rotation.x = swing * 0.92;
 
-        w.rig.headPivot.rotation.x = Math.sin(w.gaitPhase * 2) * 0.05;
+        w.rig.headPivot.rotation.x =
+          (w.aiState === 'STALK' ? 0.24 : 0) + Math.sin(w.gaitPhase * 2) * 0.05;
         w.rig.headPivot.rotation.y = Math.sin(elapsed * 0.7 + w.phase) * 0.08;
         w.rig.tailPivot.rotation.y = Math.sin(elapsed * 3.8 + w.phase) * 0.28;
       }
@@ -16019,7 +17196,8 @@ export class RamayanaWorldEngine {
         w.rig.earPivots[1].rotation.y = -earFlap;
       }
       if (w.rig.trunkPivot) {
-        w.rig.trunkPivot.rotation.x = Math.sin(elapsed * 1.9 + w.phase) * 0.22;
+        w.rig.trunkPivot.rotation.x =
+          (w.aiState === 'DRINK' ? -0.35 : 0) + Math.sin(elapsed * 1.9 + w.phase) * 0.22;
         w.rig.trunkPivot.rotation.z = Math.cos(elapsed * 1.3 + w.phase) * 0.08;
       }
 
@@ -16036,19 +17214,20 @@ export class RamayanaWorldEngine {
   }
 
   private updateNightLampsPool(elapsed: number): void {
-    // At night, designated Street Lamps & Torches illuminate the dark streets/palace halls via tier-scaled pooled warm PointLights + emissive halos
-    const nightGlow = THREE.MathUtils.smoothstep(this.nightFactor, 0.12, 0.72);
+    // At night, Street Lamps, Palace Torches, Cave Crystals & Trail Cairns illuminate the scene via pooled high-contrast practical lights + halos
+    const nightGlow = THREE.MathUtils.smoothstep(this.nightFactor, 0.10, 0.70);
     const profile = this.qualityManager.getProfile();
     if (this.lampBulbMat) {
-      this.lampBulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.35, 3.6, nightGlow);
+      this.lampBulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.35, 3.8, nightGlow);
     }
     if (this.lampHaloUniforms && this.lampHaloPoints) {
-      this.lampHaloUniforms.uOpacity.value = nightGlow * 0.58;
+      this.lampHaloUniforms.uOpacity.value = nightGlow * 0.64;
       this.lampHaloPoints.visible = nightGlow > 0.02;
     }
 
+    const anchors = this.nightPracticalAnchors;
     const activeCap = Math.min(this.nightLampLights.length, profile.maxActiveNightLamps);
-    if (nightGlow <= 0.01 || this.torchFlameAnchors.length === 0 || activeCap === 0) {
+    if (nightGlow <= 0.01 || anchors.length === 0 || activeCap === 0) {
       for (let i = 0; i < this.nightLampLights.length; i++) {
         this.nightLampLights[i].intensity = 0;
       }
@@ -16060,10 +17239,10 @@ export class RamayanaWorldEngine {
     let bestCount = 0;
     const fx = this.playerX;
     const fz = this.playerZ;
-    const maxRangeSq = 92 * 92;
+    const maxRangeSq = 115 * 115;
 
-    for (let i = 0; i < this.torchFlameAnchors.length; i++) {
-      const a = this.torchFlameAnchors[i];
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
       const dx = a.x - fx;
       const dz = a.z - fz;
       const distSq = dx * dx + dz * dz;
@@ -16097,19 +17276,21 @@ export class RamayanaWorldEngine {
         light.intensity = 0;
         continue;
       }
-      const anchor = this.torchFlameAnchors[_topLampIndices[i]];
+      const anchor = anchors[_topLampIndices[i]];
       const flicker =
         1.0 +
         Math.sin(elapsed * 9.5 + anchor.phase) * 0.1 +
         Math.cos(elapsed * 15.2 + anchor.phase * 1.4) * 0.06;
-      const distFade = 1.0 - THREE.MathUtils.smoothstep(Math.sqrt(_topLampDistSq[i]), 46, 88);
+      const distFade = 1.0 - THREE.MathUtils.smoothstep(Math.sqrt(_topLampDistSq[i]), 58, 112);
+      light.color.setHex(anchor.colorHex);
       light.position.set(anchor.x, anchor.y + 0.35, anchor.z);
-      light.intensity = 11.5 * nightGlow * flicker * distFade;
+      light.intensity = 18.5 * nightGlow * flicker * distFade;
       if (i === 0) {
         if (profile.torchShadowEnabled && !this.isSoftwareGl) {
+          this.torchShadowLight.color.setHex(anchor.colorHex);
           this.torchShadowLight.position.set(anchor.x, anchor.y + 0.45, anchor.z);
           this.torchShadowLight.target.position.set(anchor.x, anchor.y - 4.0, anchor.z + 0.25);
-          this.torchShadowLight.intensity = 16.0 * nightGlow * flicker * distFade;
+          this.torchShadowLight.intensity = 24.0 * nightGlow * flicker * distFade;
           this.torchShadowLight.castShadow = true;
         } else {
           this.torchShadowLight.intensity = 0;
@@ -16155,8 +17336,11 @@ export class RamayanaWorldEngine {
   }
 
   private updateAtmosphericMood(): void {
-    // 1. Solar & Lunar Orbital Elevation -> Seamless Day / Sunset / Starry Night Cycle
-    const dayAngle = this.dayTime * Math.PI * 2;
+    // 1. Asymmetric Solar & Lunar Orbital Elevation -> 3-minute Day (0.0–0.6) / 2-minute Night (0.6–1.0)
+    const dayAngle =
+      this.dayTime < 0.6
+        ? (this.dayTime / 0.6) * Math.PI
+        : Math.PI + ((this.dayTime - 0.6) / 0.4) * Math.PI;
     const sunElev = Math.sin(dayAngle);
     const sunCos = Math.cos(dayAngle);
     _sunDir.set(sunCos * 0.88, sunElev, -0.42).normalize();
@@ -16167,6 +17351,10 @@ export class RamayanaWorldEngine {
     this.daylightFactor = THREE.MathUtils.smoothstep(sunElev, -0.14, 0.22);
     this.nightFactor = 1.0 - this.daylightFactor;
     const moonStrength = THREE.MathUtils.smoothstep(_moonDir.y, -0.04, 0.24) * this.nightFactor;
+
+    // Adaptive ACES exposure boost at night/twilight for visible, high-contrast mountain silhouettes, hero & valleys
+    this.renderer.toneMappingExposure =
+      THREE.MathUtils.lerp(1.06, 1.42, this.nightFactor) + twilight * 0.08;
 
     if (this.sunDisc) {
       this.sunDisc.position.set(
@@ -16233,6 +17421,9 @@ export class RamayanaWorldEngine {
     if (this.waterfallShaderUniforms) {
       this.waterfallShaderUniforms.uDaylight.value = this.daylightFactor;
     }
+    if (this.terrainShaderUniforms) {
+      this.terrainShaderUniforms.uTerrDaylight.value = this.daylightFactor;
+    }
 
     _tmpMist.copy(_colMist).lerp(_colSunset, twilight * 0.65).lerp(_colNightMist, this.nightFactor).lerp(_colAsh, ashT);
     const bg = this.scene.background as THREE.Color;
@@ -16243,7 +17434,7 @@ export class RamayanaWorldEngine {
       this.scene.fog = null;
     }
 
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.22, 0.12, this.nightFactor);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.34, 0.66, this.nightFactor);
 
     // Biome-aware dynamic ground light bounce & Spherical Harmonics L0/L1 Global Illumination probe
     const inWater = isInRiverWater(this.playerX, this.playerZ) || isInsideStepwellBasin(this.playerX, this.playerZ);
@@ -16263,33 +17454,33 @@ export class RamayanaWorldEngine {
     if (twilight > 0.05) {
       _tmpBounce.lerp(_colKeySunset, twilight * 0.35);
     }
-    _tmpBounce.multiplyScalar(THREE.MathUtils.lerp(1.0, 0.18, this.nightFactor));
+    _tmpBounce.multiplyScalar(THREE.MathUtils.lerp(1.0, 0.48, this.nightFactor));
 
     this.bounceLight.color.copy(_tmpBounce);
     this.bounceLight.position.set(this.playerX, this.playerY - 18, this.playerZ);
     this.bounceLight.target.position.set(this.playerX, this.playerY + 4, this.playerZ);
-    this.bounceLight.intensity = THREE.MathUtils.lerp(0.48, 0.1, this.nightFactor);
+    this.bounceLight.intensity = THREE.MathUtils.lerp(0.48, 0.36, this.nightFactor);
 
     const sh = this.giLightProbe.sh;
     sh.zero();
-    _tmpSkySample.copy(_tmpSkyZ).multiplyScalar(THREE.MathUtils.lerp(0.55, 0.16, this.nightFactor));
-    _tmpHorizonSample.copy(_tmpSkyH).multiplyScalar(THREE.MathUtils.lerp(0.45, 0.12, this.nightFactor));
+    _tmpSkySample.copy(_tmpSkyZ).multiplyScalar(THREE.MathUtils.lerp(0.55, 0.38, this.nightFactor));
+    _tmpHorizonSample.copy(_tmpSkyH).multiplyScalar(THREE.MathUtils.lerp(0.45, 0.34, this.nightFactor));
     sh.coefficients[0].set(
-      _tmpHorizonSample.r + _tmpBounce.r * 0.4,
-      _tmpHorizonSample.g + _tmpBounce.g * 0.4,
-      _tmpHorizonSample.b + _tmpBounce.b * 0.4
+      _tmpHorizonSample.r + _tmpBounce.r * 0.42,
+      _tmpHorizonSample.g + _tmpBounce.g * 0.42,
+      _tmpHorizonSample.b + _tmpBounce.b * 0.42
     );
     sh.coefficients[2].set(
-      _tmpSkySample.r - _tmpBounce.r * 0.65,
-      _tmpSkySample.g - _tmpBounce.g * 0.65,
-      _tmpSkySample.b - _tmpBounce.b * 0.65
+      _tmpSkySample.r - _tmpBounce.r * 0.58,
+      _tmpSkySample.g - _tmpBounce.g * 0.58,
+      _tmpSkySample.b - _tmpBounce.b * 0.58
     );
     sh.coefficients[6].set(
-      (_tmpSkySample.r + _tmpBounce.r) * 0.25,
-      (_tmpSkySample.g + _tmpBounce.g) * 0.25,
-      (_tmpSkySample.b + _tmpBounce.b) * 0.25
+      (_tmpSkySample.r + _tmpBounce.r) * 0.28,
+      (_tmpSkySample.g + _tmpBounce.g) * 0.28,
+      (_tmpSkySample.b + _tmpBounce.b) * 0.28
     );
-    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.68, 0.24, this.nightFactor);
+    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.68, 0.64, this.nightFactor);
 
     this.hemiLight.color
       .copy(_colHemiDay)
@@ -16297,21 +17488,21 @@ export class RamayanaWorldEngine {
       .lerp(_colHemiAsh, ashT);
     this.hemiLight.groundColor
       .copy(_tmpBounce)
-      .lerp(_colGroundNight, this.nightFactor * 0.65);
+      .lerp(_colGroundNight, this.nightFactor * 0.45);
     this.hemiLight.intensity =
-      THREE.MathUtils.lerp(0.96, 0.28, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.78, ashT);
+      THREE.MathUtils.lerp(0.96, 0.72, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.78, ashT);
 
     this.rimLight.color.setHex(0xd4e6ff).lerp(_colKeyMoon, this.nightFactor);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.82, 0.22, this.nightFactor);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.82, 1.08, this.nightFactor);
 
     if (sunStrength >= moonStrength) {
       _shadowDir.set(_sunDir.x, Math.max(0.11, _sunDir.y), _sunDir.z).normalize();
       this.keyLight.color.copy(_colKeyDay).lerp(_colKeySunset, twilight * 0.78).lerp(_colKeyAsh, ashT);
       this.keyLight.intensity = THREE.MathUtils.lerp(2.25, 1.48, ashT) * sunStrength;
     } else {
-      _shadowDir.set(_moonDir.x, Math.max(0.11, _moonDir.y), _moonDir.z).normalize();
+      _shadowDir.set(_moonDir.x, Math.max(0.14, _moonDir.y), _moonDir.z).normalize();
       this.keyLight.color.copy(_colKeyMoon).lerp(_colKeyAsh, ashT * 0.5);
-      this.keyLight.intensity = 0.62 * moonStrength;
+      this.keyLight.intensity = 1.52 * Math.max(moonStrength, this.nightFactor * 0.74);
     }
 
     // Snap directional shadow camera target to world shadow-texel grid to prevent shimmering on edges
@@ -16356,6 +17547,9 @@ export class RamayanaWorldEngine {
     const hero = HERO_PROFILES[this.activeHeroId];
     this.heroAbilityMaxCooldown = hero.specialCooldownSec;
     this.heroAbilityCooldown = hero.specialCooldownSec;
+    const specCost = this.staminaBoostTimer > 0 ? 7 : 14;
+    this.energy = Math.max(0, this.energy - specCost);
+    if (this.energy <= 1.5) this.energyExhausted = true;
     const profile = this.qualityManager.getProfile();
     if (this.stealthActive) {
       this.setStealthMode(false);
@@ -16374,7 +17568,11 @@ export class RamayanaWorldEngine {
         this.ramRig.root.rotation.x = 0;
       }
       const radius = dropHeight > 3.5 ? 14.5 : 11.5;
-      const slamDmg = Math.round(hero.specialDamage * (dropHeight > 3.5 ? 1.6 : 1.15));
+      const slamDmg = Math.round(
+        hero.specialDamage *
+          (dropHeight > 3.5 ? 1.6 : 1.15) *
+          (this.staminaBoostTimer > 0 ? 1.2 : 1.0)
+      );
       this.astraVfx?.spawnWaterWave(this.playerX, gY, this.playerZ, radius, profile.particleScale, profile.tier);
       this.astraVfx?.spawnSpriteBurst(
         this.playerX,
@@ -16654,6 +17852,8 @@ export class RamayanaWorldEngine {
       promptHint = 'Royal Simhasana Throne — Press E or tap Sit to ascend the throne';
     } else if (this.isRamSwimming) {
       promptHint = 'Swimming — Space/Jump to boost up steps · Move to shore to climb out';
+    } else if (this.isClimbing) {
+      promptHint = 'Climbing Mountain Slope — Move Up · Space to Mantle';
     } else if (this.stealthActive) {
       promptHint = this.stealthSpotted
         ? 'Detected! Move behind foes to regain Stealth'
@@ -16667,6 +17867,26 @@ export class RamayanaWorldEngine {
       } else {
         promptHint = `${nearMount.label} nearby — Press E or tap Mount`;
       }
+    } else if (
+      this.playerY < 45 &&
+      Math.hypot(this.playerX - GROUND_ASCENSION_PAD.x, this.playerZ - GROUND_ASCENSION_PAD.z) < 9.5
+    ) {
+      promptHint = 'Hanuman Sky Island Lotus Pad — Step inside or Press E to ascend';
+    } else if (
+      this.playerY > HANUMAN_ISLAND_SPEC.deckY - 12 &&
+      Math.hypot(this.playerX - ISLAND_RETURN_PAD.x, this.playerZ - ISLAND_RETURN_PAD.z) < 9.5
+    ) {
+      promptHint = 'Return Lotus Pad — Step inside or Press E to return to Ayodhya';
+    } else if (
+      this.playerY >= HANUMAN_ISLAND_SPEC.deckY &&
+      this.playerX >= CASTLE_SPEC.hallEastX &&
+      this.playerX <= CASTLE_SPEC.eastWallX &&
+      this.playerZ >= CASTLE_SPEC.northWallZ &&
+      this.playerZ <= CASTLE_SPEC.southWallZ
+    ) {
+      promptHint = 'Hanuman Garh Royal Bedroom — Giant King-Size Canopy Bed ahead';
+    } else if (this.cherryEatProgress > 0.01) {
+      promptHint = `Eating Mountain Cherry… ${(this.cherryEatProgress * 2).toFixed(1)}s / 2.0s (Restores 100% Energy + Boost)`;
     }
 
     const hpVal = Math.round(this.hp);
@@ -16701,7 +17921,7 @@ export class RamayanaWorldEngine {
         };
     const enemySummonWarning = this.astraQuest?.getEnemySummonWarning() ?? null;
     const unlockPopup = this.astraQuest?.activeUnlockPopup ?? null;
-    const selAstra = this.astraQuest?.selectedAstra ?? null;
+    const selAstra = this.getEffectiveSelectedAstra();
     const aEnergy = Math.round(this.astraEnergy);
     const cdKey = `${this.astraCooldowns.AGNEYASTRA.toFixed(1)},${this.astraCooldowns.VARUNASTRA.toFixed(1)},${this.astraCooldowns.VAYAVYASTRA.toFixed(1)},${this.astraCooldowns.NAGASTRA.toFixed(1)},${this.astraCooldowns.BRAHMASTRA.toFixed(1)}`;
     const fAlpha = Number(this.brahmaFlashAlpha.toFixed(2));
@@ -16711,7 +17931,10 @@ export class RamayanaWorldEngine {
     const benchKey = benchSummary ? `${benchSummary.compositeScore}:${benchSummary.lockedTier}` : '0';
     const heroAbCd = Number(this.heroAbilityCooldown.toFixed(1));
     const camPersp = this.cameraSystem.getPerspective();
-    const hudKey = `${hpVal}|${pranaVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
+    const energyVal = Math.round(this.energy);
+    const boostSecVal = Math.ceil(this.staminaBoostTimer);
+    const cherryPctVal = Math.round(this.cherryEatProgress * 20);
+    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
     if (hudKey === this.lastHudKey) {
       return;
     }
@@ -16736,6 +17959,10 @@ export class RamayanaWorldEngine {
       maxHp: this.maxHp,
       prana: pranaVal,
       maxPrana: this.maxPrana,
+      energy: energyVal,
+      maxEnergy: this.maxEnergy,
+      staminaBoostSec: this.staminaBoostTimer,
+      cherryEatProgress: this.cherryEatProgress,
       karma: this.karma,
       wantedLevel: this.wantedLevel,
       inChariot: mountKind === 'RATHA',
@@ -16818,24 +18045,33 @@ export class RamayanaWorldEngine {
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
-    const poll = () => {
-      if (this.disposed) return;
-      if (this.contextLost || gl.isContextLost()) {
-        if (sync) {
-          try {
-            gl.deleteSync(sync);
-          } catch {
-            // Ignore cleanup failure on lost context
-          }
+    let polls = 0;
+    const maxPolls = 40;
+    const releaseSync = () => {
+      if (sync) {
+        try {
+          gl.deleteSync(sync);
+        } catch {
+          // Ignore cleanup failure on lost context
         }
+      }
+    };
+    const poll = () => {
+      if (this.disposed) {
+        releaseSync();
+        return;
+      }
+      if (this.contextLost || gl.isContextLost()) {
+        releaseSync();
         this.frameId = window.setTimeout(cb, 80);
         return;
       }
+      polls++;
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
+      if (state === gl.UNSIGNALED && polls < maxPolls) {
         this.frameId = window.setTimeout(poll, 5);
       } else {
-        if (sync) gl.deleteSync(sync);
+        releaseSync();
         this.frameId = window.setTimeout(cb, 80);
       }
     };
@@ -16986,8 +18222,17 @@ export class RamayanaWorldEngine {
         return;
       }
 
-      if (this.composer && !this.isSoftwareGl && this.cameraSubmerged > 0.002) {
-        this.composer.render();
+      if (!this.isSoftwareGl && this.cameraSubmerged > 0.002) {
+        if (!this.composer || this.composerDirty) {
+          const rw = this.container.clientWidth || window.innerWidth;
+          const rh = this.container.clientHeight || window.innerHeight;
+          this.rebuildPostComposer(rw, rh, profile);
+        }
+        if (this.composer) {
+          this.composer.render();
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
       } else {
         this.renderer.render(this.scene, this.camera);
       }
@@ -17019,8 +18264,12 @@ export class RamayanaWorldEngine {
     if (this.contextLost) return;
     this.renderer.setPixelRatio(effectivePr);
     this.renderer.setSize(width, height);
-    if (!this.isSoftwareGl && this.composer) {
-      this.rebuildPostComposer(width, height, profile);
+    if (!this.isSoftwareGl) {
+      if (this.cameraSubmerged > 0.002 && this.composer) {
+        this.rebuildPostComposer(width, height, profile);
+      } else {
+        this.disposePostComposer();
+      }
     }
   };
 
@@ -17040,17 +18289,17 @@ export class RamayanaWorldEngine {
     this.dynamicScaler.dispose();
     this.projectileSync.dispose();
     this.astraVfx?.dispose();
+    this.astraPickupSystem?.dispose();
+    this.astraPickupSystem = null;
+    this.scene.remove(this.poolManager.poolRoot);
     this.poolManager.dispose();
     soundEngine.setAmbienceDuck(false);
     this.lodCache?.dispose();
     this.lodCache = null;
+    this.scaledLods.length = 0;
     this.stealthRootMatsCache.clear();
     this.stealthMaterialCache.clear();
-    this.bloomPass?.dispose();
-    this.bloomPass = null;
-    this.composer?.dispose();
-    this.composerRenderTarget?.dispose();
-    this.composerRenderTarget = null;
+    this.disposePostComposer();
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
     this.scene.environment = null;

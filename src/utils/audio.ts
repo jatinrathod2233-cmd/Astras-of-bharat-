@@ -26,6 +26,13 @@ class SoundEngine {
   private muted: boolean = false;
   private ducked: boolean = false;
   private noiseBuffer: AudioBuffer | null = null;
+  private brahmaVoiceRaw: Partial<Record<'summon' | 'release', ArrayBuffer>> = {};
+  private brahmaVoiceBuffers: Partial<Record<'summon' | 'release', AudioBuffer>> = {};
+  private brahmaVoiceInflight: Partial<Record<'summon' | 'release', Promise<AudioBuffer | null>>> = {};
+  private brahmaVoiceRetryAt: Partial<Record<'summon' | 'release', number>> = {};
+  private activeBrahmaVoiceSrc: AudioBufferSourceNode | null = null;
+  private lastHorseCallMs = 0;
+  private lastElephantCallMs = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -81,15 +88,30 @@ class SoundEngine {
     this.muted = !this.muted;
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('astras_muted', String(this.muted));
-      if (this.muted && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // Ignore speech cancellation error
+      if (this.muted) {
+        this.stopActiveBrahmaVoice();
+        if ('speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // Ignore speech cancellation error
+          }
         }
       }
     }
     return this.muted;
+  }
+
+  private stopActiveBrahmaVoice(): void {
+    if (this.activeBrahmaVoiceSrc) {
+      try {
+        this.activeBrahmaVoiceSrc.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.activeBrahmaVoiceSrc.disconnect();
+      this.activeBrahmaVoiceSrc = null;
+    }
   }
 
   public setAmbienceDuck(ducked: boolean): void {
@@ -429,77 +451,781 @@ class SoundEngine {
   }
 
   /**
-   * Speaks the sacred Brahmastra Mantra in a deep young warrior-prince voice
-   * (uses optional customAudioUrl if configured -> Web Speech API -> deep Vedic drone fallback).
+   * Best-effort background preload of server-synthesized Hindi Brahmastra voice clips.
+   */
+  public preloadBrahmaVoices(): void {
+    if (typeof window === 'undefined') return;
+    void this.fetchBrahmaVoiceRaw('summon');
+    void this.fetchBrahmaVoiceRaw('release');
+  }
+
+  private async fetchBrahmaVoiceRaw(
+    cue: 'summon' | 'release'
+  ): Promise<ArrayBuffer | null> {
+    if (this.brahmaVoiceRaw[cue]) return this.brahmaVoiceRaw[cue]!;
+    const retryAt = this.brahmaVoiceRetryAt[cue] ?? 0;
+    if (Date.now() < retryAt) return null;
+
+    const url =
+      cue === 'summon'
+        ? BRAHMASTRA_MANTRA_CONFIG.summonAudioUrl
+        : BRAHMASTRA_MANTRA_CONFIG.releaseAudioUrl;
+    if (!url || typeof fetch !== 'function') return null;
+
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        // Back off retries for 60s if server TTS key is unavailable or upstream errored
+        this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
+        return null;
+      }
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength < 64) {
+        this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
+        return null;
+      }
+      this.brahmaVoiceRaw[cue] = arr;
+      return arr;
+    } catch {
+      this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
+      return null;
+    }
+  }
+
+  private loadBrahmaVoiceBuffer(
+    cue: 'summon' | 'release',
+    ctx: AudioContext
+  ): Promise<AudioBuffer | null> {
+    const cached = this.brahmaVoiceBuffers[cue];
+    if (cached) return Promise.resolve(cached);
+    const existing = this.brahmaVoiceInflight[cue];
+    if (existing) return existing;
+
+    const promise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const raw = await this.fetchBrahmaVoiceRaw(cue);
+        if (!raw) return null;
+        // Clone buffer because decodeAudioData detaches the passed ArrayBuffer
+        const decoded = await ctx.decodeAudioData(raw.slice(0));
+        this.brahmaVoiceBuffers[cue] = decoded;
+        return decoded;
+      } catch {
+        this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
+        return null;
+      } finally {
+        delete this.brahmaVoiceInflight[cue];
+      }
+    })();
+
+    this.brahmaVoiceInflight[cue] = promise;
+    return promise;
+  }
+
+  private playBrahmaVoiceBuffer(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    volume: number,
+    echoMix: number,
+    playbackRate = 1.0
+  ): void {
+    this.stopActiveBrahmaVoice();
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = playbackRate;
+
+    // Warm low-mid boost + gentle presence for commanding ancient Hindi resonance
+    const bodyEq = ctx.createBiquadFilter();
+    bodyEq.type = 'lowshelf';
+    bodyEq.frequency.value = 185;
+    bodyEq.gain.value = 4.5;
+
+    const dryGain = ctx.createGain();
+    dryGain.gain.value = volume;
+
+    // Subtle temple/mountain echo
+    const delay = ctx.createDelay(0.6);
+    delay.delayTime.value = 0.24;
+    const fbFilter = ctx.createBiquadFilter();
+    fbFilter.type = 'lowpass';
+    fbFilter.frequency.value = 1600;
+    const fbGain = ctx.createGain();
+    fbGain.gain.value = 0.34;
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = volume * echoMix;
+
+    src.connect(bodyEq);
+    bodyEq.connect(dryGain);
+    dryGain.connect(out);
+
+    bodyEq.connect(delay);
+    delay.connect(fbFilter);
+    fbFilter.connect(fbGain);
+    fbGain.connect(delay);
+    fbFilter.connect(wetGain);
+    wetGain.connect(out);
+
+    this.activeBrahmaVoiceSrc = src;
+    src.onended = () => {
+      if (this.activeBrahmaVoiceSrc === src) {
+        this.activeBrahmaVoiceSrc = null;
+      }
+    };
+    src.start(now);
+  }
+
+  private playConchShankhAndOmDrone(ctx: AudioContext): void {
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    // Deep Vedic Om drone (Sa - Pa - Sa)
+    const freqs = [98, 146.83, 196];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.09 : 0.036, now + 0.5);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 3.85);
+    });
+
+    // Brief sacred Shankh (conch) swell uniquely marking Brahmastra invocation
+    const shankh = ctx.createOscillator();
+    const shankhBp = ctx.createBiquadFilter();
+    const shankhGain = ctx.createGain();
+    shankh.type = 'sawtooth';
+    shankh.frequency.setValueAtTime(220, now);
+    shankh.frequency.linearRampToValueAtTime(246.94, now + 0.45);
+    shankh.frequency.setValueAtTime(246.94, now + 1.35);
+    shankh.frequency.exponentialRampToValueAtTime(212, now + 2.05);
+    shankhBp.type = 'bandpass';
+    shankhBp.frequency.value = 540;
+    shankhBp.Q.value = 3.2;
+    shankhGain.gain.setValueAtTime(0.001, now);
+    shankhGain.gain.linearRampToValueAtTime(0.075, now + 0.35);
+    shankhGain.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    shankh.connect(shankhBp);
+    shankhBp.connect(shankhGain);
+    shankhGain.connect(out);
+    shankh.start(now);
+    shankh.stop(now + 2.15);
+  }
+
+  /**
+   * Plays the distinct deep Hindi warrior-sage Brahmastra summoning mantra.
+   * Priority: optional customAudioUrl -> server Gemini Hindi TTS WAV -> Devanagari hi-IN SpeechSynthesis.
    */
   public playBrahmaMantraChant(): void {
     if (this.muted || typeof window === 'undefined') return;
-
-    // Deep atmospheric Vedic Om drone underneath the chant
     const ctx = this.getContext();
     if (ctx) {
-      const now = ctx.currentTime;
-      const out = this.getOutputNode(ctx, true);
-      const freqs = [110, 165, 220];
-      freqs.forEach((f, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = idx === 0 ? 'sine' : 'triangle';
-        osc.frequency.setValueAtTime(f, now);
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(idx === 0 ? 0.08 : 0.035, now + 0.45);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 3.6);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(now);
-        osc.stop(now + 3.65);
-      });
+      this.playConchShankhAndOmDrone(ctx);
     }
 
-    // Optional pre-recorded MP3/WAV chant if provided in astraConfig.ts
     if (BRAHMASTRA_MANTRA_CONFIG.customAudioUrl) {
       try {
         const audio = new Audio(BRAHMASTRA_MANTRA_CONFIG.customAudioUrl);
         audio.volume = BRAHMASTRA_MANTRA_CONFIG.volume;
         void audio.play().catch(() => {
-          this.speakMantraViaSpeechApi();
+          this.speakHindiVoice(
+            BRAHMASTRA_MANTRA_CONFIG.mantraText,
+            BRAHMASTRA_MANTRA_CONFIG.pitch,
+            BRAHMASTRA_MANTRA_CONFIG.rate,
+            'summon'
+          );
         });
         return;
       } catch {
-        // Fall through to Web Speech API
+        // Fall through to server Hindi TTS
       }
     }
 
-    this.speakMantraViaSpeechApi();
+    const cached = ctx ? this.brahmaVoiceBuffers.summon : undefined;
+    if (ctx && cached) {
+      this.playBrahmaVoiceBuffer(ctx, cached, 1.0, 0.34, 0.96);
+      return;
+    }
+
+    if (ctx) {
+      void this.loadBrahmaVoiceBuffer('summon', ctx).then((decoded) => {
+        if (this.muted) return;
+        if (decoded) {
+          this.playBrahmaVoiceBuffer(ctx, decoded, 1.0, 0.34, 0.96);
+        } else {
+          this.speakHindiVoice(
+            BRAHMASTRA_MANTRA_CONFIG.mantraText,
+            BRAHMASTRA_MANTRA_CONFIG.pitch,
+            BRAHMASTRA_MANTRA_CONFIG.rate,
+            'summon'
+          );
+        }
+      });
+      return;
+    }
+
+    this.speakHindiVoice(
+      BRAHMASTRA_MANTRA_CONFIG.mantraText,
+      BRAHMASTRA_MANTRA_CONFIG.pitch,
+      BRAHMASTRA_MANTRA_CONFIG.rate,
+      'summon'
+    );
   }
 
-  private speakMantraViaSpeechApi(): void {
+  /**
+   * Plays a fierce second Hindi warrior voice when unleashing the Brahmastra.
+   */
+  public playBrahmaReleaseVoice(): void {
+    if (this.muted || typeof window === 'undefined') return;
+    const ctx = this.getContext();
+    const cached = ctx ? this.brahmaVoiceBuffers.release : undefined;
+    if (ctx && cached) {
+      this.playBrahmaVoiceBuffer(ctx, cached, 1.05, 0.28, 1.0);
+      return;
+    }
+
+    if (ctx) {
+      void this.loadBrahmaVoiceBuffer('release', ctx).then((decoded) => {
+        if (this.muted) return;
+        if (decoded) {
+          this.playBrahmaVoiceBuffer(ctx, decoded, 1.05, 0.28, 1.0);
+        } else {
+          this.speakHindiVoice(
+            BRAHMASTRA_MANTRA_CONFIG.releaseText,
+            BRAHMASTRA_MANTRA_CONFIG.releasePitch,
+            BRAHMASTRA_MANTRA_CONFIG.releaseRate,
+            'release'
+          );
+        }
+      });
+      return;
+    }
+
+    this.speakHindiVoice(
+      BRAHMASTRA_MANTRA_CONFIG.releaseText,
+      BRAHMASTRA_MANTRA_CONFIG.releasePitch,
+      BRAHMASTRA_MANTRA_CONFIG.releaseRate,
+      'release'
+    );
+  }
+
+  private pickHindiVoice(
+    voices: SpeechSynthesisVoice[],
+    cue: 'summon' | 'release'
+  ): SpeechSynthesisVoice | undefined {
+    const hiVoices = voices.filter((v) => /^hi(-|_|$)/i.test(v.lang));
+    if (hiVoices.length > 0) {
+      const maleHi = hiVoices.filter((v) =>
+        /male|madhur|hemant|prabhat|rishi|dev|surya|arjun|kalpana/i.test(v.name)
+      );
+      if (maleHi.length > 1) {
+        return cue === 'summon' ? maleHi[0] : maleHi[1];
+      }
+      if (hiVoices.length > 1) {
+        return cue === 'summon' ? hiVoices[0] : hiVoices[1];
+      }
+      return maleHi[0] ?? hiVoices[0];
+    }
+
+    const inVoices = voices.filter((v) => /en-IN|mr-IN|gu-IN|sa-IN/i.test(v.lang));
+    if (inVoices.length > 0) {
+      const maleIn = inVoices.find((v) =>
+        /male|rishi|hemant|prabhat|madhur/i.test(v.name)
+      );
+      return maleIn ?? inVoices[0];
+    }
+
+    return (
+      voices.find((v) => /male|daniel|david|alex/i.test(v.name)) || voices[0]
+    );
+  }
+
+  private speakHindiVoice(
+    text: string,
+    pitch: number,
+    rate: number,
+    cue: 'summon' | 'release'
+  ): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
       synth.cancel();
-      const utter = new SpeechSynthesisUtterance(BRAHMASTRA_MANTRA_CONFIG.mantraText);
-      utter.lang = BRAHMASTRA_MANTRA_CONFIG.lang;
-      utter.pitch = BRAHMASTRA_MANTRA_CONFIG.pitch;
-      utter.rate = BRAHMASTRA_MANTRA_CONFIG.rate;
-      utter.volume = BRAHMASTRA_MANTRA_CONFIG.volume;
 
-      const voices = synth.getVoices();
-      if (voices && voices.length > 0) {
-        const preferred =
-          voices.find(
-            (v) =>
-              (/en-IN|hi-IN/i.test(v.lang) && /male|rishi|hemant|prabhat|madhur/i.test(v.name)) ||
-              /en-IN|hi-IN/i.test(v.lang)
-          ) ||
-          voices.find((v) => /male|daniel|david|alex/i.test(v.name)) ||
-          voices[0];
-        if (preferred) utter.voice = preferred;
+      const speakNow = (voices: SpeechSynthesisVoice[]) => {
+        if (this.muted) return;
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = BRAHMASTRA_MANTRA_CONFIG.lang;
+        utter.pitch = pitch;
+        utter.rate = rate;
+        utter.volume = BRAHMASTRA_MANTRA_CONFIG.volume;
+        if (voices.length > 0) {
+          const chosen = this.pickHindiVoice(voices, cue);
+          if (chosen) {
+            utter.voice = chosen;
+            utter.lang = /^hi/i.test(chosen.lang) ? chosen.lang : 'hi-IN';
+          }
+        }
+        synth.speak(utter);
+      };
+
+      const initialVoices = synth.getVoices();
+      if (initialVoices && initialVoices.length > 0) {
+        speakNow(initialVoices);
+        return;
       }
-      synth.speak(utter);
+
+      // Some browsers load Hindi voices asynchronously on first access
+      let handled = false;
+      const onVoices = () => {
+        if (handled) return;
+        handled = true;
+        synth.removeEventListener?.('voiceschanged', onVoices);
+        speakNow(synth.getVoices());
+      };
+      synth.addEventListener?.('voiceschanged', onVoices);
+      window.setTimeout(() => {
+        if (!handled) {
+          handled = true;
+          synth.removeEventListener?.('voiceschanged', onVoices);
+          speakNow(synth.getVoices());
+        }
+      }, 220);
     } catch {
-      // Deep Vedic drone already plays if SpeechSynthesis is blocked
+      // Shankh + Vedic drone already plays if SpeechSynthesis is blocked
     }
+  }
+
+  /**
+   * Expressive procedural horse neigh/whinny using dual formant bandpass filters,
+   * vibrato-modulated equine vocal harmonics, and a soft breathy nostril tail.
+   */
+  public playHorseNeigh(volume = 1.0, haptic = false): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastHorseCallMs < 650) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastHorseCallMs = nowMs;
+    const vol = Math.max(0.02, Math.min(1.2, volume));
+    if (haptic && vol >= 0.5) {
+      pulseAndroidHaptic(36, 130);
+    }
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const dur = 1.18 + Math.random() * 0.22;
+
+    // Master envelope
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(0.18 * vol, now + 0.09);
+    master.gain.setValueAtTime(0.16 * vol, now + dur * 0.28);
+    master.gain.exponentialRampToValueAtTime(0.095 * vol, now + dur * 0.62);
+    master.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+    master.connect(out);
+
+    // Primary equine vocal oscillators (slightly detuned for organic richness)
+    const carrier1 = ctx.createOscillator();
+    carrier1.type = 'sawtooth';
+    const carrier2 = ctx.createOscillator();
+    carrier2.type = 'triangle';
+    const pitchBase = 520 + Math.random() * 90;
+    carrier1.frequency.setValueAtTime(pitchBase * 0.72, now);
+    carrier1.frequency.exponentialRampToValueAtTime(pitchBase * 1.48, now + 0.14);
+    carrier1.frequency.exponentialRampToValueAtTime(pitchBase * 1.12, now + dur * 0.45);
+    carrier1.frequency.exponentialRampToValueAtTime(pitchBase * 0.58, now + dur * 0.92);
+
+    carrier2.frequency.setValueAtTime(pitchBase * 1.44, now);
+    carrier2.frequency.exponentialRampToValueAtTime(pitchBase * 2.94, now + 0.14);
+    carrier2.frequency.exponentialRampToValueAtTime(pitchBase * 2.22, now + dur * 0.45);
+    carrier2.frequency.exponentialRampToValueAtTime(pitchBase * 1.15, now + dur * 0.92);
+
+    // Characteristic rapid whinny vibrato / vocal fold tremor (17-22 Hz)
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(18 + Math.random() * 3.5, now);
+    lfo.frequency.linearRampToValueAtTime(13.5, now + dur);
+    lfoGain.gain.setValueAtTime(22, now);
+    lfoGain.gain.linearRampToValueAtTime(52, now + 0.22);
+    lfoGain.gain.exponentialRampToValueAtTime(18, now + dur);
+    lfo.connect(lfoGain);
+    lfoGain.connect(carrier1.frequency);
+    lfoGain.connect(carrier2.frequency);
+
+    // Dual nasal formant bandpass filters
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = 'bandpass';
+    formant1.Q.value = 4.2;
+    formant1.frequency.setValueAtTime(860, now);
+    formant1.frequency.exponentialRampToValueAtTime(1720, now + 0.16);
+    formant1.frequency.exponentialRampToValueAtTime(640, now + dur);
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = 'bandpass';
+    formant2.Q.value = 5.0;
+    formant2.frequency.setValueAtTime(2150, now);
+    formant2.frequency.exponentialRampToValueAtTime(3250, now + 0.18);
+    formant2.frequency.exponentialRampToValueAtTime(1280, now + dur);
+
+    const mix2 = ctx.createGain();
+    mix2.gain.value = 0.48;
+
+    carrier1.connect(formant1);
+    carrier2.connect(mix2);
+    mix2.connect(formant2);
+    carrier1.connect(formant2);
+
+    formant1.connect(master);
+    formant2.connect(master);
+
+    // Breathy airy snort layer mixed into the upper harmonics
+    const breathSrc = ctx.createBufferSource();
+    breathSrc.buffer = this.getNoiseBuffer(ctx);
+    const breathFilter = ctx.createBiquadFilter();
+    breathFilter.type = 'bandpass';
+    breathFilter.Q.value = 2.0;
+    breathFilter.frequency.setValueAtTime(1800, now);
+    breathFilter.frequency.exponentialRampToValueAtTime(920, now + dur);
+    const breathGain = ctx.createGain();
+    breathGain.gain.setValueAtTime(0.06 * vol, now);
+    breathGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    breathSrc.connect(breathFilter);
+    breathFilter.connect(breathGain);
+    breathGain.connect(out);
+
+    carrier1.start(now);
+    carrier2.start(now);
+    lfo.start(now);
+    breathSrc.start(now);
+    carrier1.stop(now + dur + 0.04);
+    carrier2.stop(now + dur + 0.04);
+    lfo.stop(now + dur + 0.04);
+    breathSrc.stop(now + dur + 0.04);
+  }
+
+  /**
+   * Soft fluttering horse nostril snort / whicker for idle steeds or auto-drive cue.
+   */
+  public playHorseSnort(volume = 1.0): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastHorseCallMs < 480) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastHorseCallMs = nowMs;
+    const vol = Math.max(0.02, Math.min(1.1, volume));
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const dur = 0.42;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.6;
+    bp.frequency.setValueAtTime(1150, now);
+    bp.frequency.exponentialRampToValueAtTime(480, now + dur);
+
+    // Lip-flutter amplitude modulation (~24 Hz)
+    const flutterOsc = ctx.createOscillator();
+    flutterOsc.type = 'sine';
+    flutterOsc.frequency.value = 24;
+    const flutterAmp = ctx.createGain();
+    flutterAmp.gain.value = 0.048 * vol;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.095 * vol, now + 0.06);
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    flutterOsc.connect(flutterAmp);
+    flutterAmp.connect(env.gain);
+
+    src.connect(bp);
+    bp.connect(env);
+    env.connect(out);
+    src.start(now);
+    flutterOsc.start(now);
+    src.stop(now + dur + 0.03);
+    flutterOsc.stop(now + dur + 0.03);
+  }
+
+  /**
+   * Rhythmic clip-clop horse hoof impact scaled by movement speed.
+   */
+  public playHorseHoofStep(speedNorm = 0.5, volume = 1.0): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const spd = Math.max(0.15, Math.min(1.25, speedNorm));
+    const vol = Math.max(0.02, Math.min(1.1, volume)) * (0.55 + spd * 0.45);
+    const pitchJitter = 0.9 + Math.random() * 0.22;
+
+    // Hollow cup-like hoof knock
+    const pop = ctx.createOscillator();
+    const popFilter = ctx.createBiquadFilter();
+    const popGain = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime((240 + spd * 90) * pitchJitter, now);
+    pop.frequency.exponentialRampToValueAtTime(88 * pitchJitter, now + 0.055);
+    popFilter.type = 'bandpass';
+    popFilter.frequency.value = (760 + spd * 260) * pitchJitter;
+    popFilter.Q.value = 3.2;
+    popGain.gain.setValueAtTime(0.11 * vol, now);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+
+    pop.connect(popFilter);
+    popFilter.connect(popGain);
+    popGain.connect(out);
+    pop.start(now);
+    pop.stop(now + 0.075);
+
+    // Grit/earth slap transient
+    const grit = ctx.createBufferSource();
+    grit.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = (1350 + spd * 450) * pitchJitter;
+    bp.Q.value = 1.4;
+    const gritGain = ctx.createGain();
+    gritGain.gain.setValueAtTime(0.07 * vol, now);
+    gritGain.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+
+    grit.connect(bp);
+    bp.connect(gritGain);
+    gritGain.connect(out);
+    grit.start(now, Math.random() * 0.8, 0.06);
+  }
+
+  /**
+   * Commanding royal war-elephant trumpet with brassy trunk harmonics,
+   * rising-falling pitch arc, warble vibrato, sub chest resonance, and courtyard echo.
+   */
+  public playElephantTrumpet(volume = 1.0, haptic = false): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastElephantCallMs < 900) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastElephantCallMs = nowMs;
+    const vol = Math.max(0.02, Math.min(1.2, volume));
+    if (haptic && vol >= 0.5) {
+      pulseAndroidHaptic(65, 195);
+    }
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const dur = 1.48 + Math.random() * 0.25;
+
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.001, now);
+    bus.gain.linearRampToValueAtTime(0.24 * vol, now + 0.14);
+    bus.gain.setValueAtTime(0.22 * vol, now + dur * 0.36);
+    bus.gain.exponentialRampToValueAtTime(0.11 * vol, now + dur * 0.72);
+    bus.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    // Subtle open-courtyard echo
+    const delay = ctx.createDelay(0.5);
+    delay.delayTime.value = 0.22;
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.value = 1400;
+    const echoWet = ctx.createGain();
+    echoWet.gain.value = 0.24;
+    bus.connect(out);
+    bus.connect(delay);
+    delay.connect(echoLp);
+    echoLp.connect(echoWet);
+    echoWet.connect(out);
+
+    // Detuned brassy trunk oscillators
+    const base = 265 + Math.random() * 35;
+    const horn1 = ctx.createOscillator();
+    horn1.type = 'sawtooth';
+    const horn2 = ctx.createOscillator();
+    horn2.type = 'sawtooth';
+    horn2.detune.value = 16;
+
+    horn1.frequency.setValueAtTime(base * 0.88, now);
+    horn1.frequency.exponentialRampToValueAtTime(base * 2.28, now + 0.24);
+    horn1.frequency.exponentialRampToValueAtTime(base * 1.92, now + dur * 0.56);
+    horn1.frequency.exponentialRampToValueAtTime(base * 1.24, now + dur);
+
+    horn2.frequency.setValueAtTime(base * 0.88, now);
+    horn2.frequency.exponentialRampToValueAtTime(base * 2.28, now + 0.24);
+    horn2.frequency.exponentialRampToValueAtTime(base * 1.92, now + dur * 0.56);
+    horn2.frequency.exponentialRampToValueAtTime(base * 1.24, now + dur);
+
+    // Expressive trunk warble vibrato
+    const vibrato = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(11.5, now);
+    vibrato.frequency.linearRampToValueAtTime(7.5, now + dur);
+    vibGain.gain.setValueAtTime(10, now);
+    vibGain.gain.linearRampToValueAtTime(28, now + 0.35);
+    vibGain.gain.exponentialRampToValueAtTime(9, now + dur);
+    vibrato.connect(vibGain);
+    vibGain.connect(horn1.frequency);
+    vibGain.connect(horn2.frequency);
+
+    // Nasal horn resonant filter sweep
+    const hornFilter = ctx.createBiquadFilter();
+    hornFilter.type = 'bandpass';
+    hornFilter.Q.value = 3.4;
+    hornFilter.frequency.setValueAtTime(640, now);
+    hornFilter.frequency.exponentialRampToValueAtTime(1620, now + 0.26);
+    hornFilter.frequency.exponentialRampToValueAtTime(840, now + dur);
+
+    const hornBright = ctx.createBiquadFilter();
+    hornBright.type = 'peaking';
+    hornBright.frequency.value = 1150;
+    hornBright.gain.value = 6.5;
+
+    horn1.connect(hornFilter);
+    horn2.connect(hornFilter);
+    hornFilter.connect(hornBright);
+    hornBright.connect(bus);
+
+    // Massive chest/sub layer grounding the trumpet
+    const chest = ctx.createOscillator();
+    const chestGain = ctx.createGain();
+    chest.type = 'triangle';
+    chest.frequency.setValueAtTime(92, now);
+    chest.frequency.exponentialRampToValueAtTime(142, now + 0.24);
+    chest.frequency.exponentialRampToValueAtTime(76, now + dur);
+    chestGain.gain.setValueAtTime(0.001, now);
+    chestGain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.14);
+    chestGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    chest.connect(chestGain);
+    chestGain.connect(out);
+
+    // Trunk air blast noise
+    const air = ctx.createBufferSource();
+    air.buffer = this.getNoiseBuffer(ctx);
+    const airBp = ctx.createBiquadFilter();
+    airBp.type = 'bandpass';
+    airBp.Q.value = 1.8;
+    airBp.frequency.setValueAtTime(980, now);
+    airBp.frequency.exponentialRampToValueAtTime(1480, now + 0.28);
+    airBp.frequency.exponentialRampToValueAtTime(680, now + dur);
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime(0.001, now);
+    airGain.gain.linearRampToValueAtTime(0.095 * vol, now + 0.12);
+    airGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    air.connect(airBp);
+    airBp.connect(airGain);
+    airGain.connect(out);
+
+    horn1.start(now);
+    horn2.start(now);
+    vibrato.start(now);
+    chest.start(now);
+    air.start(now);
+    horn1.stop(now + dur + 0.05);
+    horn2.stop(now + dur + 0.05);
+    vibrato.stop(now + dur + 0.05);
+    chest.stop(now + dur + 0.05);
+    air.stop(now + dur + 0.05);
+  }
+
+  /**
+   * Deep warm elephant chest rumble for idle elephants nearby or calm motion cues.
+   */
+  public playElephantRumble(volume = 1.0): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastElephantCallMs < 850) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastElephantCallMs = nowMs;
+    const vol = Math.max(0.02, Math.min(1.1, volume));
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const dur = 1.05;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(52, now);
+    osc.frequency.linearRampToValueAtTime(42, now + dur);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(34, now);
+    sub.frequency.linearRampToValueAtTime(28, now + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 145;
+
+    const am = ctx.createOscillator();
+    am.type = 'sine';
+    am.frequency.value = 14;
+    const amGain = ctx.createGain();
+    amGain.gain.value = 0.05 * vol;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.18 * vol, now + 0.16);
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    am.connect(amGain);
+    amGain.connect(env.gain);
+
+    osc.connect(lp);
+    sub.connect(lp);
+    lp.connect(env);
+    env.connect(out);
+    osc.start(now);
+    sub.start(now);
+    am.start(now);
+    osc.stop(now + dur + 0.04);
+    sub.stop(now + dur + 0.04);
+    am.stop(now + dur + 0.04);
+  }
+
+  /**
+   * Heavy earth-shaking elephant footstep thump.
+   */
+  public playElephantFootstep(speedNorm = 0.5, volume = 1.0, haptic = false): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const spd = Math.max(0.2, Math.min(1.2, speedNorm));
+    const vol = Math.max(0.02, Math.min(1.2, volume)) * (0.68 + spd * 0.32);
+    if (haptic && vol >= 0.45) {
+      pulseAndroidHaptic(18, 85);
+    }
+
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(92, now);
+    thud.frequency.exponentialRampToValueAtTime(30, now + 0.19);
+    thudGain.gain.setValueAtTime(0.22 * vol, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    thud.connect(thudGain);
+    thudGain.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.24);
+
+    const earth = ctx.createBufferSource();
+    earth.buffer = this.getNoiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+    const earthGain = ctx.createGain();
+    earthGain.gain.setValueAtTime(0.11 * vol, now);
+    earthGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    earth.connect(lp);
+    lp.connect(earthGain);
+    earthGain.connect(out);
+    earth.start(now, Math.random() * 0.6, 0.19);
   }
 }
 

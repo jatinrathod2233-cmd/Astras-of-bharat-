@@ -1942,11 +1942,12 @@ export function mountainCaveProximity(
 
 function mountainHeightContributionAt(x: number, z: number): number {
   // Zero mountain contribution south of palace stable boundary (z >= -156)
-  if (z >= -156 || x < -650 || x > 650) return 0;
+  if (z >= -156 || z <= -1038 || x < -650 || x > 650) return 0;
 
   const entryFade = smoothstep(-156, -196, z);
-  const sideFade = (1 - smoothstep(460, 620, Math.abs(x)));
-  const envMask = entryFade * sideFade;
+  const sideFade = 1 - smoothstep(460, 610, Math.abs(x));
+  const northFade = 1 - smoothstep(-945, -1034, z);
+  const envMask = entryFade * sideFade * northFade;
   if (envMask <= 0.0001) return 0;
 
   let mtnH = 0;
@@ -1957,15 +1958,21 @@ function mountainHeightContributionAt(x: number, z: number): number {
     if (Math.abs(dx) > l.maxR || Math.abs(dz) > l.maxR) continue;
     const ux = dx * l.cosR - dz * l.sinR;
     const uz = dx * l.sinR + dz * l.cosR;
-    const q = ux * ux * l.invRxSq + uz * uz * l.invRzSq;
+    // Gentle domain warp breaks straight elliptical bubble silhouettes into sweeping alpine ridges
+    const wx = ux + Math.sin(uz * 0.016 + i * 1.1) * 14.0 + Math.cos(ux * 0.011 - i) * 6.5;
+    const wz = uz + Math.cos(ux * 0.015 - i * 0.8) * 12.0 + Math.sin(uz * 0.012 + i) * 6.0;
+    const q = wx * wx * l.invRxSq + wz * wz * l.invRzSq;
     if (q >= 1.35) continue;
     const t = 1 - q / 1.35;
-    const dome = l.height * Math.pow(t, l.sharpness);
-    const crag =
-      (Math.sin(ux * 0.055 + uz * 0.042) * 0.55 + Math.cos(ux * 0.095 - uz * 0.078) * 0.45) *
-      9.5 *
-      t;
-    const lobeVal = Math.max(0, dome + crag);
+    // Flared natural talus skirt tapering cleanly toward sharp alpine crest
+    const core = l.height * Math.pow(t, l.sharpness * 1.06);
+    // Multi-octave ridged multifractal detail (sharp arêtes & carved couloirs, faded to 0 at base)
+    const r1 = 1 - Math.abs(Math.sin(wx * 0.029 + wz * 0.021 + i * 0.7));
+    const r2 = 1 - Math.abs(Math.cos(wx * 0.056 - wz * 0.044 + i * 1.9));
+    const r3 = 1 - Math.abs(Math.sin(wx * 0.098 + wz * 0.087 - i * 0.4));
+    const ridgeNoise = r1 * r1 * 0.56 + r2 * r2 * 0.30 + r3 * 0.14 - 0.38;
+    const cragAmp = Math.min(34, l.height * 0.125) * Math.pow(t, 0.82);
+    const lobeVal = Math.max(0, core + ridgeNoise * cragAmp);
     mtnH = smoothMax(mtnH, lobeVal, 20);
   }
 
