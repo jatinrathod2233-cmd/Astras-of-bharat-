@@ -39,17 +39,96 @@ class SoundEngine {
   private npcVoiceBuffers = new Map<string, AudioBuffer>();
   private npcVoiceInflight = new Map<string, Promise<AudioBuffer | null>>();
   private npcVoiceRetryAt = new Map<string, number>();
+  private ttsGlobalRetryAt = 0;
   private activeNpcVoiceSrc: AudioBufferSourceNode | null = null;
   private npcVoiceActiveUntilMs = 0;
   private brahmaVoiceActiveUntilMs = 0;
   private lastHorseCallMs = 0;
   private lastElephantCallMs = 0;
   private lastBirdCallMs = 0;
+  private audioUnlocked = false;
+  private speechUnlocked = false;
+  private cachedVoices: SpeechSynthesisVoice[] = [];
+  private voicesListenerAttached = false;
 
   constructor() {
     if (typeof window !== 'undefined') {
       const saved = window.localStorage.getItem('astras_muted');
       this.muted = saved === 'true';
+      this.initVoiceCache();
+    }
+  }
+
+  private initVoiceCache(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      const refresh = () => {
+        try {
+          const list = synth.getVoices();
+          if (list && list.length > 0) {
+            this.cachedVoices = list;
+          }
+        } catch {
+          // Ignore voice list errors on restricted WebViews
+        }
+      };
+      refresh();
+      if (!this.voicesListenerAttached) {
+        this.voicesListenerAttached = true;
+        synth.addEventListener?.('voiceschanged', refresh);
+      }
+    } catch {
+      // Ignore missing speechSynthesis API
+    }
+  }
+
+  /**
+   * Unlocks BOTH Web Audio API (SFX / Astras / thunder / river) AND SpeechSynthesis
+   * (NPC & Astra voices) inside a synchronous user gesture (touchstart/pointerdown/click)
+   * so Android Chrome, iOS Safari, and WebView never leave audio stuck suspended.
+   */
+  public unlockFromUserGesture(): void {
+    if (typeof window === 'undefined' || this.muted) return;
+
+    // 1. Hardware-unlock Web Audio API with a 1-sample silent buffer
+    const ctx = this.getContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      if (!this.audioUnlocked) {
+        try {
+          const silent = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(ctx.destination);
+          src.start(0);
+          this.audioUnlocked = true;
+        } catch {
+          // Retry on next gesture
+        }
+      }
+    }
+
+    // 2. Unlock & resume mobile SpeechSynthesis
+    if ('speechSynthesis' in window) {
+      try {
+        const synth = window.speechSynthesis;
+        this.initVoiceCache();
+        if (synth.paused) {
+          synth.resume();
+        }
+        if (!this.speechUnlocked) {
+          const warm = new SpeechSynthesisUtterance(' ');
+          warm.volume = 0;
+          warm.rate = 2.0;
+          synth.speak(warm);
+          this.speechUnlocked = true;
+        }
+      } catch {
+        // Ignore restricted WebView TTS errors
+      }
     }
   }
 
@@ -486,12 +565,36 @@ class SoundEngine {
     void this.fetchBrahmaVoiceRaw('release');
   }
 
+  private noteTtsCooldownFromResponse(res: Response): boolean {
+    const statusHeader = res.headers.get('X-TTS-Status');
+    if (
+      res.status === 204 ||
+      res.status === 429 ||
+      statusHeader === 'rate_limited' ||
+      statusHeader === 'unavailable'
+    ) {
+      const retryHeader = Number(res.headers.get('Retry-After'));
+      const waitSec =
+        Number.isFinite(retryHeader) && retryHeader > 0
+          ? Math.min(24 * 3600, Math.max(60, retryHeader))
+          : 1800;
+      this.ttsGlobalRetryAt = Math.max(
+        this.ttsGlobalRetryAt,
+        Date.now() + waitSec * 1000
+      );
+      return true;
+    }
+    return false;
+  }
+
   private async fetchBrahmaVoiceRaw(
     cue: 'summon' | 'release'
   ): Promise<ArrayBuffer | null> {
     if (this.brahmaVoiceRaw[cue]) return this.brahmaVoiceRaw[cue]!;
+    const now = Date.now();
+    if (now < this.ttsGlobalRetryAt) return null;
     const retryAt = this.brahmaVoiceRetryAt[cue] ?? 0;
-    if (Date.now() < retryAt) return null;
+    if (now < retryAt) return null;
 
     const url =
       cue === 'summon'
@@ -501,8 +604,15 @@ class SoundEngine {
 
     try {
       const res = await fetch(url);
+      if (this.noteTtsCooldownFromResponse(res)) {
+        return null;
+      }
       if (!res.ok) {
-        // Back off retries for 60s if server TTS key is unavailable or upstream errored
+        this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
+        return null;
+      }
+      const ct = res.headers.get('Content-Type') ?? '';
+      if (ct && !ct.toLowerCase().startsWith('audio/')) {
         this.brahmaVoiceRetryAt[cue] = Date.now() + 60_000;
         return null;
       }
@@ -683,20 +793,9 @@ class SoundEngine {
     }
 
     if (ctx) {
-      void this.loadBrahmaVoiceBuffer('summon', ctx).then((decoded) => {
-        if (this.muted) return;
-        if (decoded) {
-          this.playBrahmaVoiceBuffer(ctx, decoded, 1.0, 0.34, 0.96);
-        } else {
-          this.speakHindiVoice(
-            BRAHMASTRA_MANTRA_CONFIG.mantraText,
-            BRAHMASTRA_MANTRA_CONFIG.pitch,
-            BRAHMASTRA_MANTRA_CONFIG.rate,
-            'summon'
-          );
-        }
-      });
-      return;
+      // Preload server-rendered Hindi mantra clip in background, but speak IMMEDIATELY
+      // inside this user gesture so mobile browsers never drop the voice due to async delay.
+      void this.loadBrahmaVoiceBuffer('summon', ctx);
     }
 
     this.speakHindiVoice(
@@ -722,20 +821,8 @@ class SoundEngine {
     }
 
     if (ctx) {
-      void this.loadBrahmaVoiceBuffer('release', ctx).then((decoded) => {
-        if (this.muted) return;
-        if (decoded) {
-          this.playBrahmaVoiceBuffer(ctx, decoded, 1.05, 0.28, 1.0);
-        } else {
-          this.speakHindiVoice(
-            BRAHMASTRA_MANTRA_CONFIG.releaseText,
-            BRAHMASTRA_MANTRA_CONFIG.releasePitch,
-            BRAHMASTRA_MANTRA_CONFIG.releaseRate,
-            'release'
-          );
-        }
-      });
-      return;
+      // Preload server TTS in background; speak immediately inside user gesture for mobile reliability
+      void this.loadBrahmaVoiceBuffer('release', ctx);
     }
 
     this.speakHindiVoice(
@@ -786,10 +873,12 @@ class SoundEngine {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
+      if (synth.paused) synth.resume();
       synth.cancel();
 
       const speakNow = (voices: SpeechSynthesisVoice[]) => {
         if (this.muted) return;
+        if (synth.paused) synth.resume();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = BRAHMASTRA_MANTRA_CONFIG.lang;
         utter.pitch = pitch;
@@ -802,12 +891,17 @@ class SoundEngine {
             utter.lang = /^hi/i.test(chosen.lang) ? chosen.lang : 'hi-IN';
           }
         }
+        utter.onerror = () => {
+          this.brahmaVoiceActiveUntilMs = 0;
+        };
         synth.speak(utter);
       };
 
       const initialVoices = synth.getVoices();
-      if (initialVoices && initialVoices.length > 0) {
-        speakNow(initialVoices);
+      const usableVoices = initialVoices && initialVoices.length > 0 ? initialVoices : this.cachedVoices;
+      if (usableVoices.length > 0) {
+        this.cachedVoices = usableVoices;
+        speakNow(usableVoices);
         return;
       }
 
@@ -835,13 +929,23 @@ class SoundEngine {
   private async fetchNpcVoiceRaw(lineId: string): Promise<ArrayBuffer | null> {
     const cached = this.npcVoiceRaw.get(lineId);
     if (cached) return cached;
+    const now = Date.now();
+    if (now < this.ttsGlobalRetryAt) return null;
     const retryAt = this.npcVoiceRetryAt.get(lineId) ?? 0;
-    if (Date.now() < retryAt) return null;
+    if (now < retryAt) return null;
     if (typeof fetch !== 'function') return null;
 
     try {
       const res = await fetch(`/api/audio/npc/${encodeURIComponent(lineId)}`);
+      if (this.noteTtsCooldownFromResponse(res)) {
+        return null;
+      }
       if (!res.ok) {
+        this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
+        return null;
+      }
+      const ct = res.headers.get('Content-Type') ?? '';
+      if (ct && !ct.toLowerCase().startsWith('audio/')) {
         this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
         return null;
       }
@@ -926,15 +1030,17 @@ class SoundEngine {
 
     try {
       const synth = window.speechSynthesis;
+      if (synth.paused) synth.resume();
       synth.cancel();
 
       const speakNow = (voices: SpeechSynthesisVoice[]) => {
         if (this.muted || Date.now() < this.brahmaVoiceActiveUntilMs) return;
+        if (synth.paused) synth.resume();
         const utter = new SpeechSynthesisUtterance(line.hindiText);
         utter.lang = 'hi-IN';
         utter.pitch = persona.fallbackPitch;
         utter.rate = persona.fallbackRate;
-        utter.volume = Math.max(0.2, Math.min(1.0, volume * 0.92));
+        utter.volume = Math.max(0.25, Math.min(1.0, volume));
         if (voices.length > 0) {
           const chosen = this.pickNpcFallbackHindiVoice(
             voices,
@@ -948,12 +1054,17 @@ class SoundEngine {
         utter.onend = () => {
           this.npcVoiceActiveUntilMs = 0;
         };
+        utter.onerror = () => {
+          this.npcVoiceActiveUntilMs = 0;
+        };
         synth.speak(utter);
       };
 
       const initialVoices = synth.getVoices();
-      if (initialVoices && initialVoices.length > 0) {
-        speakNow(initialVoices);
+      const usableVoices = initialVoices && initialVoices.length > 0 ? initialVoices : this.cachedVoices;
+      if (usableVoices.length > 0) {
+        this.cachedVoices = usableVoices;
+        speakNow(usableVoices);
         return;
       }
 
@@ -1039,6 +1150,33 @@ class SoundEngine {
     if (ctx && cached) {
       this.playNpcVoiceBuffer(ctx, cached, volume);
       onCaptionStart?.();
+      return true;
+    }
+
+    // Play a soft gentle greeting chime on manual Tap to Talk so stripped mobile WebViews
+    // always produce crisp audible feedback even when no OS TTS pack is installed.
+    if (ctx && forceInterrupt) {
+      const now = ctx.currentTime;
+      const persona = NPC_VOICE_PERSONAS[line.role];
+      const baseFreq = persona.fallbackGender === 'female' ? 520 : persona.fallbackGender === 'child' ? 620 : 340;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.24, now + 0.14);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(this.getOutputNode(ctx, true));
+      osc.start(now);
+      osc.stop(now + 0.26);
+    }
+
+    if (ctx && forceInterrupt) {
+      // On manual Tap to Talk, speak IMMEDIATELY inside the user gesture stack so
+      // Android Chrome & iOS Safari never block speechSynthesis after an async fetch!
+      this.speakNpcHindiFallback(line, volume, onCaptionStart);
+      void this.loadNpcVoiceBuffer(line.id, ctx);
       return true;
     }
 

@@ -10,7 +10,15 @@ import type { ProceduralTextures } from './textures';
 export interface SkyWaterfallIslandsSystem {
   group: THREE.Group;
   islandCount: number;
+  getIslandCurrentY: (index: number) => number;
   update: (elapsed: number, playerX: number, playerZ: number) => void;
+}
+
+export function getWaterfallSkyIslandBobY(
+  spec: WaterfallSkyIslandSpec,
+  elapsed: number
+): number {
+  return spec.y + Math.sin(elapsed * 0.55 + spec.seed * 0.61) * 1.15;
 }
 
 interface IslandAnimEntry {
@@ -360,11 +368,15 @@ export function buildSkyWaterfallIslandsSystem(
   return {
     group,
     islandCount: entries.length,
+    getIslandCurrentY(index: number) {
+      const e = entries[index];
+      return e ? e.islandGroup.position.y : 0;
+    },
     update(elapsed, playerX, playerZ) {
       wfUniforms.uTime.value = elapsed;
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
-        // Gentle majestic vertical floating bob
+        // Gentle majestic vertical floating bob synced with collision height queries
         const bob = Math.sin(elapsed * 0.55 + e.phase) * 1.15;
         e.islandGroup.position.y = e.baseY + bob;
 

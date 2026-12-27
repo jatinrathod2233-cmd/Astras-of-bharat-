@@ -231,6 +231,7 @@ import {
   stepAutoDriveRoute,
   THRONE_POS,
   TRAINING_GROUND_POS,
+  WATERFALL_SKY_ISLANDS,
   waterSurfaceAt,
   WORLD_BOUNDS,
 } from './worldData';
@@ -552,16 +553,27 @@ function evalFootTargetInto(
 ): void {
   const p = ((legPhase % TWO_PI) + TWO_PI) % TWO_PI;
   if (p < Math.PI) {
+    // Stance phase: crisp heel-strike -> flat mid-stance -> strong toe-off push
     const u = p / Math.PI;
     out.z = halfStep * (1 - 2 * u);
     out.yLift = 0;
     out.isStance = true;
-    out.ankleRoll = THREE.MathUtils.lerp(-0.08, 0.14, u);
+    out.ankleRoll =
+      u < 0.22
+        ? THREE.MathUtils.lerp(-0.26, 0.0, u / 0.22)
+        : u < 0.72
+        ? 0.0
+        : THREE.MathUtils.lerp(0.0, 0.32, (u - 0.72) / 0.28);
   } else {
+    // Swing phase: brisk knee-drive arc with smooth foot clearance & heel prep
     const u = (p - Math.PI) / Math.PI;
-    out.z = -halfStep * Math.cos(Math.PI * u);
-    out.yLift = liftH * Math.pow(Math.sin(Math.PI * u), 0.85);
-    out.ankleRoll = Math.sin(u * Math.PI) * 0.24 - 0.1;
+    const ease = 0.5 - 0.5 * Math.cos(Math.PI * u);
+    out.z = THREE.MathUtils.lerp(-halfStep, halfStep, ease);
+    out.yLift = liftH * Math.pow(Math.sin(Math.PI * u), 0.78);
+    out.ankleRoll =
+      u < 0.35
+        ? THREE.MathUtils.lerp(0.32, 0.16, u / 0.35)
+        : THREE.MathUtils.lerp(0.16, -0.24, (u - 0.35) / 0.65);
     out.isStance = false;
   }
 }
@@ -1351,6 +1363,7 @@ export class RamayanaWorldEngine {
   private lastSprintAnimalState = false;
   private nextAmbientAnimalCallAt = 5.5;
   private seatedOnThrone = false;
+  private playerSitting = false;
   private isRamSwimming = false;
   private autoDriveActive = false;
   private stealthActive = false;
@@ -1372,10 +1385,11 @@ export class RamayanaWorldEngine {
   private ramLandingImpact = 0;
   private ramPose: CharacterPoseState = createDefaultPoseState(0.93);
 
-  // Standalone Camera Perspective System (toggles between First-Person & Waist-Up Second-Person)
+  // Standalone Camera Perspective System (toggles between First-Person & 360° 3D Orbit)
   private readonly cameraSystem = new CameraPerspectiveController();
   private camYaw = 0;
   private camPitch = 0.02;
+  private camOrbitZoom = 1.0;
   private cameraManualHold = 0;
   private camChariotLockTimer = 0;
   private camSmoothPos = new THREE.Vector3(0, 1.72, 14);
@@ -7964,6 +7978,39 @@ export class RamayanaWorldEngine {
         }
       }
     }
+
+    // Also make ALL 11 floating waterfall sky islands solid & standable (meadow disc + shrine base)
+    for (let i = 0; i < WATERFALL_SKY_ISLANDS.length; i++) {
+      const isl = WATERFALL_SKY_ISLANDS[i];
+      const s = isl.scale;
+      const dx = x - isl.x;
+      const dz = z - isl.z;
+      const maxSpan = 16.8 * s;
+      if (Math.abs(dx) > maxSpan || Math.abs(dz) > maxSpan) continue;
+
+      const curY = this.skyWaterfallIslands
+        ? this.skyWaterfallIslands.getIslandCurrentY(i)
+        : isl.y;
+      const meadowTopY = curY + 1.6 * s;
+      if (refY + 2.4 < meadowTopY) continue;
+
+      // Elevated stone shrine base terrace at (0, 2.2s, -4.6s) -> top at curY + 2.9s
+      const rShrine = Math.hypot(dx, dz + 4.6 * s);
+      if (rShrine <= 4.15 * s) {
+        const shrineTopY = curY + 2.9 * s;
+        if (shrineTopY <= refY + 2.4 && (best === null || shrineTopY > best)) {
+          best = shrineTopY;
+        }
+      }
+
+      // Main circular verdant meadow crown (r <= 16.2s)
+      const rMeadow = Math.hypot(dx, dz);
+      if (rMeadow <= 16.25 * s) {
+        if (meadowTopY <= refY + 2.4 && (best === null || meadowTopY > best)) {
+          best = meadowTopY;
+        }
+      }
+    }
     return best;
   }
 
@@ -8013,6 +8060,32 @@ export class RamayanaWorldEngine {
         }
       }
     }
+
+    // Underside solid ceiling collision for all 11 floating waterfall sky islands
+    for (let i = 0; i < WATERFALL_SKY_ISLANDS.length; i++) {
+      const isl = WATERFALL_SKY_ISLANDS[i];
+      const s = isl.scale;
+      const curY = this.skyWaterfallIslands
+        ? this.skyWaterfallIslands.getIslandCurrentY(i)
+        : isl.y;
+      if (py >= curY + 1.45 * s) continue;
+
+      const dx = px - isl.x;
+      const dz = pz - isl.z;
+      if (Math.abs(dx) > 16.8 * s || Math.abs(dz) > 16.8 * s) continue;
+
+      const rMain = Math.hypot(dx, dz);
+      if (rMain <= 15.8 * s) {
+        let hullY = curY - (1.0 - rMain / (15.8 * s)) * 26.0 * s;
+        if (rMain <= 14.4 * s) {
+          hullY = Math.min(hullY, curY - 1.2 * s);
+        }
+        if (py <= hullY + 0.9 && (minCeil === null || hullY < minCeil)) {
+          minCeil = hullY;
+        }
+      }
+    }
+
     const hanumanCeil = hanumanIslandCeilingLimitAt(px, py, pz);
     if (hanumanCeil !== null && (minCeil === null || hanumanCeil < minCeil)) {
       minCeil = hanumanCeil;
@@ -10973,6 +11046,8 @@ export class RamayanaWorldEngine {
         heroScale,
         fovDeg: this.camera.fov,
         nearPad,
+        orbitYaw: this.camYaw,
+        orbitZoom: this.camOrbitZoom,
       },
       this._spCamPos,
       this._spCamTarget,
@@ -13796,9 +13871,9 @@ export class RamayanaWorldEngine {
       tRightElbow = isAiming ? -1.15 : -0.58;
       tTorsoRotX = 0.06;
     } else if (moveIntensity > 0.04) {
-      const halfStepBase = (sprint ? 0.58 : 0.44) * stepScale;
+      const halfStepBase = (sprint ? 0.68 : 0.46) * stepScale;
       const halfStep = halfStepBase * THREE.MathUtils.clamp(moveIntensity, 0.15, 1.0);
-      const liftH = (sprint ? 0.28 : 0.19) * liftScale * THREE.MathUtils.clamp(moveIntensity, 0.2, 1.0);
+      const liftH = (sprint ? 0.34 : 0.21) * liftScale * THREE.MathUtils.clamp(moveIntensity, 0.2, 1.0);
 
       evalFootTargetInto(phase, halfStep, liftH, _footL);
       evalFootTargetInto(phase + Math.PI, halfStep, liftH, _footR);
@@ -13813,7 +13888,10 @@ export class RamayanaWorldEngine {
       const effReach = Math.min(reqL, reqR);
       const pelvisDrop = fullReach - effReach;
       const impactDip = rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0;
-      tHipY = baseHipY - pelvisDrop - impactDip;
+      // Double-frequency athletic vertical bounce (peak at mid-stance, dip at contact)
+      const strideBob =
+        Math.cos(phase * 2) * (sprint ? 0.048 : 0.018) * moveIntensity;
+      tHipY = baseHipY - pelvisDrop - impactDip + strideBob;
 
       const hipClearance = Math.max(0.22, tHipY - soleOffset);
       solveTwoBoneLegIK(_footL.z, _footL.yLift - hipClearance, thighL, shinL, _ikScratchL);
@@ -13825,13 +13903,14 @@ export class RamayanaWorldEngine {
       tRightKnee = _ikScratchR.kneeFlex;
 
       tLeftAnkle = _footL.isStance
-        ? THREE.MathUtils.clamp(-(tLeftHip + tLeftKnee) + _footL.ankleRoll * 0.12, -0.58, 0.44)
-        : THREE.MathUtils.clamp(-(tLeftHip + tLeftKnee) + _footL.ankleRoll, -0.58, 0.44);
+        ? THREE.MathUtils.clamp(-(tLeftHip + tLeftKnee) + _footL.ankleRoll * 0.48, -0.62, 0.52)
+        : THREE.MathUtils.clamp(-(tLeftHip + tLeftKnee) + _footL.ankleRoll, -0.62, 0.52);
       tRightAnkle = _footR.isStance
-        ? THREE.MathUtils.clamp(-(tRightHip + tRightKnee) + _footR.ankleRoll * 0.12, -0.58, 0.44)
-        : THREE.MathUtils.clamp(-(tRightHip + tRightKnee) + _footR.ankleRoll, -0.58, 0.44);
+        ? THREE.MathUtils.clamp(-(tRightHip + tRightKnee) + _footR.ankleRoll * 0.48, -0.62, 0.52)
+        : THREE.MathUtils.clamp(-(tRightHip + tRightKnee) + _footR.ankleRoll, -0.62, 0.52);
 
-      const armAmp = (sprint ? 0.66 : 0.44) * moveIntensity;
+      // Athletic arm swing with crisp bent-elbow pump during sprint & relaxed arc during walk
+      const armAmp = (sprint ? 0.92 : 0.52) * moveIntensity;
       const rightShoulder = Math.sin(phase) * armAmp;
       const leftShoulder = Math.sin(phase + Math.PI) * armAmp;
 
@@ -13839,34 +13918,55 @@ export class RamayanaWorldEngine {
         tRightArm = -0.58 + rightShoulder * 0.45;
         tRightElbow = -0.62;
         tLeftArm = leftShoulder * 0.85;
-        tLeftElbow = -0.45 - 0.3 * Math.max(0, -leftShoulder);
+        tLeftElbow = -0.45 - 0.34 * Math.max(0, -leftShoulder);
       } else {
-        tRightArm = isAiming ? -0.68 : rightShoulder;
+        tRightArm = isAiming ? -0.68 : rightShoulder - (sprint ? 0.14 : 0);
         tRightElbow = isAiming
           ? -1.24
-          : -0.34 - 0.36 * Math.max(0, -rightShoulder);
-        tLeftArm = isAiming ? -1.16 : leftShoulder * 0.65 - 0.14;
-        tLeftElbow = isAiming ? -0.32 : -0.48 - 0.22 * Math.max(0, -leftShoulder);
+          : sprint
+          ? -1.18 - 0.34 * Math.max(0, -rightShoulder)
+          : -0.36 - 0.38 * Math.max(0, -rightShoulder);
+        tLeftArm = isAiming ? -1.16 : leftShoulder * (sprint ? 0.92 : 0.78) - (sprint ? 0.18 : 0.08);
+        tLeftElbow = isAiming
+          ? -0.32
+          : sprint
+          ? -1.16 - 0.32 * Math.max(0, -leftShoulder)
+          : -0.42 - 0.32 * Math.max(0, -leftShoulder);
+        if (!isAiming) {
+          tLeftArmZ = -armSplay + Math.max(0, -leftShoulder) * 0.08;
+          tRightArmZ = armSplay - Math.max(0, -rightShoulder) * 0.08;
+        }
       }
 
       // Gently lift front robe/saree pleat forward on stride so legs never clip through cloth
-      tPleatRotX = -0.055 - Math.abs(Math.sin(phase)) * (sprint ? 0.18 : 0.12) * moveIntensity;
+      tPleatRotX = -0.055 - Math.abs(Math.sin(phase)) * (sprint ? 0.24 : 0.13) * moveIntensity;
 
-      tTorsoRotY = Math.sin(phase) * (sprint ? 0.11 : 0.068) * moveIntensity;
-      tTorsoRotX = (sprint ? 0.12 : 0.04) * moveIntensity + impactDip * 0.9;
-      tTorsoRotZ = Math.cos(phase) * (sprint ? 0.032 : 0.018) * moveIntensity;
+      // Counter-rotating torso twist, dynamic forward sprint lean & subtle hip sway
+      tTorsoRotY = Math.sin(phase) * (sprint ? 0.16 : 0.085) * moveIntensity;
+      tTorsoRotX = (sprint ? 0.22 : 0.055) * moveIntensity + impactDip * 0.9;
+      tTorsoRotZ = Math.cos(phase) * (sprint ? 0.048 : 0.026) * moveIntensity;
     } else {
+      // Natural idle stance with subtle ribcage breathing, gentle weight shift & poised arms
+      const breath = Math.sin(elapsed * 2.0);
+      const weightShift = Math.sin(elapsed * 0.75) * 0.014;
       const idleReach = Math.max(0.22, baseHipY - soleOffset - (rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0));
-      solveTwoBoneLegIK(0.035 * stepScale, -idleReach, thighL, shinL, _ikScratchL);
-      solveTwoBoneLegIK(-0.035 * stepScale, -idleReach, thighL, shinL, _ikScratchR);
+      solveTwoBoneLegIK(0.04 * stepScale, -idleReach, thighL, shinL, _ikScratchL);
+      solveTwoBoneLegIK(-0.04 * stepScale, -idleReach, thighL, shinL, _ikScratchR);
       tLeftHip = _ikScratchL.hipPitch;
       tLeftKnee = _ikScratchL.kneeFlex;
       tRightHip = _ikScratchR.hipPitch;
       tRightKnee = _ikScratchR.kneeFlex;
       tLeftAnkle = -(tLeftHip + tLeftKnee);
       tRightAnkle = -(tRightHip + tRightKnee);
-      tHipY = baseHipY - (rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0) + (isRakshasa ? 0 : Math.sin(elapsed * 2.1) * 0.003);
-      tTorsoRotX = rig === this.ramRig ? this.ramLandingImpact * 0.16 : 0;
+      tHipY = baseHipY - (rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0) + (isRakshasa ? 0 : breath * 0.008);
+      tTorsoRotX = (rig === this.ramRig ? this.ramLandingImpact * 0.16 : 0) + breath * 0.014;
+      tTorsoRotZ = isRakshasa ? 0 : weightShift;
+      if (!isAiming && !isRakshasa) {
+        tLeftArm = -0.08 + breath * 0.018;
+        tRightArm = 0.04 - breath * 0.018;
+        tLeftElbow = -0.34 - breath * 0.025;
+        tRightElbow = -0.24 - breath * 0.025;
+      }
     }
 
     tTorsoRotX += torsoPitchAdd;
@@ -14077,8 +14177,8 @@ export class RamayanaWorldEngine {
     this.camYaw -= this.input.cameraDeltaX * 0.0065;
     this.camPitch = THREE.MathUtils.clamp(
       this.camPitch + this.input.cameraDeltaY * 0.0055,
-      -1.22,
-      1.28
+      -1.45,
+      1.45
     );
     this.input.cameraDeltaX = 0;
     this.input.cameraDeltaY = 0;
@@ -14900,11 +15000,20 @@ export class RamayanaWorldEngine {
           this.playerZ = resolved.z;
         }
 
-        const targetYaw = this.camYaw + Math.PI;
+        // Any movement automatically stands the hero up from ground sitting
+        if (this.playerSitting && mag > 0.15) {
+          this.playerSitting = false;
+        }
+
+        const is360Orbit = this.cameraSystem.isSecondPerson();
+        const targetYaw =
+          is360Orbit && !isDrawingBow
+            ? Math.atan2(_v1.x, _v1.z)
+            : this.camYaw + Math.PI;
         let diff = targetYaw - this.playerYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.playerYaw += diff * Math.min(1, 20 * dt);
+        this.playerYaw += diff * Math.min(1, (is360Orbit ? 12 : 20) * dt);
 
         const strideLength = swimming
           ? 2.25
@@ -14914,8 +15023,8 @@ export class RamayanaWorldEngine {
           ? 2.32
           : 1.76;
         this.walkPhase += (resolvedDist / strideLength) * Math.PI * 2;
-      } else {
-        // Keep body oriented with first-person gaze even when turning on the spot
+      } else if (!this.cameraSystem.isSecondPerson() || isDrawingBow) {
+        // Keep body oriented with first-person gaze (or when drawing bow in 360° mode)
         let diff = this.camYaw + Math.PI - this.playerYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -15073,22 +15182,29 @@ export class RamayanaWorldEngine {
         this.ramRig.root.position.set(this.playerX, this.playerY, this.playerZ);
         this.ramRig.root.rotation.y = this.playerYaw;
 
-        const crouchHipY = this.stealthActive && this.grounded ? 0.81 : 0.93;
-        const stealthLean = this.stealthActive && this.grounded ? 0.22 : 0;
-        this.applyArticulatedLocomotion(
-          this.ramRig,
-          this.walkPhase,
-          effectiveMoveIntensity,
-          !this.stealthActive && this.input.sprint && this.lastResolvedMoveSpeed > 10,
-          this.grounded,
-          isDrawingBow,
-          false,
-          crouchHipY,
-          elapsed,
-          dt,
-          this.ramPose,
-          stealthLean
-        );
+        if (this.playerSitting && this.grounded && !isDrawingBow) {
+          this.applyGroundSittingPose(this.ramRig, elapsed, dt, this.ramPose);
+        } else {
+          if (this.playerSitting && (!this.grounded || isDrawingBow)) {
+            this.playerSitting = false;
+          }
+          const crouchHipY = this.stealthActive && this.grounded ? 0.81 : 0.93;
+          const stealthLean = this.stealthActive && this.grounded ? 0.22 : 0;
+          this.applyArticulatedLocomotion(
+            this.ramRig,
+            this.walkPhase,
+            effectiveMoveIntensity,
+            !this.stealthActive && this.input.sprint && this.lastResolvedMoveSpeed > 10,
+            this.grounded,
+            isDrawingBow,
+            false,
+            crouchHipY,
+            elapsed,
+            dt,
+            this.ramPose,
+            stealthLean
+          );
+        }
       }
     }
 
@@ -17656,8 +17772,10 @@ export class RamayanaWorldEngine {
         this.camYaw += diff * (1 - Math.exp(-4.5 * dt));
       }
     } else if (!this.seatedOnThrone) {
-      this.playerYaw = this.camYaw + Math.PI;
-      this.ramRig.root.rotation.y = this.playerYaw;
+      if (!this.cameraSystem.isSecondPerson()) {
+        this.playerYaw = this.camYaw + Math.PI;
+        this.ramRig.root.rotation.y = this.playerYaw;
+      }
     }
 
     this.applyActiveCamera(true);
@@ -19423,7 +19541,21 @@ export class RamayanaWorldEngine {
       ? `${missionGuideHud.missionId}|${missionGuideHud.distanceM}|${Math.round(missionGuideHud.relativeAngleDeg / 6)}|${missionGuideHud.arrived ? 1 : 0}|${missionGuideHud.isDeliverMode ? 1 : 0}|${missionGuideHud.quickAction}`
       : '';
     const npcCapKey = this.npcCaption ? `${this.npcCaption.speakerLabel}:${this.npcCaption.hindiText}` : '';
-    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${npcCapKey}|${aimKey}|${wKey}|${hsKey}|${mgKey}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
+    const nearbyNpcRaw =
+      this.mountedChariotIndex === null &&
+      this.mountedAnimalIndex === null &&
+      !this.seatedOnThrone &&
+      !this.isFlying
+        ? this.findNearestTalkableNpc(7.5)
+        : null;
+    const nearbyTalkNpc = nearbyNpcRaw
+      ? {
+          speakerLabel: NPC_VOICE_PERSONAS[nearbyNpcRaw.role].speakerLabel,
+          role: nearbyNpcRaw.role,
+        }
+      : null;
+    const nearbyTalkKey = nearbyTalkNpc ? `${nearbyTalkNpc.role}:${nearbyTalkNpc.speakerLabel}` : '';
+    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.playerSitting ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${npcCapKey}|${nearbyTalkKey}|${aimKey}|${wKey}|${hsKey}|${mgKey}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
     if (hudKey === this.lastHudKey) {
       return;
     }
@@ -19518,6 +19650,8 @@ export class RamayanaWorldEngine {
       astraUnlockPopup: unlockPopup,
       enemySummonWarning,
       npcCaption: this.npcCaption,
+      nearbyTalkNpc,
+      isSitting: this.playerSitting,
       aimTarget: this.currentAimTarget,
       trainingWeapons: trainingWeaponsHud,
       hanumanSiddhi: hanumanSiddhiHud,
@@ -19565,6 +19699,100 @@ export class RamayanaWorldEngine {
     soundEngine.playMissionChime();
     this.emitHud();
     return true;
+  }
+
+  public adjustCameraZoom(delta: number): void {
+    this.camOrbitZoom = THREE.MathUtils.clamp(this.camOrbitZoom + delta, 0.45, 2.4);
+  }
+
+  public toggleSit(): boolean {
+    if (
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.seatedOnThrone ||
+      this.isFlying ||
+      this.isRamSwimming ||
+      !this.grounded
+    ) {
+      return false;
+    }
+    this.playerSitting = !this.playerSitting;
+    if (this.playerSitting && this.cameraSystem.isFirstPerson()) {
+      // Smoothly pull out to 360° 3D view if desired? Keep player's chosen camera — just emit HUD!
+      this.ramLandingImpact = 0;
+    }
+    this.emitHud();
+    return this.playerSitting;
+  }
+
+  public talkToNearestNpc(): boolean {
+    if (
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.seatedOnThrone ||
+      this.isFlying
+    ) {
+      return false;
+    }
+    const npc = this.findNearestTalkableNpc(7.5);
+    if (!npc) return false;
+    // Gently orient the NPC toward the player during conversation
+    npc.yaw = Math.atan2(this.playerX - npc.x, this.playerZ - npc.z);
+    if (npc.rig?.root) {
+      npc.rig.root.rotation.y = npc.yaw;
+    }
+    this.triggerNpcSpeech(npc, 'talk', true);
+    this.emitHud();
+    return true;
+  }
+
+  private applyGroundSittingPose(
+    rig: CharacterRig,
+    elapsed: number,
+    dt = 0.016,
+    poseState: CharacterPoseState = this.ramPose
+  ): void {
+    // Grounded royal meditative sitting pose (Sukhasana / calm rest on terrain or floating sky islands)
+    const breath = Math.sin(elapsed * 1.9);
+    const p = poseState;
+    const lam = 10;
+
+    p.hipY = THREE.MathUtils.damp(p.hipY, 0.43 + breath * 0.005, lam, dt);
+    p.leftHip = THREE.MathUtils.damp(p.leftHip, -1.52, lam, dt);
+    p.rightHip = THREE.MathUtils.damp(p.rightHip, -1.52, lam, dt);
+    p.leftLegZ = THREE.MathUtils.damp(p.leftLegZ, -0.44, lam, dt);
+    p.rightLegZ = THREE.MathUtils.damp(p.rightLegZ, 0.44, lam, dt);
+    p.leftKnee = THREE.MathUtils.damp(p.leftKnee, 2.02, lam, dt);
+    p.rightKnee = THREE.MathUtils.damp(p.rightKnee, 2.02, lam, dt);
+    p.leftAnkle = THREE.MathUtils.damp(p.leftAnkle, -0.34, lam, dt);
+    p.rightAnkle = THREE.MathUtils.damp(p.rightAnkle, -0.34, lam, dt);
+    p.pleatRotX = THREE.MathUtils.damp(p.pleatRotX, -1.32, lam, dt);
+    p.torsoRotX = THREE.MathUtils.damp(p.torsoRotX, -0.02 + breath * 0.018, lam, dt);
+    p.torsoRotY = THREE.MathUtils.damp(p.torsoRotY, Math.sin(elapsed * 0.65) * 0.02, lam, dt);
+    p.torsoRotZ = THREE.MathUtils.damp(p.torsoRotZ, 0, lam, dt);
+    // Calm hands resting gently over the knees
+    p.leftArm = THREE.MathUtils.damp(p.leftArm, -0.62 + breath * 0.015, lam, dt);
+    p.rightArm = THREE.MathUtils.damp(p.rightArm, -0.62 + breath * 0.015, lam, dt);
+    p.leftArmZ = THREE.MathUtils.damp(p.leftArmZ, -0.22, lam, dt);
+    p.rightArmZ = THREE.MathUtils.damp(p.rightArmZ, 0.22, lam, dt);
+    p.leftElbow = THREE.MathUtils.damp(p.leftElbow, -0.68, lam, dt);
+    p.rightElbow = THREE.MathUtils.damp(p.rightElbow, -0.68, lam, dt);
+
+    rig.torso.position.y = p.hipY;
+    rig.leftLeg.position.y = p.hipY;
+    rig.rightLeg.position.y = p.hipY;
+    rig.leftLeg.rotation.set(p.leftHip, 0, p.leftLegZ);
+    rig.rightLeg.rotation.set(p.rightHip, 0, p.rightLegZ);
+    rig.leftKnee.rotation.x = p.leftKnee;
+    rig.rightKnee.rotation.x = p.rightKnee;
+    rig.leftAnkle.rotation.x = p.leftAnkle;
+    rig.rightAnkle.rotation.x = p.rightAnkle;
+    rig.leftArm.rotation.set(p.leftArm, 0, p.leftArmZ);
+    rig.rightArm.rotation.set(p.rightArm, 0, p.rightArmZ);
+    rig.leftElbow.rotation.x = p.leftElbow;
+    rig.rightElbow.rotation.x = p.rightElbow;
+    rig.torso.rotation.set(p.torsoRotX, p.torsoRotY, p.torsoRotZ);
+    if (rig.centerPleat) rig.centerPleat.rotation.x = p.pleatRotX;
   }
 
   private findNearestTalkableNpc(maxDist: number): CitizenEntity | null {

@@ -1,12 +1,14 @@
 import React from 'react';
 import {
   AlertTriangle,
+  Armchair,
   Camera,
   Check,
   Eye,
   EyeOff,
   Flame,
   Gauge,
+  MessageCircle,
   Move,
   Pause,
   Sparkles,
@@ -63,6 +65,8 @@ interface GameHUDProps {
   onToggleStealth: () => void;
   onToggleAutoDrive: () => void;
   onToggleCameraPerspective: () => void;
+  onTapTalkNpc?: () => void;
+  onToggleSit?: () => void;
   onOpenMap?: () => void;
 }
 
@@ -103,6 +107,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onToggleStealth,
   onToggleAutoDrive,
   onToggleCameraPerspective,
+  onTapTalkNpc,
+  onToggleSit,
   onOpenMap,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
@@ -485,8 +491,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             <button
               type="button"
               onClick={onToggleCameraPerspective}
-              title="Toggle Camera Perspective (K)"
-              aria-label={`Camera: ${hud.cameraPerspective === 'SECOND_PERSON' ? 'Pulled-back rear view' : 'First Person'}. Click to switch.`}
+              title="Toggle 360° 3D / 1P Camera (K)"
+              aria-label={`Camera: ${hud.cameraPerspective === 'SECOND_PERSON' ? '360 degree 3D orbit view' : 'First Person'}. Click to switch.`}
               className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 hud.cameraPerspective === 'SECOND_PERSON'
                   ? 'border-amber-300/65 bg-amber-400/20 text-amber-200'
@@ -494,8 +500,25 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               }`}
             >
               <Camera className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-              <span>{hud.cameraPerspective === 'SECOND_PERSON' ? '2P Rear' : '1P View'}</span>
+              <span>{hud.cameraPerspective === 'SECOND_PERSON' ? '360° 3D' : '1P View'}</span>
             </button>
+
+            {onToggleSit && hud.mountKind === 'NONE' && !hud.isFlying && !hud.onThrone && (
+              <button
+                type="button"
+                onClick={onToggleSit}
+                title="Sit / Stand (L)"
+                aria-label={hud.isSitting ? 'Stand up' : 'Sit down'}
+                className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  hud.isSitting
+                    ? 'border-amber-300/75 bg-amber-400/25 text-amber-200'
+                    : 'border-amber-200/15 bg-[#0D1016]/60 text-[#EFE9DC] hover:border-amber-300/50'
+                }`}
+              >
+                <Armchair className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                <span>{hud.isSitting ? 'Stand' : 'Sit'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -738,6 +761,27 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             />
           </div>
         </div>
+      )}
+
+      {/* Tap to Talk NPC Button (mobile-friendly synchronous audio + Hindi voice trigger) */}
+      {hud.nearbyTalkNpc && onTapTalkNpc && (
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTapTalkNpc();
+          }}
+          aria-label={`Tap to talk to ${hud.nearbyTalkNpc.speakerLabel}`}
+          className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 rounded-full border border-amber-300/85 bg-[#191308]/92 px-4 py-2 text-[12px] font-bold text-amber-200 shadow-[0_6px_22px_rgba(0,0,0,0.65)] active:scale-95 hover:bg-amber-400/25 cursor-pointer transition-all ${
+            hud.npcCaption ? 'bottom-[118px]' : 'bottom-[62px]'
+          }`}
+        >
+          <MessageCircle className="h-4 w-4 text-amber-300 shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">Tap to Talk · {hud.nearbyTalkNpc.speakerLabel}</span>
+        </button>
       )}
 
       {/* Hindi NPC Dialogue Caption Pill */}

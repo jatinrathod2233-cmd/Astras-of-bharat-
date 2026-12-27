@@ -379,6 +379,7 @@ function AppInner() {
     y: number;
     timeMs: number;
   } | null>(null);
+  const pinchDistRef = useRef<number | null>(null);
 
   const syncCombinedMovement = useCallback(() => {
     const engine = engineRef.current;
@@ -570,22 +571,40 @@ function AppInner() {
     }
   }, [lanProfile]);
 
-  // Prevent browser pinch-zoom or rubber-band scrolling on mobile touchscreens
+  // Unlock mobile Web Audio & speechSynthesis synchronously on the very first user tap
+  useEffect(() => {
+    const unlock = () => {
+      soundEngine.unlockFromUserGesture();
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+    window.addEventListener('click', unlock, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('touchstart', unlock, { capture: true });
+      window.removeEventListener('click', unlock, { capture: true });
+    };
+  }, []);
+
+  // Mouse wheel zooms the 360° 3D orbit camera; prevent browser pinch-zoom/scroll bounce
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
-    const preventWheel = (e: WheelEvent) => {
+    const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (modeRef.current === 'PLAYING' && engineRef.current) {
+        engineRef.current.adjustCameraZoom(Math.sign(e.deltaY) * 0.14);
+      }
     };
     const preventTouchMove = (e: TouchEvent) => {
       if (e.touches.length > 1 || modeRef.current === 'PLAYING') {
         e.preventDefault();
       }
     };
-    container.addEventListener('wheel', preventWheel, { passive: false });
+    container.addEventListener('wheel', handleWheel, { passive: false });
     container.addEventListener('touchmove', preventTouchMove, { passive: false });
     return () => {
-      container.removeEventListener('wheel', preventWheel);
+      container.removeEventListener('wheel', handleWheel);
       container.removeEventListener('touchmove', preventTouchMove);
     };
   }, []);
@@ -728,6 +747,11 @@ function AppInner() {
         engine.setHanumanSizeMode('MAHIMA');
       } else if (e.code === 'KeyN' && !e.repeat) {
         engine.setHanumanSizeMode('NORMAL');
+      } else if (e.code === 'KeyT' && !e.repeat) {
+        soundEngine.unlockFromUserGesture();
+        engine.talkToNearestNpc();
+      } else if (e.code === 'KeyL' && !e.repeat) {
+        engine.toggleSit();
       }
     };
 
@@ -780,13 +804,15 @@ function AppInner() {
     };
   }, [syncCombinedMovement, touchSprint]);
 
-  // First-person look drag on the 3D canvas (zero-allocation pointer handling; zoom/perspective switching disabled)
+  // Full 360° 3D camera drag & 2-finger pinch zoom on the canvas
   const handleCanvasPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (modeRef.current !== 'PLAYING') return;
+    soundEngine.unlockFromUserGesture();
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
 
     if (activePointersRef.current.size === 1) {
+      pinchDistRef.current = null;
       lookPointerRef.current = {
         id: e.pointerId,
         lastX: e.clientX,
@@ -798,6 +824,11 @@ function AppInner() {
         y: e.clientY,
         timeMs: performance.now(),
       };
+    } else if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      pinchDistRef.current = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      lookPointerRef.current.id = null;
+      tapStartRef.current = null;
     } else {
       lookPointerRef.current.id = null;
       tapStartRef.current = null;
@@ -809,6 +840,19 @@ function AppInner() {
     if (!ptr) return;
     ptr.x = e.clientX;
     ptr.y = e.clientY;
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchDistRef.current !== null && engineRef.current) {
+        const delta = pinchDistRef.current - dist;
+        if (Math.abs(delta) > 1.5) {
+          engineRef.current.adjustCameraZoom(delta * 0.006);
+        }
+      }
+      pinchDistRef.current = dist;
+      return;
+    }
 
     if (activePointersRef.current.size !== 1 || lookPointerRef.current.id !== e.pointerId) return;
     const dx = e.clientX - lookPointerRef.current.lastX;
@@ -840,6 +884,9 @@ function AppInner() {
       tapStartRef.current = null;
     }
     activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchDistRef.current = null;
+    }
     if (lookPointerRef.current.id === e.pointerId) {
       lookPointerRef.current.id = null;
     }
@@ -926,6 +973,13 @@ function AppInner() {
   }, []);
   const handleToggleCameraPerspective = useCallback(() => {
     engineRef.current?.toggleCameraPerspective();
+  }, []);
+  const handleTapTalkNpc = useCallback(() => {
+    soundEngine.unlockFromUserGesture();
+    engineRef.current?.talkToNearestNpc();
+  }, []);
+  const handleToggleSit = useCallback(() => {
+    engineRef.current?.toggleSit();
   }, []);
   const handleSelectHero = useCallback((heroId: PlayableHeroId) => {
     const normalized = normalizeHeroId(heroId);
@@ -1056,6 +1110,8 @@ function AppInner() {
             onToggleStealth={handleToggleStealth}
             onToggleAutoDrive={handleToggleAutoDrive}
             onToggleCameraPerspective={handleToggleCameraPerspective}
+            onTapTalkNpc={handleTapTalkNpc}
+            onToggleSit={handleToggleSit}
             onOpenMap={() => setWorldMapOpen(true)}
           />
         )}

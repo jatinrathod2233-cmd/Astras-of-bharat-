@@ -4,6 +4,13 @@ import {
   NPC_VOICE_PERSONAS,
 } from '../shared/npcVoices.ts';
 
+import {
+  getTtsRetryAfterSec,
+  isRateLimitError,
+  isTtsRateLimited,
+  markTtsRateLimited,
+} from './ttsQuotaGuard.ts';
+
 // Module-scope v1beta client for Gemini TTS (per gemini-api speech_and_audio guidelines).
 let npcAudioClient: GoogleGenAI | null = null;
 function getNpcAudioClient(): GoogleGenAI | null {
@@ -34,7 +41,7 @@ export async function getNpcVoiceWav(
   lineId: string
 ): Promise<
   | { ok: true; wav: Buffer }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; retryAfterSec?: number }
 > {
   const line = getNpcVoiceLineById(lineId);
   if (!line) {
@@ -48,6 +55,15 @@ export async function getNpcVoiceWav(
   const cached = wavCache.get(line.id);
   if (cached) {
     return { ok: true, wav: cached };
+  }
+
+  if (isTtsRateLimited()) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'TTS_RATE_LIMITED',
+      retryAfterSec: getTtsRetryAfterSec(),
+    };
   }
 
   const ai = getNpcAudioClient();
@@ -108,8 +124,17 @@ export async function getNpcVoiceWav(
     const wav = await pending;
     return { ok: true, wav };
   } catch (err) {
+    if (isRateLimitError(err)) {
+      const retryAfterSec = markTtsRateLimited(err, 'npcVoiceService');
+      return {
+        ok: false,
+        status: 429,
+        error: 'TTS_RATE_LIMITED',
+        retryAfterSec,
+      };
+    }
     const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
-    console.warn(`[npcVoiceService] Failed to synthesize "${line.id}":`, msg);
+    console.warn(`[npcVoiceService] Failed to synthesize "${line.id}": ${msg}`);
     return {
       ok: false,
       status: 502,

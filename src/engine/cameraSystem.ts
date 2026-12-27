@@ -9,6 +9,8 @@ export interface SecondPersonCameraInput {
   heroScale: number; // HERO_PROFILES[id].scale (1.0..1.24)
   fovDeg: number; // Active camera vertical FOV
   nearPad: number; // Camera near-plane clearance
+  orbitYaw?: number; // Free 360° horizontal orbit angle (radians)
+  orbitZoom?: number; // Distance multiplier (0.45..2.5)
 }
 
 export interface SecondPersonCameraOutput {
@@ -16,13 +18,13 @@ export interface SecondPersonCameraOutput {
   target: THREE.Vector3;
 }
 
-const _backDir = new THREE.Vector3();
+const _orbitDir = new THREE.Vector3();
 const _rayStep = new THREE.Vector3();
 
 /**
- * Computes a pulled-back rear third-person ("second-person" toggle) perspective
- * positioned behind and slightly above the character, locked to always show
- * the character's back from a distance so they appear small within the landscape.
+ * Computes a full 3D 360° orbital third-person ("360° 3D") perspective centered
+ * smoothly around the hero so dragging horizontally orbits all 360° and dragging
+ * vertically sweeps smoothly from sky-island upward angles to overhead panoramic views.
  */
 export function computeSecondPersonWaistPose(
   input: SecondPersonCameraInput,
@@ -31,35 +33,42 @@ export function computeSecondPersonWaistPose(
   clampPosition?: (pos: THREE.Vector3, nearPad: number) => void
 ): void {
   const s = Math.max(0.85, input.heroScale);
+  const orbitYaw = input.orbitYaw ?? input.facingYaw + Math.PI;
+  const clampedPitch = THREE.MathUtils.clamp(input.pitch, -1.25, 1.38);
+  const zoom = THREE.MathUtils.clamp(input.orbitZoom ?? 1.0, 0.45, 2.4);
 
-  // Character rig local +Z rotated around Y by facingYaw points directly forward;
-  // therefore behind the character's back is the exact inverse (-sin, 0, -cos).
-  _backDir.set(-Math.sin(input.facingYaw), 0, -Math.cos(input.facingYaw)).normalize();
+  // Spherical orbit offset opposite look direction so camera matches camYaw/camPitch 1:1
+  const cosP = Math.cos(clampedPitch);
+  _orbitDir
+    .set(
+      Math.sin(orbitYaw) * cosP,
+      Math.sin(clampedPitch),
+      Math.cos(orbitYaw) * cosP
+    )
+    .normalize();
 
-  // Look target slightly above mid-back so the entire hero stands clearly centered-low
+  // Look target slightly above mid-torso so the hero stays clearly framed in 3D space
   outTarget.set(
     input.torsoWorldPos.x,
-    input.torsoWorldPos.y + 0.52 * s,
+    input.torsoWorldPos.y + 0.56 * s,
     input.torsoWorldPos.z
   );
 
-  // Pulled-back distance (~21m) & elevated above (~7.6m) with locked orientation
-  // so the character consistently appears small from behind.
   const fovScale = Math.max(
     0.85,
-    Math.min(1.25, 0.6008 / Math.max(0.32, Math.tan(THREE.MathUtils.degToRad(input.fovDeg * 0.5))))
+    Math.min(1.22, 0.6008 / Math.max(0.32, Math.tan(THREE.MathUtils.degToRad(input.fovDeg * 0.5))))
   );
-  const backDist = 21.0 * s * fovScale;
-  const heightAbove = 7.6 * s;
+  const orbitDist = 11.2 * s * fovScale * zoom;
 
-  outPos
-    .copy(outTarget)
-    .addScaledVector(_backDir, backDist);
-  outPos.y = outTarget.y + heightAbove;
+  outPos.copy(outTarget).addScaledVector(_orbitDir, orbitDist);
+
+  // Slight natural lift when looking near-horizontal so ground terrain stays open
+  if (Math.abs(clampedPitch) < 0.35) {
+    outPos.y += (0.35 - Math.abs(clampedPitch)) * 2.4 * s;
+  }
 
   if (clampPosition) {
     // Sub-step along target -> desired camera ray only breaking on horizontal wall/pillar obstruction
-    // (pure upward terrain slope clearance behind the hero should elevate the camera, not shorten distance).
     for (let step = 1; step <= 8; step++) {
       const t = step / 8;
       _rayStep.lerpVectors(outTarget, outPos, t);
@@ -78,7 +87,7 @@ export function computeSecondPersonWaistPose(
 
 /**
  * Standalone perspective manager for toggling between First-Person and
- * Second-Person (waist-up front framing) camera views.
+ * Second-Person (360° orbital 3D framing) camera views.
  */
 export class CameraPerspectiveController {
   private perspective: CameraPerspective = 'FIRST_PERSON';

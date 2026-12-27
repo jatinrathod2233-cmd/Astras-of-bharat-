@@ -143,6 +143,18 @@ export function createApp(lanServer = new LanRoomServer()): express.Express {
       }
       const result = await getBrahmaVoiceWav(cue);
       if (!result.ok) {
+        if (result.error === 'TTS_RATE_LIMITED' || result.error === 'TTS_KEY_UNAVAILABLE') {
+          res.setHeader(
+            'X-TTS-Status',
+            result.error === 'TTS_RATE_LIMITED' ? 'rate_limited' : 'unavailable'
+          );
+          if (result.retryAfterSec) {
+            res.setHeader('Retry-After', String(result.retryAfterSec));
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(204).end();
+          return;
+        }
         res.status(result.status).json({ ok: false, error: result.error });
         return;
       }
@@ -162,6 +174,18 @@ export function createApp(lanServer = new LanRoomServer()): express.Express {
       }
       const result = await getNpcVoiceWav(lineId);
       if (!result.ok) {
+        if (result.error === 'TTS_RATE_LIMITED' || result.error === 'TTS_KEY_UNAVAILABLE') {
+          res.setHeader(
+            'X-TTS-Status',
+            result.error === 'TTS_RATE_LIMITED' ? 'rate_limited' : 'unavailable'
+          );
+          if (result.retryAfterSec) {
+            res.setHeader('Retry-After', String(result.retryAfterSec));
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(204).end();
+          return;
+        }
         res.status(result.status).json({ ok: false, error: result.error });
         return;
       }

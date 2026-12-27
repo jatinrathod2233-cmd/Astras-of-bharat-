@@ -1,4 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
+import {
+  getTtsRetryAfterSec,
+  isRateLimitError,
+  isTtsRateLimited,
+  markTtsRateLimited,
+} from './ttsQuotaGuard.ts';
 
 export type BrahmaVoiceCue = 'summon' | 'release';
 
@@ -25,6 +31,7 @@ const BRAHMA_VOICE_CUES: Record<BrahmaVoiceCue, BrahmaCueSpec> = {
     language: 'hi-IN',
   },
 };
+
 
 // Module-scope v1beta client for Gemini TTS (per gemini-api speech_and_audio guidelines).
 let audioAiClient: GoogleGenAI | null = null;
@@ -56,11 +63,20 @@ export async function getBrahmaVoiceWav(
   cue: BrahmaVoiceCue
 ): Promise<
   | { ok: true; wav: Buffer }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; retryAfterSec?: number }
 > {
   const cached = wavCache.get(cue);
   if (cached) {
     return { ok: true, wav: cached };
+  }
+
+  if (isTtsRateLimited()) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'TTS_RATE_LIMITED',
+      retryAfterSec: getTtsRetryAfterSec(),
+    };
   }
 
   const ai = getAudioAiClient();
@@ -121,8 +137,17 @@ export async function getBrahmaVoiceWav(
     const wav = await pending;
     return { ok: true, wav };
   } catch (err) {
+    if (isRateLimitError(err)) {
+      const retryAfterSec = markTtsRateLimited(err, 'brahmastraVoiceService');
+      return {
+        ok: false,
+        status: 429,
+        error: 'TTS_RATE_LIMITED',
+        retryAfterSec,
+      };
+    }
     const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
-    console.warn(`[brahmastraVoiceService] Failed to synthesize "${cue}":`, msg);
+    console.warn(`[brahmastraVoiceService] Failed to synthesize "${cue}": ${msg}`);
     return {
       ok: false,
       status: 502,

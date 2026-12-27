@@ -217,6 +217,8 @@ export interface WorldHudSnapshot {
   bazaarInventory?: Record<string, number>;
   nearBazaarShopId?: 'JALEBI' | 'MITHAI' | 'FRUITS' | null;
   nearBazaarShopTitle?: string | null;
+  nearbyTalkNpc?: { speakerLabel: string; role: NpcRole } | null;
+  isSitting?: boolean;
 }
 
 export interface MissionGuideHudState {
