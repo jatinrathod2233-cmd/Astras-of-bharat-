@@ -132,12 +132,12 @@
     }
   },
   "auth": {
-    "providers": ["google.com"]
+    "providers": ["google.com", "password"]
   },
   "firestore": {
     "/onlineRooms/{roomId}": {
       "schema": { "$ref": "#/entities/OnlineRoom" },
-      "description": "Open multiplayer game rooms created by authenticated Google users."
+      "description": "Open multiplayer game rooms created by authenticated users."
     },
     "/onlineRooms/{roomId}/players/{playerId}": {
       "schema": { "$ref": "#/entities/OnlinePlayer" },

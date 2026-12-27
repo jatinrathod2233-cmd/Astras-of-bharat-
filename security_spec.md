@@ -17,7 +17,7 @@
 
 ## 2. Core Invariants (Eight Pillars)
 1. **Default Deny**: Catch-all `match /{document=**} { allow read, write: if false; }` at top.
-2. **Auth & Verified Email**: All reads require `isSignedIn()`; all writes require `isVerifiedUser()` (`request.auth != null && request.auth.token.email_verified == true`).
+2. **Authentication**: All reads and writes require `isSignedIn()` (`request.auth != null && request.auth.uid is string`), supporting both Google Sign-In and Gmail/Password accounts seamlessly.
 3. **ID & Path Integrity**: `isValidId()` rejects invalid characters, dots, and oversized IDs; `roomId` and `playerId` must match document fields.
 4. **Ownership**:
    - Only `hostUid == request.auth.uid` can update or delete an `OnlineRoom`.
