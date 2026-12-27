@@ -9,6 +9,10 @@ import {
   isBrahmaVoiceCue,
 } from './src/server/brahmastraVoiceService.ts';
 import {
+  getNpcVoiceWav,
+  isValidNpcVoiceLineId,
+} from './src/server/npcVoiceService.ts';
+import {
   getLocalIpv4Addresses,
   LanRoomServer,
 } from './src/server/lanRoomServer.ts';
@@ -138,6 +142,25 @@ export function createApp(lanServer = new LanRoomServer()): express.Express {
         return;
       }
       const result = await getBrahmaVoiceWav(cue);
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.status(200).send(result.wav);
+    }
+  );
+
+  app.get(
+    '/api/audio/npc/:lineId',
+    async (req: Request, res: Response): Promise<void> => {
+      const lineId = String(req.params.lineId ?? '').toLowerCase();
+      if (!isValidNpcVoiceLineId(lineId)) {
+        res.status(400).json({ ok: false, error: 'INVALID_NPC_LINE_ID' });
+        return;
+      }
+      const result = await getNpcVoiceWav(lineId);
       if (!result.ok) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;

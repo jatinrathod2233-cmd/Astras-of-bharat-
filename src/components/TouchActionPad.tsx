@@ -63,6 +63,8 @@ interface TouchActionPadProps {
   controlLayout: ControlLayoutMap;
   viewport: { w: number; h: number };
   stageRef?: React.RefObject<HTMLDivElement | null>;
+  moveControlsActive?: boolean;
+  onMoveControl?: (id: ControlId, nx: number, ny: number) => void;
   onFireStart: () => void;
   onFireEnd: () => void;
   onAstra: () => void;
@@ -108,6 +110,8 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
     controlLayout,
     viewport,
     stageRef,
+    moveControlsActive = false,
+    onMoveControl,
     onFireStart,
     onFireEnd,
     onAstra,
@@ -172,6 +176,15 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
       Math.min(100, Math.round((1 - heroAbilityCooldown / heroSpecMaxCd) * 100))
     );
 
+    const dragRef = useRef<{
+      id: ControlId;
+      pointerId: number;
+      startClientX: number;
+      startClientY: number;
+      startNx: number;
+      startNy: number;
+    } | null>(null);
+
     const getWrapperStyle = (id: ControlId): React.CSSProperties => {
       const meta = CONTROL_META[id];
       const rect = computeControlPixelRect(
@@ -188,6 +201,43 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
         transform: `scale(${rect.scale})`,
         transformOrigin: 'top left',
         touchAction: 'none',
+        zIndex: moveControlsActive && id === 'FIRE_BOW' ? 40 : undefined,
+      };
+    };
+
+    const makeDragHandlers = (id: ControlId) => {
+      if (!moveControlsActive || !onMoveControl) return {};
+      return {
+        onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+          e.stopPropagation();
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          dragRef.current = {
+            id,
+            pointerId: e.pointerId,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startNx: controlLayout[id].nx,
+            startNy: controlLayout[id].ny,
+          };
+        },
+        onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+          const d = dragRef.current;
+          if (!d || d.id !== id || d.pointerId !== e.pointerId) return;
+          e.stopPropagation();
+          const dx = (e.clientX - d.startClientX) / Math.max(1, viewport.w);
+          const dy = (e.clientY - d.startClientY) / Math.max(1, viewport.h);
+          onMoveControl(id, d.startNx + dx, d.startNy + dy);
+        },
+        onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+          if (dragRef.current?.pointerId === e.pointerId) {
+            e.stopPropagation();
+            dragRef.current = null;
+          }
+        },
+        onPointerCancel: () => {
+          dragRef.current = null;
+        },
       };
     };
 
@@ -412,12 +462,18 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
         {/* Dedicated Shoot Astra Button (high-contrast icon + energy bar; opens Bag if none equipped) */}
         <div
           style={getWrapperStyle('SHOOT_ASTRA')}
-          className="absolute z-20 select-none pointer-events-auto"
+          {...makeDragHandlers('SHOOT_ASTRA')}
+          className={`absolute z-20 select-none pointer-events-auto ${
+            moveControlsActive
+              ? 'cursor-grab active:cursor-grabbing ring-1 ring-amber-300/80 ring-dashed rounded-md'
+              : ''
+          }`}
         >
           <button
             type="button"
-            disabled={Boolean(activeCfg) && !canShootAstra}
+            disabled={!moveControlsActive && Boolean(activeCfg) && !canShootAstra}
             onPointerDown={(e) => {
+              if (moveControlsActive) return;
               e.stopPropagation();
               if (!activeCfg) {
                 onOpenAstraBag?.();
@@ -491,27 +547,40 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
           </button>
         </div>
 
-        {/* Bow / Fire Button */}
+        {/* Bow / Fire Button (directly draggable when moveControlsActive is enabled!) */}
         <div
           style={getWrapperStyle('FIRE_BOW')}
-          className="absolute z-20 select-none pointer-events-auto"
+          {...makeDragHandlers('FIRE_BOW')}
+          className={`absolute z-20 select-none pointer-events-auto ${
+            moveControlsActive
+              ? 'cursor-grab active:cursor-grabbing ring-2 ring-amber-300 ring-dashed rounded-md'
+              : ''
+          }`}
         >
           <button
             type="button"
             onPointerDown={(e) => {
+              if (moveControlsActive) return;
               e.stopPropagation();
               onFireStart();
             }}
             onPointerUp={(e) => {
+              if (moveControlsActive) return;
               e.stopPropagation();
               onFireEnd();
             }}
-            onPointerLeave={onFireEnd}
-            onPointerCancel={onFireEnd}
-            className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-md border border-amber-300/45 bg-[#12161F]/55 px-2 text-[#F5EEDF] active:bg-amber-500/30 cursor-pointer"
+            onPointerLeave={moveControlsActive ? undefined : onFireEnd}
+            onPointerCancel={moveControlsActive ? undefined : onFireEnd}
+            className={`flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-md border px-2 text-[#F5EEDF] transition-colors ${
+              moveControlsActive
+                ? 'border-amber-300 bg-amber-500/35 pointer-events-none'
+                : 'border-amber-300/45 bg-[#12161F]/55 active:bg-amber-500/30 cursor-pointer'
+            }`}
           >
             <Crosshair className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            <span className="text-[9px] font-semibold">Bow</span>
+            <span className="text-[9px] font-semibold">
+              {moveControlsActive ? 'Drag Bow' : 'Bow'}
+            </span>
           </button>
         </div>
 

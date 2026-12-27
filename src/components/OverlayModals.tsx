@@ -3,8 +3,14 @@ import { BookOpen, CheckCircle2, Lock, Play, RotateCcw, Settings, SlidersHorizon
 import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
 import type { LanSessionSnapshot } from '../engine/LanMultiplayerClient';
+import {
+  RAMAYANA_BOOK_BY_ID,
+  type RamayanaBookId,
+} from '../shared/ramayanaBooks';
 import { PlayMode, QualityMode, WorldHudSnapshot } from '../types/world';
 import { AstraIconBadge } from './AstraIcons';
+import { LanguageSelector } from './LanguageSelector';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface OverlayModalsProps {
   mode: PlayMode;
@@ -21,6 +27,8 @@ interface OverlayModalsProps {
   onOpenControlCustomizer: () => void;
   onOpenLanMultiplayer: () => void;
   onOpenHeroSwitcher: () => void;
+  selectedBookId: RamayanaBookId;
+  onOpenBooksModal: () => void;
   onDismissStoryIntro: () => void;
   onDismissUnlockPopup: () => void;
 }
@@ -49,10 +57,14 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
   onOpenControlCustomizer,
   onOpenLanMultiplayer,
   onOpenHeroSwitcher,
+  selectedBookId,
+  onOpenBooksModal,
   onDismissStoryIntro,
   onDismissUnlockPopup,
 }) => {
+  const { t } = useLanguage();
   const [pauseTab, setPauseTab] = useState<'SETTINGS' | 'JOURNAL'>('SETTINGS');
+  const currentBook = RAMAYANA_BOOK_BY_ID[selectedBookId];
 
   if (mode === 'PLAYING') {
     if (hud.showStoryIntro) {
@@ -69,10 +81,10 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             </div>
 
             <p className="text-sm leading-relaxed text-[#DFD7C8]">
-              “O Prince Ram, the Rakshasa legions gather strength across the Sarayu
-              and volcanic badlands. Four elemental Astras lie sealed in ancient
-              shrines—Fire, Water, Wind, and Serpent. Gather all four to unlock the
-              supreme trial of the Brahmastra at Ayodhya’s central sanctum.”
+              “O Prince Ram, trouble is stirring beyond the Sarayu and along the
+              eastern volcanic hills. Four elemental Astras wait in ancient
+              shrines—Fire, Water, Wind, and Serpent. Gather all four to prepare
+              for the final Brahmastra trial at Ayodhya’s central sanctum.”
             </p>
 
             <div className="rounded-md border border-amber-200/15 bg-[#131720] px-3.5 py-2.5 text-xs text-[#C9C1B2] space-y-1">
@@ -150,13 +162,18 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
 
     return (
       <div className="absolute inset-0 z-30 pointer-events-none select-none">
+        {/* Top-Right Compact Language Switcher on Title Screen */}
+        <div className="pointer-events-auto absolute top-3 right-3 z-40">
+          <LanguageSelector variant="compact-dropdown" />
+        </div>
+
         {/* Central Start Button & Offline LAN Co-op Entry */}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-4 pb-24 pointer-events-none">
           <button
             type="button"
             disabled={!hud.assetsReady}
             onClick={onStartGame}
-            aria-label="Start Game"
+            aria-label={t.start}
             className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2.5 rounded-lg border px-9 py-4 font-display text-base font-semibold tracking-wider transition-all duration-200 ${
               hud.assetsReady
                 ? 'border-amber-200/80 bg-[#c5c0b6] text-[#101319] opacity-100 hover:bg-[#E8AE3B] cursor-pointer shadow-lg'
@@ -164,7 +181,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             }`}
           >
             <Play className="h-5 w-5 fill-current" aria-hidden="true" />
-            <span className="bg-[#cbbca0]">Start</span>
+            <span className="bg-[#cbbca0]">{t.start}</span>
           </button>
 
           <button
@@ -182,7 +199,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             <span>
               {lanSession.active
                 ? `Hotspot Lobby (${lanSession.players.length}/6)`
-                : 'Offline Hotspot Co-op (2–6)'}
+                : t.hotspotCoop}
             </span>
           </button>
 
@@ -190,7 +207,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             type="button"
             disabled={!hud.assetsReady}
             onClick={onOpenHeroSwitcher}
-            aria-label="Select Deity Hero"
+            aria-label={t.switchHero}
             className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2 rounded-lg border px-5 py-2 text-xs font-semibold tracking-wide transition-all duration-200 ${
               hud.assetsReady
                 ? 'border-orange-300/65 bg-[#0D1016]/90 text-orange-200 opacity-100 hover:border-orange-300 hover:bg-[#1B1618] cursor-pointer shadow-md'
@@ -199,7 +216,24 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
           >
             <Users className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
             <span>
-              Hero: {HERO_PROFILES[hud.activeHeroId].name} (H)
+              {t.heroLabel}: {HERO_PROFILES[hud.activeHeroId].name} (H)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!hud.assetsReady}
+            onClick={onOpenBooksModal}
+            aria-label={t.booksTitle}
+            className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2 rounded-lg border px-5 py-2 text-xs font-semibold tracking-wide transition-all duration-200 ${
+              hud.assetsReady
+                ? 'border-amber-300/65 bg-[#0D1016]/90 text-amber-200 opacity-100 hover:border-amber-300 hover:bg-[#1E1A11] cursor-pointer shadow-md'
+                : 'border-amber-200/15 bg-[#0D1016]/55 text-amber-200/50 opacity-40 cursor-not-allowed'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            <span>
+              {t.books} · {t.bookTexts[currentBook.id]?.title ?? currentBook.englishTitle}
             </span>
           </button>
         </div>
@@ -214,7 +248,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                 )}
                 <span className={hud.assetsReady ? 'text-emerald-300 font-semibold' : 'text-[#DFD7C8]'}>
                   {hud.assetsReady
-                    ? 'Loading 100% Successful'
+                    ? t.loadingComplete
                     : hud.assetStage || 'Initializing realm...'}
                 </span>
               </span>
@@ -248,7 +282,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             <div className="space-y-0.5 min-w-0">
               <p className="text-[11px] text-amber-300 truncate">{hud.districtName}</p>
               <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#F7F1E3]">
-                Game Paused
+                {t.gamePaused}
               </h2>
             </div>
 
@@ -263,7 +297,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                 }`}
               >
                 <Settings className="h-3 w-3" aria-hidden="true" />
-                <span>Settings</span>
+                <span>{t.settings}</span>
               </button>
               <button
                 type="button"
@@ -275,7 +309,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                 }`}
               >
                 <BookOpen className="h-3 w-3" aria-hidden="true" />
-                <span>Journal ({hud.astraQuest.unlockedCount}/5)</span>
+                <span>{t.journal} ({hud.astraQuest.unlockedCount}/5)</span>
               </button>
             </div>
           </div>
@@ -294,10 +328,15 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                 </p>
               </div>
 
+              {/* Language Selector (5 Languages) */}
+              <div className="rounded-md border border-amber-200/15 bg-[#131720] px-3.5 py-2.5">
+                <LanguageSelector variant="inline" />
+              </div>
+
               {/* Graphics Quality Selector */}
               <div className="space-y-2.5 rounded-md border border-amber-200/15 bg-[#131720] p-4">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#EFE9DC]">Graphics Quality</span>
+                  <span className="font-medium text-[#EFE9DC]">{t.graphicsQuality}</span>
                   <span className="font-mono-tabular text-amber-300">
                     {hud.qualityMode === 'AUTO'
                       ? `Auto (${hud.qualityTier})`
@@ -353,7 +392,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                 )}
 
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-xs text-[#C9C1B2]">Show FPS &amp; Tier HUD</span>
+                  <span className="text-xs text-[#C9C1B2]">{t.showFps}</span>
                   <button
                     type="button"
                     onClick={onTogglePerfStats}
@@ -363,7 +402,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                         : 'border-amber-200/20 bg-[#181D28] text-[#C9C1B2] hover:border-amber-300/50'
                     }`}
                   >
-                    {showPerfStats ? 'On' : 'Off'}
+                    {showPerfStats ? t.on : t.off}
                   </button>
                 </div>
 
@@ -374,7 +413,16 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                     className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-orange-300/60 bg-[#221713] px-4 py-2 text-xs font-semibold tracking-wider text-orange-200 hover:border-orange-300 hover:bg-[#2C1D18] cursor-pointer transition-colors"
                   >
                     <Users className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
-                    <span>SWITCH HERO · {HERO_PROFILES[hud.activeHeroId].name.toUpperCase()} (H)</span>
+                    <span>{t.switchHero.toUpperCase()} · {HERO_PROFILES[hud.activeHeroId].name.toUpperCase()} (H)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenBooksModal}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-amber-300/60 bg-[#1E1910] px-4 py-2 text-xs font-semibold tracking-wider text-amber-200 hover:border-amber-300 hover:bg-[#282115] cursor-pointer transition-colors"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                    <span>{t.booksTitle.toUpperCase()} · {(t.bookTexts[currentBook.id]?.title ?? currentBook.englishTitle).toUpperCase()}</span>
                   </button>
 
                   <button
@@ -383,7 +431,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                     className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-amber-300/60 bg-[#1B2130] px-4 py-2 text-xs font-semibold tracking-wider text-amber-200 hover:border-amber-300 hover:bg-[#242B3E] cursor-pointer transition-colors"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    <span>CUSTOMIZE CONTROLS</span>
+                    <span>{t.customizeControls.toUpperCase()}</span>
                   </button>
 
                   <button
@@ -469,14 +517,14 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
               onClick={onResume}
               className="w-full rounded-md bg-[#D99B26] px-5 py-2.5 text-sm font-semibold text-[#101319] hover:bg-[#E8AE3B] cursor-pointer"
             >
-              Resume
+              {t.resume}
             </button>
             <button
               type="button"
               onClick={onRestart}
               className="w-full rounded-md border border-amber-200/25 bg-[#141822] px-5 py-2.5 text-sm font-medium text-[#EFE9DC] hover:border-amber-300/60 cursor-pointer"
             >
-              Restart World
+              {t.restart}
             </button>
           </div>
         </div>
@@ -489,13 +537,13 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
       <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0D1016]/80 p-4">
         <div className="w-full max-w-[440px] max-h-[92%] overflow-y-auto rounded-xl border border-rose-400/40 bg-[#0D1016]/95 p-5 sm:p-7 space-y-4">
           <div className="space-y-1">
-            <p className="text-xs text-rose-300">Fallen in Battle</p>
+            <p className="text-xs text-amber-300">Time to Regroup</p>
             <h2 className="font-display text-2xl font-semibold text-[#F7F1E3]">
               Return to the Palace Courtyard
             </h2>
             <p className="text-sm text-[#C9C1B2]">
-              The sages of Ayodhya restore your vitality so you may continue
-              defending the realm.
+              Take a quick breather—the sages of Ayodhya will restore your
+              strength so you can jump right back in.
             </p>
           </div>
 
@@ -530,8 +578,8 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             Victory of Dharma in Ayodhya
           </h2>
           <p className="text-sm leading-relaxed text-[#C9C1B2]">
-            Commander Viradha’s vanguard has been shattered across the Sarayu
-            and Panchavati. Peace returns to the golden avenues of Ayodhya.
+            Commander Viradha’s forces have retreated beyond the Sarayu and
+            Panchavati. Calm and bright days return to the avenues of Ayodhya.
           </p>
         </div>
 

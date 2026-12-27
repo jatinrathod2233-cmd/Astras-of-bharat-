@@ -748,33 +748,39 @@ export function createHanumanSkySanctuary(
   belt.position.set(0, 9.6, 0.4);
   stat.add(belt);
 
-  // Broad majestic muscular torso
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(11.2, 8.2, 19.5, 18), skinBronzeMat);
-  torso.scale.set(1.16, 1.0, 0.78);
-  torso.position.set(0, 19.0, 0);
+  // Broad majestic square-chested heroic torso (strictly flat front face, crisp square corners, zero bumps)
+  const torsoFrontZ = 5.4;
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(22.8, 19.2, 10.4),
+    skinBronzeMat
+  );
+  torso.position.set(0, 19.0, torsoFrontZ - 5.2);
   stat.add(torso);
 
-  // Sculpted pectoral chest plates & broad deltoids
-  [-1, 1].forEach((side) => {
-    const pec = new THREE.Mesh(new THREE.SphereGeometry(5.6, 14, 12), skinBronzeMat);
-    pec.scale.set(1.15, 0.85, 0.78);
-    pec.position.set(side * 4.5, 22.8, 4.9);
-    stat.add(pec);
+  // Subtle recessed architectural waist taper on the sides so torso stays 100% flat-fronted and squarely broad
+  const lowerWaist = new THREE.Mesh(
+    new THREE.BoxGeometry(19.2, 5.2, 9.6),
+    skinBronzeMat
+  );
+  lowerWaist.position.set(0, 10.2, torsoFrontZ - 5.0);
+  stat.add(lowerWaist);
 
-    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(5.2, 14, 12), skinBronzeMat);
-    shoulder.position.set(side * 12.6, 25.0, 0.2);
+  // Broad deltoids & arms seated cleanly at the outer side edges (tucked slightly back so front chest plane stays pure flat square)
+  [-1, 1].forEach((side) => {
+    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.8, 8.6), skinBronzeMat);
+    shoulder.position.set(side * 13.4, 25.4, torsoFrontZ - 5.2);
     stat.add(shoulder);
 
     // Golden armlet (Bajubandh)
-    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(3.5, 11.2, 8, 12), skinBronzeMat);
-    upperArm.rotation.z = side * 0.22;
-    upperArm.rotation.x = -0.25;
-    upperArm.position.set(side * 13.6, 17.6, 2.2);
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(3.4, 11.2, 8, 12), skinBronzeMat);
+    upperArm.rotation.z = side * 0.2;
+    upperArm.rotation.x = -0.22;
+    upperArm.position.set(side * 14.0, 17.6, 1.6);
     stat.add(upperArm);
 
-    const armlet = new THREE.Mesh(new THREE.TorusGeometry(3.65, 0.58, 8, 16), goldMat);
+    const armlet = new THREE.Mesh(new THREE.TorusGeometry(3.55, 0.58, 8, 16), goldMat);
     armlet.rotation.x = Math.PI / 2;
-    armlet.position.set(side * 13.6, 18.8, 2.2);
+    armlet.position.set(side * 14.0, 18.8, 1.6);
     stat.add(armlet);
 
     // Forearms sloping calmly inward toward knees / Dhyana Mudra in center lap
@@ -808,16 +814,16 @@ export function createHanumanSkySanctuary(
   mudraOrb.position.set(0, 12.6, 9.8);
   stat.add(mudraOrb);
 
-  // Sacred Janeu (holy thread) & royal golden garland across chest
-  const janeu = new THREE.Mesh(new THREE.TorusGeometry(10.6, 0.42, 8, 28), janeuMat);
+  // Sacred Janeu (holy thread) & royal golden garland seated flat across the crisp square chest front
+  const janeu = new THREE.Mesh(new THREE.TorusGeometry(11.4, 0.44, 8, 28), janeuMat);
   janeu.rotation.z = 0.68;
-  janeu.rotation.x = 0.22;
-  janeu.position.set(0.4, 19.6, 1.8);
+  janeu.position.set(0.4, 19.8, torsoFrontZ + 0.14);
+  janeu.scale.set(1.0, 1.0, 0.25);
   stat.add(janeu);
 
-  const garland = new THREE.Mesh(new THREE.TorusGeometry(7.8, 0.9, 10, 24), goldMat);
-  garland.rotation.x = 0.48;
-  garland.position.set(0, 26.2, 4.0);
+  const garland = new THREE.Mesh(new THREE.TorusGeometry(8.1, 0.85, 10, 24), goldMat);
+  garland.position.set(0, 25.4, torsoFrontZ + 0.16);
+  garland.scale.set(1.08, 0.92, 0.3);
   stat.add(garland);
 
   // Regal Neck & Serene Meditating Head

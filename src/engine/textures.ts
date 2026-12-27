@@ -16,6 +16,10 @@ export interface ProceduralTextures {
   waterfallFoam: THREE.CanvasTexture;
   bark: THREE.CanvasTexture;
   barkNormal: THREE.CanvasTexture;
+  barkRoughness: THREE.CanvasTexture;
+  banyanLeaf: THREE.CanvasTexture;
+  banyanLeafNormal: THREE.CanvasTexture;
+  banyanLeafRoughness: THREE.CanvasTexture;
   foliage: THREE.CanvasTexture;
   foliageNormal: THREE.CanvasTexture;
   silkGold: THREE.CanvasTexture;
@@ -621,14 +625,43 @@ function synthBark(ctx: TextureSynthContext) {
     const rowOff = y * S;
     for (let x = 0; x < S; x++) {
       const sx = x * invK;
-      const ridge = Math.sin(sx * 0.18 + smoothNoise(sx * 0.04, sy * 0.02) * 2.6) * 0.5 + 0.5;
-      const soft = smoothNoise(sx * 0.09, sy * 0.04);
-      const h = ridge * 0.58 + soft * 0.42;
+      // Deep braided vertical fissures typical of ancient Ficus benghalensis trunks
+      const warp = smoothNoise(sx * 0.045, sy * 0.022) * 3.8 + smoothNoise(sx * 0.11, sy * 0.05) * 1.1;
+      const ridgeMajor = Math.sin(sx * 0.22 + warp) * 0.5 + 0.5;
+      const ridgeFine = Math.sin(sx * 0.55 - warp * 0.65) * 0.5 + 0.5;
+      const crack = Math.pow(ridgeMajor, 0.72);
+      const crossKnot = smoothNoise(sx * 0.065, sy * 0.14);
+      const micro = smoothNoise(sx * 0.28, sy * 0.22);
+      const h = crack * 0.52 + ridgeFine * 0.18 + crossKnot * 0.18 + micro * 0.12;
       barkHeight[rowOff + x] = h;
+
+      // Subtle cool silvery-ash lichen & olive moss pockets along crevices
+      const mossPatch = Math.max(0, (smoothNoise(sx * 0.055 + 17, sy * 0.055 + 9) - 0.58) / 0.42);
+      const lichen = Math.max(0, (smoothNoise(sx * 0.09 + 41, sy * 0.07 + 23) - 0.68) / 0.32);
+
+      let r = 74 + h * 74;
+      let g = 52 + h * 54;
+      let b = 36 + h * 36;
+      // Deepen fissure shadow valleys
+      if (ridgeMajor < 0.28) {
+        const dark = 0.56 + (ridgeMajor / 0.28) * 0.44;
+        r *= dark;
+        g *= dark;
+        b *= dark;
+      }
+      // Blend moss & silvery banyan bark tint
+      r = r * (1 - mossPatch * 0.45) + 74 * mossPatch * 0.45;
+      g = g * (1 - mossPatch * 0.45) + 104 * mossPatch * 0.45;
+      b = b * (1 - mossPatch * 0.45) + 52 * mossPatch * 0.45;
+
+      r = r * (1 - lichen * 0.38) + 158 * lichen * 0.38;
+      g = g * (1 - lichen * 0.38) + 154 * lichen * 0.38;
+      b = b * (1 - lichen * 0.38) + 138 * lichen * 0.38;
+
       barkD32[rowOff + x] = packRGBA(
-        clampByte((86 + h * 46 + 0.5) | 0),
-        clampByte((58 + h * 34 + 0.5) | 0),
-        clampByte((38 + h * 22 + 0.5) | 0),
+        clampByte((r + 0.5) | 0),
+        clampByte((g + 0.5) | 0),
+        clampByte((b + 0.5) | 0),
         255
       );
     }
@@ -636,7 +669,142 @@ function synthBark(ctx: TextureSynthContext) {
   bctx.putImageData(barkImg, 0, 0);
   return {
     bark: trackTex(ctx, configureColorTexture(barkCanvas, 2, 3, maxAniso)),
-    barkNormal: trackTex(ctx, buildNormalMapFromHeight(barkHeight, S, 0.42, 2, 3, maxAniso)),
+    barkNormal: trackTex(ctx, buildNormalMapFromHeight(barkHeight, S, 0.78, 2, 3, maxAniso)),
+    barkRoughness: trackTex(ctx, buildRoughnessMapFromHeight(barkHeight, S, 0.72, 0.96, true, 2, 3, maxAniso)),
+  };
+}
+
+/**
+ * Synthesizes a seamlessly tileable opaque Banyan canopy leaf texture packed with
+ * overlapping glossy oval Ficus leaves, crisp midrib veins, dappled shadow pockets,
+ * sunlit lime highlights, and tiny ruby-terracotta banyan figs.
+ */
+function synthBanyanLeafCanopy(ctx: TextureSynthContext) {
+  const { S, K, maxAniso, scratchHeight: leafHeight } = ctx;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d')!;
+
+  // Rich shaded interior foliage base (zero transparent holes on 3D canopy lobes)
+  g.fillStyle = '#1b471b';
+  g.fillRect(0, 0, S, S);
+
+  g.save();
+  g.scale(K, K);
+
+  // Subtle dark interior depth clouds
+  for (let i = 0; i < 42; i++) {
+    const cx = hash2d(i, 4.7) * 256;
+    const cy = hash2d(i, 8.9) * 256;
+    const rad = 18 + hash2d(i, 15.2) * 24;
+    const bg = g.createRadialGradient(cx, cy, 2, cx, cy, rad);
+    bg.addColorStop(0, i % 2 === 0 ? 'rgba(18, 48, 18, 0.72)' : 'rgba(42, 92, 36, 0.45)');
+    bg.addColorStop(1, 'rgba(18, 48, 18, 0)');
+    g.fillStyle = bg;
+    for (const ox of [-256, 0, 256]) {
+      for (const oy of [-256, 0, 256]) {
+        g.beginPath();
+        g.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+
+  // Layered glossy oval Ficus benghalensis leaves wrapped seamlessly across tile boundaries
+  const drawLeaf = (lx: number, ly: number, len: number, wid: number, ang: number, tier: number) => {
+    g.save();
+    g.translate(lx, ly);
+    g.rotate(ang);
+
+    // Tiny soft ambient drop shadow beneath upper-layer leaves
+    if (tier > 0.4) {
+      g.fillStyle = 'rgba(10, 26, 10, 0.34)';
+      g.beginPath();
+      g.ellipse(1.5, 2.2, len * 0.92, wid * 0.85, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    const grad = g.createLinearGradient(-len, 0, len, 0);
+    if (tier > 0.72) {
+      grad.addColorStop(0, '#3a8828');
+      grad.addColorStop(0.55, '#60b83d');
+      grad.addColorStop(1, '#9be45c');
+    } else if (tier > 0.38) {
+      grad.addColorStop(0, '#296b20');
+      grad.addColorStop(0.58, '#469930');
+      grad.addColorStop(1, '#73c649');
+    } else {
+      grad.addColorStop(0, '#1c4d19');
+      grad.addColorStop(0.65, '#307426');
+      grad.addColorStop(1, '#4c9934');
+    }
+
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(-len * 0.92, 0);
+    g.bezierCurveTo(-len * 0.42, -wid, len * 0.45, -wid * 0.95, len * 0.95, 0);
+    g.bezierCurveTo(len * 0.45, wid * 0.95, -len * 0.42, wid, -len * 0.92, 0);
+    g.fill();
+
+    // Subtle crisp pale midrib vein
+    g.strokeStyle = tier > 0.68 ? 'rgba(205, 244, 152, 0.55)' : 'rgba(130, 198, 92, 0.34)';
+    g.lineWidth = Math.max(0.6, len * 0.055);
+    g.beginPath();
+    g.moveTo(-len * 0.72, 0);
+    g.lineTo(len * 0.76, 0);
+    g.stroke();
+
+    g.restore();
+  };
+
+  for (let i = 0; i < 340; i++) {
+    const cx = hash2d(i * 1.13, 21.7) * 256;
+    const cy = hash2d(i * 1.71, 33.4) * 256;
+    const ang = hash2d(i, 44.1) * Math.PI * 2;
+    const len = 10 + hash2d(i, 57.3) * 11;
+    const wid = len * (0.52 + hash2d(i, 62.9) * 0.16);
+    const tier = i / 340;
+
+    for (const ox of [-256, 0, 256]) {
+      for (const oy of [-256, 0, 256]) {
+        const px = cx + ox;
+        const py = cy + oy;
+        if (px < -30 || px > 286 || py < -30 || py > 286) continue;
+        drawLeaf(px, py, len, wid, ang, tier);
+      }
+    }
+  }
+
+  // Scattered tiny terracotta-ruby Banyan figs tucked between leaves
+  for (let f = 0; f < 16; f++) {
+    const fx = hash2d(f, 91.3) * 256;
+    const fy = hash2d(f, 107.8) * 256;
+    const fr = 2.6 + hash2d(f, 121.4) * 1.4;
+    const fg = g.createRadialGradient(fx - fr * 0.3, fy - fr * 0.3, 0.4, fx, fy, fr);
+    fg.addColorStop(0, '#f59e72');
+    fg.addColorStop(0.55, '#c84b31');
+    fg.addColorStop(1, '#7a2518');
+    g.fillStyle = fg;
+    g.beginPath();
+    g.arc(fx, fy, fr, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  g.restore();
+
+  const imgData = g.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < S * S; i++) {
+    const r = imgData[i * 4];
+    const gr = imgData[i * 4 + 1];
+    const bl = imgData[i * 4 + 2];
+    leafHeight[i] = (r * 0.25 + gr * 0.62 + bl * 0.13) / 255;
+  }
+
+  return {
+    banyanLeaf: trackTex(ctx, configureColorTexture(c, 3, 2, maxAniso, false)),
+    banyanLeafNormal: trackTex(ctx, buildNormalMapFromHeight(leafHeight, S, 0.68, 3, 2, maxAniso)),
+    banyanLeafRoughness: trackTex(ctx, buildRoughnessMapFromHeight(leafHeight, S, 0.42, 0.82, true, 3, 2, maxAniso)),
   };
 }
 
@@ -1369,6 +1537,7 @@ export async function createProceduralTexturesAsync(
   const s4 = synthWater(ctx);
   await checkpoint(0.46, 'Weaving banyan bark & foliage');
   const s5 = synthBark(ctx);
+  const s5b = synthBanyanLeafCanopy(ctx);
   const s6 = synthFoliage(ctx);
   await checkpoint(0.58, 'Spinning Pitambara silk brocade');
   const s7 = synthSilkGold(ctx);
@@ -1389,6 +1558,7 @@ export async function createProceduralTexturesAsync(
     ...s3,
     ...s4,
     ...s5,
+    ...s5b,
     ...s6,
     ...s7,
     ...s8,
@@ -1410,6 +1580,7 @@ export function createProceduralTextures(
   const s3 = synthGrassEarth(ctx);
   const s4 = synthWater(ctx);
   const s5 = synthBark(ctx);
+  const s5b = synthBanyanLeafCanopy(ctx);
   const s6 = synthFoliage(ctx);
   const s7 = synthSilkGold(ctx);
   const s8 = synthArmorMetal(ctx);
@@ -1424,6 +1595,7 @@ export function createProceduralTextures(
     ...s3,
     ...s4,
     ...s5,
+    ...s5b,
     ...s6,
     ...s7,
     ...s8,

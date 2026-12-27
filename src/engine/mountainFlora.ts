@@ -130,35 +130,71 @@ export function buildMountainFloraAndCherries(
   };
 
   // =========================================================================
-  // 1. FULL MOUNTAIN GRASS COVER (Dense Instanced Multi-Blade Grass Tufts)
+  // 1. FULL MOUNTAIN GRASS COVER (Dense Stratified Blanket Across ALL Slopes)
   // =========================================================================
-  const targetGrass = isMobileTier ? 2800 : 5400;
   const grassPositions: Array<{ x: number; y: number; z: number; sx: number; sy: number; yaw: number; tint: number }> = [];
+  const targetCap = isMobileTier ? 7200 : 13800;
 
-  // Pass A: dense lush carpet right along & across all lower/mid mountain slopes and trails
+  // Stratified uniform grid + organic jitter guarantees zero bare patches on ANY mountain face
+  const xMin = -540;
+  const xMax = 540;
+  const zMin = -980;
+  const zMax = -152;
+  const stepX = isMobileTier ? 11.2 : 8.1;
+  const stepZ = isMobileTier ? 11.2 : 8.1;
+
+  for (let gx = xMin; gx <= xMax; gx += stepX) {
+    for (let gz = zMin; gz <= zMax; gz += stepZ) {
+      if (grassPositions.length >= targetCap) break;
+      const x = gx + (rand() - 0.5) * stepX * 0.92;
+      const z = gz + (rand() - 0.5) * stepZ * 0.92;
+      const y = groundHeightAt(x, z);
+      if (y < 0.2) continue;
+      const ny = sampleSlopeNormalY(x, z);
+      if (ny < 0.14) continue;
+      if (isInsideCaveOrStream(x, z)) continue;
+      const tr = mountainTrailProximity(x, z);
+      if (tr.dist < tr.halfWidth * 0.56) continue;
+
+      grassPositions.push({
+        x,
+        y: y - 0.16,
+        z,
+        sx: 1.9 + rand() * 2.7,
+        sy: 1.3 + rand() * 1.9,
+        yaw: rand() * Math.PI * 2,
+        tint: rand(),
+      });
+    }
+    if (grassPositions.length >= targetCap) break;
+  }
+
+  // Extra lush booster tufts framing the visible foothill mountains facing Ayodhya
+  const foothillExtra = isMobileTier ? 900 : 1800;
   let attempts = 0;
-  const maxAttempts = targetGrass * 5;
-  while (grassPositions.length < targetGrass && attempts < maxAttempts) {
+  let addedFoothill = 0;
+  while (addedFoothill < foothillExtra && attempts < foothillExtra * 4) {
     attempts++;
-    const x = (rand() - 0.5) * 1080;
-    const z = -158 - rand() * 830;
+    const x = (rand() - 0.5) * 620;
+    const z = -154 - rand() * 290;
     const y = groundHeightAt(x, z);
-    if (y < 0.3 || y > 268) continue;
+    if (y < 0.2) continue;
     const ny = sampleSlopeNormalY(x, z);
-    if (ny < 0.42) continue;
+    if (ny < 0.14) continue;
     if (isInsideCaveOrStream(x, z)) continue;
     const tr = mountainTrailProximity(x, z);
-    if (tr.dist < tr.halfWidth * 0.68) continue;
+    if (tr.dist < tr.halfWidth * 0.58) continue;
 
     grassPositions.push({
       x,
-      y: y - 0.08,
+      y: y - 0.14,
       z,
-      sx: 0.95 + rand() * 1.45,
-      sy: 0.85 + rand() * 1.25,
+      sx: 2.1 + rand() * 2.6,
+      sy: 1.5 + rand() * 1.9,
       yaw: rand() * Math.PI * 2,
       tint: rand(),
     });
+    addedFoothill++;
   }
 
   const grassGeo = createGrassClumpGeometry();
@@ -169,9 +205,9 @@ export function buildMountainFloraAndCherries(
   const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPositions.length);
   grassInst.frustumCulled = false;
 
-  const grassLowCol = new THREE.Color(0x2f7529);
-  const grassMidCol = new THREE.Color(0x4b9934);
-  const grassGoldCol = new THREE.Color(0x7ca63d);
+  const grassLowCol = new THREE.Color(0x286e22);
+  const grassMidCol = new THREE.Color(0x41942d);
+  const grassGoldCol = new THREE.Color(0x70a636);
   for (let i = 0; i < grassPositions.length; i++) {
     const g = grassPositions[i];
     _dummy.position.set(g.x, g.y, g.z);
@@ -180,8 +216,8 @@ export function buildMountainFloraAndCherries(
     _dummy.updateMatrix();
     grassInst.setMatrixAt(i, _dummy.matrix);
 
-    const elevT = Math.min(1, g.y / 240);
-    _tmpCol.copy(grassLowCol).lerp(grassMidCol, g.tint).lerp(grassGoldCol, elevT * 0.38);
+    const elevT = Math.min(1, g.y / 250);
+    _tmpCol.copy(grassLowCol).lerp(grassMidCol, g.tint).lerp(grassGoldCol, elevT * 0.32);
     grassInst.setColorAt(i, _tmpCol);
   }
   grassInst.instanceMatrix.needsUpdate = true;

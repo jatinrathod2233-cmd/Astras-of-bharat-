@@ -20,6 +20,7 @@ export const LAN_HERO_PRESETS: readonly LanHeroPreset[] = [
   { id: 'BHARAT', label: 'Bharat', accentHex: '#34D399' },
   { id: 'SHATRUGHNA', label: 'Shatrughna', accentHex: '#A78BFA' },
   { id: 'ANGAD', label: 'Angad', accentHex: '#F472B6' },
+  { id: 'SUGRIVA', label: 'Sugriva', accentHex: '#F59E0B' },
 ] as const;
 
 export interface LanPlayerInfo {

@@ -14,12 +14,124 @@ export const AYODHYA_SAFE_MAX_X = 420;
 export const DEMON_ZONE_MIN_X = 2050;
 export const DEMON_VILLAGE_CENTER_X = 2500;
 export const DEMON_VILLAGE_CENTER_Z = 0;
+export const DEMON_VILLAGE_RADIUS = 195;
+export const DEMON_VILLAGE_BLEND_RADIUS = 265;
+
+/**
+ * Returns 1 inside the fixed Demon Village volcanic core, blending smoothly to 0
+ * outside DEMON_VILLAGE_BLEND_RADIUS so all surrounding lands remain normal green plains.
+ */
+export function getDemonZoneBlend(x: number, z: number): number {
+  const dx = x - DEMON_VILLAGE_CENTER_X;
+  const dz = z - DEMON_VILLAGE_CENTER_Z;
+  const dist = Math.hypot(dx, dz);
+  if (dist >= DEMON_VILLAGE_BLEND_RADIUS) return 0;
+  if (dist <= DEMON_VILLAGE_RADIUS) return 1;
+  const t = 1 - (dist - DEMON_VILLAGE_RADIUS) / (DEMON_VILLAGE_BLEND_RADIUS - DEMON_VILLAGE_RADIUS);
+  return t * t * (3 - 2 * t);
+}
+
+export function isInsideDemonVillage(x: number, z: number): boolean {
+  const dx = x - DEMON_VILLAGE_CENTER_X;
+  const dz = z - DEMON_VILLAGE_CENTER_Z;
+  return dx * dx + dz * dz <= DEMON_VILLAGE_BLEND_RADIUS * DEMON_VILLAGE_BLEND_RADIUS;
+}
+
+export interface GiantBanyanSpec {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  scale: number;
+  seed: number;
+  monkeyCount: number;
+  chimpCount: number;
+}
+
+// 20 colossal sacred Banyan trees (Vat Vriksha) distributed across all normal lands
+export const GIANT_BANYAN_TREES: GiantBanyanSpec[] = [
+  { id: 'BANYAN_01', label: 'West Ayodhya Vat', x: -98, z: 36, scale: 1.24, seed: 101, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_02', label: 'Panchavati Maha-Vat', x: -135, z: -34, scale: 1.38, seed: 202, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_03', label: 'Palace Orchard Vat', x: -94, z: -106, scale: 1.22, seed: 303, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_04', label: 'South Bazaar Vat', x: -58, z: 92, scale: 1.3, seed: 404, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_05', label: 'West Ghat Vat', x: -24, z: 140, scale: 1.26, seed: 505, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_06', label: 'East Ghat Maha-Vat', x: 104, z: 38, scale: 1.42, seed: 606, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_07', label: 'North River Vat', x: 118, z: -88, scale: 1.28, seed: 707, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_08', label: 'Kosala Meadow Vat', x: 222, z: -72, scale: 1.32, seed: 808, monkeyCount: 3, chimpCount: 2 },
+  { id: 'BANYAN_09', label: 'South Orchard Vat', x: 288, z: 72, scale: 1.34, seed: 909, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_10', label: 'Highway North Vat', x: 492, z: -84, scale: 1.45, seed: 1010, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_11', label: 'Sunlit Meadow Vat', x: 684, z: 94, scale: 1.36, seed: 1111, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_12', label: 'Caravan Rest Vat', x: 924, z: -102, scale: 1.48, seed: 1212, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_13', label: 'Central Plains Vat', x: 1186, z: 88, scale: 1.4, seed: 1313, monkeyCount: 3, chimpCount: 2 },
+  { id: 'BANYAN_14', label: 'Eastern Grove Vat', x: 1468, z: -96, scale: 1.36, seed: 1414, monkeyCount: 3, chimpCount: 1 },
+  { id: 'BANYAN_15', label: 'Approach Meadow Vat', x: 1742, z: 90, scale: 1.34, seed: 1515, monkeyCount: 3, chimpCount: 2 },
+  { id: 'BANYAN_16', label: 'Frontier Border Vat', x: 1982, z: -94, scale: 1.4, seed: 1616, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_17', label: 'North Sanctuary Vat', x: 2480, z: -345, scale: 1.44, seed: 1717, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_18', label: 'South Sanctuary Vat', x: 2520, z: 355, scale: 1.42, seed: 1818, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_19', label: 'Far East Plains Vat', x: 2890, z: -92, scale: 1.5, seed: 1919, monkeyCount: 4, chimpCount: 2 },
+  { id: 'BANYAN_20', label: 'Far East Orchard Vat', x: 2960, z: 118, scale: 1.46, seed: 2020, monkeyCount: 4, chimpCount: 2 },
+];
+
+// Shared constants for walkable circular carved sandstone chabutra platforms around select Banyans
+export const BANYAN_CHABUTRA_INTERVAL = 3;
+export const BANYAN_CHABUTRA_RADIUS_MULT = 6.25;
+export const BANYAN_CHABUTRA_HEIGHT = 0.44;
+export const BANYAN_CHABUTRA_RAMP_WIDTH = 1.25;
+
+/**
+ * Returns the walkable top surface elevation (including smooth outer bevel/step ramp)
+ * for any sacred Banyan tree sandstone chabutra platform, or null if outside all plinths.
+ */
+export function getBanyanChabutraTopAt(x: number, z: number): number | null {
+  let bestY: number | null = null;
+  for (let i = 0; i < GIANT_BANYAN_TREES.length; i++) {
+    if (i % BANYAN_CHABUTRA_INTERVAL !== 0) continue;
+    const bt = GIANT_BANYAN_TREES[i];
+    const rInner = BANYAN_CHABUTRA_RADIUS_MULT * bt.scale;
+    const rOuter = rInner + BANYAN_CHABUTRA_RAMP_WIDTH;
+    const d = Math.hypot(x - bt.x, z - bt.z);
+    if (d >= rOuter) continue;
+    const baseY = groundHeightAt(bt.x, bt.z);
+    const t = d <= rInner ? 1 : 1 - smoothstep(rInner, rOuter, d);
+    const topY = baseY + BANYAN_CHABUTRA_HEIGHT * t;
+    if (bestY === null || topY > bestY) {
+      bestY = topY;
+    }
+  }
+  return bestY;
+}
+
+export interface WaterfallSkyIslandSpec {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  fallCount: 1 | 2;
+  seed: number;
+}
+
+// 11 scenic floating sky islands with tall cascading waterfalls plunging toward the realm below
+export const WATERFALL_SKY_ISLANDS: WaterfallSkyIslandSpec[] = [
+  { id: 'SKY_WF_01', label: 'West Dawn Isle', x: -165, y: 66, z: -26, scale: 1.05, fallCount: 2, seed: 11 },
+  { id: 'SKY_WF_02', label: 'Ayodhya Cloud Isle', x: -78, y: 74, z: 126, scale: 0.96, fallCount: 1, seed: 22 },
+  { id: 'SKY_WF_03', label: 'Sarayu Mist Isle', x: 64, y: 70, z: 148, scale: 1.02, fallCount: 2, seed: 33 },
+  { id: 'SKY_WF_04', label: 'North Peak Cascade', x: 26, y: 92, z: -245, scale: 1.18, fallCount: 2, seed: 44 },
+  { id: 'SKY_WF_05', label: 'Emerald Drift Isle', x: 265, y: 68, z: -112, scale: 1.0, fallCount: 1, seed: 55 },
+  { id: 'SKY_WF_06', label: 'Sunlit Meadow Isle', x: 485, y: 76, z: 118, scale: 1.08, fallCount: 2, seed: 66 },
+  { id: 'SKY_WF_07', label: 'Highway Sky Isle', x: 820, y: 72, z: -124, scale: 1.04, fallCount: 1, seed: 77 },
+  { id: 'SKY_WF_08', label: 'Kishkindha Spire', x: 1180, y: 80, z: 128, scale: 1.14, fallCount: 2, seed: 88 },
+  { id: 'SKY_WF_09', label: 'Golden Breeze Isle', x: 1560, y: 74, z: -116, scale: 1.06, fallCount: 1, seed: 99 },
+  { id: 'SKY_WF_10', label: 'Frontier Fall Isle', x: 1960, y: 78, z: 112, scale: 1.1, fallCount: 2, seed: 110 },
+  { id: 'SKY_WF_11', label: 'Eastern Horizon Isle', x: 2820, y: 84, z: -140, scale: 1.2, fallCount: 2, seed: 121 },
+];
 
 export const WORLD_BOUNDS = {
-  minX: -620,
-  maxX: 3060,
-  minZ: -1020,
-  maxZ: 420,
+  minX: -2400,
+  maxX: 5200,
+  minZ: -2600,
+  maxZ: 3400,
 };
 
 // Spatial layout of Lord Ram's Seven-Story Royal Palace Complex (all strictly non-overlapping on West Ayodhya plains)
@@ -134,7 +246,7 @@ export const MISSIONS: MissionDef[] = [
     giver: 'Ayodhya War Council',
     district: 'RAKSHASA_OUTPOST',
     description:
-      'Push deeper into the ash wasteland and dismantle the cursed sorcerer and brute defenders.',
+      'Head east into the volcanic ridge and clear the bastion guards to keep the road open.',
     targetCount: 5,
     waypoint: { x: 2370, z: 0 },
     rewardKarma: 300,
@@ -145,7 +257,7 @@ export const MISSIONS: MissionDef[] = [
     giver: 'Royal War Council',
     district: 'RAKSHASA_OUTPOST',
     description:
-      'Confront Commander Viradha and purge all five demon clans inside the Volcanic Demon Village 2.5 km from Ayodhya.',
+      'Meet Commander Viradha and restore calm across the volcanic outpost 2.5 km from Ayodhya.',
     targetCount: 6,
     waypoint: { x: DEMON_VILLAGE_CENTER_X, z: DEMON_VILLAGE_CENTER_Z },
     rewardKarma: 500,
@@ -160,14 +272,20 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Natural meandering Sarayu River centerline crossing cleanly beneath both bridges (z = 0 and z = -56).
+ * Natural meandering Sarayu River centerline crossing dead-center beneath both bridges (z = 0 and z = -56).
+ * Uses gentle sweeping meanders south of Ayodhya so distance sampling never aliases or clips banks.
  */
 export function riverCenterX(z: number): number {
-  return (
-    RIVER_CENTER_X +
-    Math.sin((z * Math.PI) / 56) * 6.8 +
-    Math.sin((z * Math.PI) / 28) * 2.1
-  );
+  const localBlend = 1 - smoothstep(56, 220, Math.abs(z));
+  const localBend = Math.sin((z * Math.PI) / 56) * 4.4 * localBlend;
+  // Graceful long-wavelength valley meander south of Ayodhya
+  const southT = smoothstep(48, 320, z);
+  const broadMeander =
+    (Math.sin((z - 48) * 0.0052) * 34 + Math.sin((z - 48) * 0.0115) * 9.5) * southT;
+  // Gentle curve feeding cleanly into the northern mountain fountain amphitheatre at z = -212
+  const northT = smoothstep(-56, -212, z);
+  const northAlign = -3.2 * northT;
+  return RIVER_CENTER_X + localBend + broadMeander + northAlign;
 }
 
 export function riverHalfWidth(z: number): number {
@@ -176,8 +294,10 @@ export function riverHalfWidth(z: number): number {
     return Math.max(acc, w);
   }, 0);
   const naturalVariation =
-    Math.sin(z * 0.065 + 0.7) * 2.2 + Math.cos(z * 0.032) * 1.4;
-  return RIVER_HALF_WIDTH + naturalVariation * (1 - bridgeFactor * 0.92);
+    Math.sin(z * 0.028 + 0.7) * 2.2 + Math.cos(z * 0.013) * 1.4;
+  // Widen gently into a rounded sacred plunge pool right below the Himalayan fountain (z = -212..-174)
+  const headPoolBoost = (1 - smoothstep(-212, -172, z)) * 9.5;
+  return RIVER_HALF_WIDTH + naturalVariation * (1 - bridgeFactor * 0.92) + headPoolBoost;
 }
 
 export function bridgeArchHeight(x: number): number {
@@ -359,13 +479,13 @@ export function groundHeightAt(x: number, z: number): number {
   const palacePrecinctZ = smoothstep(122, 146, Math.abs(z + 52));
   const inPalaceComplexMask = Math.max(palacePrecinctX, palacePrecinctZ);
 
-  // Main 2.5 km Royal Highway corridor flatness (z = 0, x from -180 to 2480)
+  // Main 2.5 km Royal Highway corridor flatness (wide gradual meadow shoulders — zero harsh walls)
   const ewRoadMask =
-    x > -200 && x < 2480 ? smoothstep(8.5, 18.0, Math.abs(z)) : 1;
+    x > -240 && x < 2480 ? smoothstep(9.5, 42.0, Math.abs(z)) : 1;
   const nsRoadMask =
-    z > -200 && z < 200 ? smoothstep(8.5, 17.5, Math.abs(x)) : 1;
+    z > -220 && z < 240 ? smoothstep(9.5, 38.0, Math.abs(x)) : 1;
   const northBridgeRoadMask =
-    x > -160 && x < 160 ? smoothstep(8.5, 17.5, Math.abs(z + 56)) : 1;
+    x > -180 && x < 180 ? smoothstep(9.5, 36.0, Math.abs(z + 56)) : 1;
 
   // Smooth courtyard pads under buildings & Demon Village structures
   let buildingPadMask = 1;
@@ -397,6 +517,19 @@ export function groundHeightAt(x: number, z: number): number {
     smoothstep(24, 42, Math.hypot(x - 2370, z))
   );
 
+  // Level natural meadow sanctuary pads beneath all 20 giant Banyan trees
+  // with wide gentle taper so surrounding ground never forms abrupt walls
+  let banyanPadMask = 1;
+  for (let i = 0; i < GIANT_BANYAN_TREES.length; i++) {
+    const bt = GIANT_BANYAN_TREES[i];
+    const d = Math.hypot(x - bt.x, z - bt.z);
+    const innerR = 14.0 * bt.scale;
+    const outerR = 36.0 * bt.scale;
+    if (d < outerR) {
+      banyanPadMask = Math.min(banyanPadMask, smoothstep(innerR, outerR, d));
+    }
+  }
+
   const roadFlatness = Math.min(
     centerSanctuaryMask,
     inPalaceComplexMask,
@@ -405,20 +538,22 @@ export function groundHeightAt(x: number, z: number): number {
     northBridgeRoadMask,
     buildingPadMask,
     demonPlazaMask,
-    frontierMask
+    frontierMask,
+    banyanPadMask
   );
 
-  // Rolling open plains + dramatic volcanic terrain ridges around x >= 2160
-  const hillMask = smoothstep(34, 110, distFromCenter) * roadFlatness;
+  // Calm gentle rolling meadow plains (eliminates harsh 3–4m terrain humps & wall seams)
+  const hillMask = smoothstep(42, 130, distFromCenter) * roadFlatness;
   const gentleWave =
-    Math.sin(x * 0.036) * Math.cos(z * 0.036) * 2.15 +
-    Math.sin((x + z) * 0.021) * 1.25 +
-    Math.cos(x * 0.014 - z * 0.017) * 0.9;
+    Math.sin(x * 0.022) * Math.cos(z * 0.022) * 0.62 +
+    Math.sin((x + z) * 0.015) * 0.35 +
+    Math.cos(x * 0.011 - z * 0.013) * 0.22;
 
-  // High-fidelity volcanic ridge elevation in the 2.5 km Demon Badlands
+  // High-fidelity volcanic ridge elevation strictly bounded inside the fixed Demon Village zone
   let volcanicLift = 0;
-  if (x > 2160) {
-    const ashBlend = smoothstep(2160, 2340, x) * roadFlatness;
+  const demonBlend = getDemonZoneBlend(x, z);
+  if (demonBlend > 0) {
+    const ashBlend = demonBlend * roadFlatness;
     const ridgeNoise =
       Math.abs(Math.sin(x * 0.045 + z * 0.035)) * 4.2 +
       Math.cos(x * 0.08 - z * 0.06) * 1.6;
@@ -430,7 +565,7 @@ export function groundHeightAt(x: number, z: number): number {
       const dv = Math.hypot(x - v.x, z - v.z);
       if (dv < v.radius * 1.45) {
         const apron = 1 - smoothstep(v.radius * 0.65, v.radius * 1.45, dv);
-        volcanicLift += apron * (v.height * 0.24);
+        volcanicLift += apron * (v.height * 0.24) * demonBlend;
       }
     }
   }
@@ -1321,10 +1456,11 @@ export function getDistrictName(x: number, z: number): {
   id: DistrictId;
   label: string;
 } {
-  if (x >= DEMON_ZONE_MIN_X) {
+  if (isInsideDemonVillage(x, z)) {
+    const dvDist = Math.hypot(x - DEMON_VILLAGE_CENTER_X, z - DEMON_VILLAGE_CENTER_Z);
     return {
       id: 'RAKSHASA_OUTPOST',
-      label: x >= 2400 ? 'Volcanic Demon Village (2.5 km)' : 'Ash Frontier Wasteland',
+      label: dvDist <= DEMON_VILLAGE_RADIUS ? 'Demon Village' : 'Demon Village Border',
     };
   }
   if (z < -172 && x > -610 && x < 610) {

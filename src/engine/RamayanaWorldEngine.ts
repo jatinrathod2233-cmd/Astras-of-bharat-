@@ -7,20 +7,27 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  AimTargetHudState,
   AstraId,
   AstraInventoryEntry,
   AstraPickupToast,
   CameraPerspective,
   DemonVariant,
+  HanumanSiddhiHudState,
+  HanumanSizeMode,
   InputState,
+  MissionGuideHudState,
   MountKind,
   NearbyAstraPickup,
+  NpcDialogueCaption,
   NpcRole,
   PlayableHeroId,
   PlayMode,
   QualityMode,
   QualityTier,
   RadarBlip,
+  TrainingWeaponHudState,
+  TrainingWeaponId,
   WorldHudSnapshot,
 } from '../types/world';
 import {
@@ -29,6 +36,11 @@ import {
 } from './cameraSystem';
 import { HERO_PROFILES, normalizeHeroId, PLAYABLE_HERO_ORDER } from './heroProfiles';
 import { soundEngine } from '../utils/audio';
+import {
+  NPC_VOICE_PERSONAS,
+  pickNpcVoiceLine,
+  type NpcVoiceLineKind,
+} from '../shared/npcVoices';
 import {
   ASTRA_CONFIG,
   ASTRA_ENERGY_REGEN_PER_SEC,
@@ -117,6 +129,7 @@ import {
   createFloatingCelestialIsland,
   createGiantTurtleModel,
   createHeroModel,
+  createSugrivaModel,
   createHorseStableModel,
   createJellyfishModel,
   createLeopardModel,
@@ -143,6 +156,24 @@ import {
   WildlifeRig,
   WildlifeSpecies,
 } from './models';
+import {
+  getHumanoidDemonAnatomy,
+  getNpcAnatomyProfile,
+  type NpcKinematicsMetrics,
+} from './npcAnatomy';
+import {
+  appendTerrainEdgeSkirts,
+  buildInfiniteTerrainStreamer,
+  type InfiniteTerrainStreamer,
+} from './infiniteTerrain';
+import {
+  buildInfiniteRiverSystem,
+  type InfiniteRiverSystem,
+} from './infiniteRiver';
+import {
+  buildMountainFountain,
+  type MountainFountainSystem,
+} from './mountainFountain';
 import { createProceduralTexturesAsync, ProceduralTextures } from './textures';
 import {
   ASHVA_STABLE_POS,
@@ -161,7 +192,10 @@ import {
   DEMON_VOLCANOES,
   DEMON_ZONE_MIN_X,
   findPalaceNavPath,
+  getBanyanChabutraTopAt,
+  getDemonZoneBlend,
   getDistrictName,
+  GIANT_BANYAN_TREES,
   groundHeightAt,
   HATHI_STABLE_POS,
   isInRiverWater,
@@ -210,6 +244,35 @@ import {
   buildMountainFloraAndCherries,
   type MountainFloraSystem,
 } from './mountainFlora';
+import {
+  buildWildlifeSystem,
+  type WildlifeSystem,
+} from './wildlifeSystem';
+import {
+  buildBanyanAndPrimatesSystem,
+  type BanyanAndPrimatesSystem,
+} from './banyanAndPrimates';
+import {
+  buildSkyWaterfallIslandsSystem,
+  type SkyWaterfallIslandsSystem,
+} from './skyWaterfallIslands';
+import {
+  buildTrainingWeaponsWorld,
+  createTrainingWeaponMesh,
+  TRAINING_WEAPON_SPECS,
+  type TrainingWeaponsWorld,
+} from './trainingWeapons';
+import {
+  AYODHYA_SAFE_ZONE,
+  buildHanumanRescueSystem,
+  DEMON_VILLAGE_ENTRY,
+  type HanumanRescueSystem,
+} from './hanumanRescueMission';
+import {
+  type ActiveGuidanceTarget,
+  buildMissionPathfindingSystem,
+  type MissionPathfindingSystem,
+} from './missionPathfinding';
 
 const PostSmoothAndUnderwaterShader = {
   uniforms: {
@@ -323,36 +386,36 @@ const _fpArmR1 = new THREE.Vector3();
 const _fpSpineTop = new THREE.Vector3();
 const _colMist = new THREE.Color(0xa8d8f8);
 const _colSunset = new THREE.Color(0xc96c42);
-const _colNightMist = new THREE.Color(0x162747);
-const _colAsh = new THREE.Color(0x21171b);
-const _colUnderDay = new THREE.Color(0x0b4b75);
-const _colUnderNight = new THREE.Color(0x04192e);
+const _colNightMist = new THREE.Color(0x3c5f9b);
+const _colAsh = new THREE.Color(0x6b565c);
+const _colUnderDay = new THREE.Color(0x166899);
+const _colUnderNight = new THREE.Color(0x19426b);
 const _tmpUnderCol = new THREE.Color();
-const _colHemiDay = new THREE.Color(0xfff0d4);
-const _colHemiNight = new THREE.Color(0x466db2);
-const _colHemiAsh = new THREE.Color(0x7a5460);
-const _colGroundNight = new THREE.Color(0x1b2b46);
+const _colHemiDay = new THREE.Color(0xfff4de);
+const _colHemiNight = new THREE.Color(0x8ab2eb);
+const _colHemiAsh = new THREE.Color(0xc49c96);
+const _colGroundNight = new THREE.Color(0x4c6282);
 const _colKeyDay = new THREE.Color(0xfff5e0);
-const _colKeySunset = new THREE.Color(0xff9b52);
-const _colKeyMoon = new THREE.Color(0xd2e5ff);
-const _colKeyAsh = new THREE.Color(0xff9666);
-const _colSkyHDay = new THREE.Color(0xa8d8f8);
-const _colSkyMDay = new THREE.Color(0x5aa4e8);
-const _colSkyZDay = new THREE.Color(0x1e56a6);
-const _colSkyHDusk = new THREE.Color(0xe67c44);
-const _colSkyMDusk = new THREE.Color(0x5b3b68);
-const _colSkyZDusk = new THREE.Color(0x161c3d);
-const _colSkyHNight = new THREE.Color(0x1b3360);
-const _colSkyMNight = new THREE.Color(0x0e1d3c);
-const _colSkyZNight = new THREE.Color(0x060f24);
+const _colKeySunset = new THREE.Color(0xffb16b);
+const _colKeyMoon = new THREE.Color(0xdcebff);
+const _colKeyAsh = new THREE.Color(0xffbe98);
+const _colSkyHDay = new THREE.Color(0xb6e0fc);
+const _colSkyMDay = new THREE.Color(0x6bb0ee);
+const _colSkyZDay = new THREE.Color(0x2866bd);
+const _colSkyHDusk = new THREE.Color(0xffb470);
+const _colSkyMDusk = new THREE.Color(0x866db8);
+const _colSkyZDusk = new THREE.Color(0x364a85);
+const _colSkyHNight = new THREE.Color(0x4d73b8);
+const _colSkyMNight = new THREE.Color(0x32528f);
+const _colSkyZNight = new THREE.Color(0x223b6e);
 const _tmpSkyH = new THREE.Color();
 const _tmpSkyM = new THREE.Color();
 const _tmpSkyZ = new THREE.Color();
 const _tmpMist = new THREE.Color();
-const _colBounceSand = new THREE.Color(0xdcb47d);
-const _colBounceGrass = new THREE.Color(0x527a39);
-const _colBounceWater = new THREE.Color(0x289cc4);
-const _colBounceAsh = new THREE.Color(0x6e2610);
+const _colBounceSand = new THREE.Color(0xe6c38d);
+const _colBounceGrass = new THREE.Color(0x67914a);
+const _colBounceWater = new THREE.Color(0x3caed6);
+const _colBounceAsh = new THREE.Color(0xa86446);
 const _tmpBounce = new THREE.Color();
 const _tmpSkySample = new THREE.Color();
 const _tmpHorizonSample = new THREE.Color();
@@ -827,6 +890,16 @@ interface CitizenEntity {
   pose: CharacterPoseState;
   speedBlend: number;
   kinematicAccumDt: number;
+  playMode?: 'NONE' | 'TAG_CHASE' | 'TAG_RUN' | 'TREE_CIRCLE' | 'TREE_JUMP';
+  playPartnerIdx?: number;
+  playTreeX?: number;
+  playTreeZ?: number;
+  playTimer?: number;
+  playAngle?: number;
+  talkTimer?: number;
+  nextGreetMs?: number;
+  lastLineId?: string | null;
+  nextChildPlayVoiceMs?: number;
 }
 
 interface ProjectileEntity {
@@ -1151,12 +1224,41 @@ export class RamayanaWorldEngine {
   private hanumanSanctuary: HanumanSanctuaryResult | null = null;
   private skyPadCooldownUntilMs = 0;
   private mountainFlora: MountainFloraSystem | null = null;
+  private wildlifeSystem: WildlifeSystem | null = null;
+  private banyanSystem: BanyanAndPrimatesSystem | null = null;
+  private skyWaterfallIslands: SkyWaterfallIslandsSystem | null = null;
+  private sugrivaCompanionRig: CharacterRig | null = null;
   private energy = 100;
   private maxEnergy = 100;
   private staminaBoostTimer = 0;
   private energyExhausted = false;
   private activeCherryIdx = -1;
   private cherryEatProgress = 0;
+  private playTreeAnchors: Array<{ x: number; z: number }> = [];
+  private npcCaption: NpcDialogueCaption | null = null;
+  private nextNpcAutoGreetMs = 0;
+  private currentAimTarget: AimTargetHudState | null = null;
+  private aimTargetEnemyId: string | null = null;
+  private aimProjScratch = new THREE.Vector3();
+  private trainingWeaponsWorld: TrainingWeaponsWorld | null = null;
+  private hanumanRescue: HanumanRescueSystem | null = null;
+  private missionPathfinding: MissionPathfindingSystem | null = null;
+  private guideSuppressed = false;
+  private guidedBalaMissionIdx: number | null = null;
+  private currentHanumanSizeScale = 1.0;
+  private ownedTrainingWeapons = new Set<TrainingWeaponId>();
+  private equippedTrainingWeapon: TrainingWeaponId | null = null;
+  private rigWeaponStates = new WeakMap<
+    CharacterRig,
+    {
+      origParent: THREE.Object3D | null;
+      origPos: THREE.Vector3;
+      origRot: THREE.Euler;
+      origScale: THREE.Vector3;
+      handMesh: THREE.Group | null;
+      handWeaponId: TrainingWeaponId | null;
+    }
+  >();
   private composer: EffectComposer | null = null;
   private composerRenderTarget: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -1190,6 +1292,15 @@ export class RamayanaWorldEngine {
   } | null = null;
   private sharedWaterMat: THREE.MeshPhysicalMaterial | null = null;
   private sharedWaterfallMat: THREE.ShaderMaterial | null = null;
+  private infiniteTerrain: InfiniteTerrainStreamer | null = null;
+  private infiniteRiver: InfiniteRiverSystem | null = null;
+  private mountainFountain: MountainFountainSystem | null = null;
+  private villageViewActive = false;
+  private villageViewCamPos = new THREE.Vector3(0, 62, 118);
+  private villageViewLookAt = new THREE.Vector3(0, 2, 0);
+  private villageViewTargetPos = new THREE.Vector3(0, 62, 118);
+  private villageViewTargetLook = new THREE.Vector3(0, 2, 0);
+  private villageViewElapsed = 0;
   private foliageWindUniforms: {
     uWindTime: { value: number };
   } | null = null;
@@ -1405,7 +1516,7 @@ export class RamayanaWorldEngine {
     this.giLightProbe = new THREE.LightProbe(new THREE.SphericalHarmonics3(), 0.72);
     this.scene.add(this.giLightProbe);
 
-    this.hemiLight = new THREE.HemisphereLight(0xffe7bd, 0x5c4f3d, 1.18);
+    this.hemiLight = new THREE.HemisphereLight(0xfff4de, 0x7c6f59, 1.38);
     this.scene.add(this.hemiLight);
 
     this.bounceLight = new THREE.DirectionalLight(0xdcb47d, 0.42);
@@ -1572,7 +1683,7 @@ export class RamayanaWorldEngine {
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = profile.toneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.26;
     renderer.setPixelRatio(this.getEffectivePixelRatio(profile));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -2900,6 +3011,17 @@ export class RamayanaWorldEngine {
       { role: 'CITIZEN', colorHex: 0xd8c39e, prewarmCount: 5, maxSize: 8 },
       { role: 'CITIZEN', colorHex: 0xc76b44, prewarmCount: 2, maxSize: 6 },
       { role: 'CITIZEN', colorHex: 0x5c8a72, prewarmCount: 2, maxSize: 6 },
+      // Female villagers wearing rich traditional sarees
+      { role: 'WOMAN', colorHex: 0xd4384f, prewarmCount: 3, maxSize: 6 },
+      { role: 'WOMAN', colorHex: 0xe6841c, prewarmCount: 3, maxSize: 6 },
+      { role: 'WOMAN', colorHex: 0x0f766e, prewarmCount: 3, maxSize: 6 },
+      { role: 'WOMAN', colorHex: 0xa21caf, prewarmCount: 3, maxSize: 6 },
+      { role: 'WOMAN', colorHex: 0xd4a017, prewarmCount: 2, maxSize: 6 },
+      // Playing village children in bright festive kurtas
+      { role: 'CHILD', colorHex: 0xf97316, prewarmCount: 4, maxSize: 8 },
+      { role: 'CHILD', colorHex: 0x0ea5e9, prewarmCount: 4, maxSize: 8 },
+      { role: 'CHILD', colorHex: 0x22c55e, prewarmCount: 3, maxSize: 6 },
+      { role: 'CHILD', colorHex: 0xfacc15, prewarmCount: 3, maxSize: 6 },
     ];
     for (let i = 0; i < citizenPoolConfigs.length; i++) {
       const cfg = citizenPoolConfigs[i];
@@ -3530,11 +3652,15 @@ export class RamayanaWorldEngine {
               float macroTone = 0.89 + 0.15 * (macroA * 0.45 + macroB * 0.40 + macroC * 0.15 + 0.5);
               diffuseColor.rgb *= macroTone;
 
-              // Expose stratified granite/earth along steep slopes & riverbanks
-              float slopeAmt = smoothstep(0.92, 0.66, abs(vTerrainWorldNorm.y));
-              float strataRipple = 0.88 + 0.14 * sin(vTerrainWorldPos.y * 1.35 + macroA * 1.6);
-              vec3 slopeRock = (vTerrainWorldPos.x > 2100.0 ? vec3(0.14, 0.11, 0.14) : vec3(0.42, 0.36, 0.28)) * strataRipple;
-              diffuseColor.rgb = mix(diffuseColor.rgb, slopeRock, slopeAmt * 0.68);
+              // Keep non-volcanic mountains lushly carpeted in alpine emerald grass, rock in volcanic Demon realm, soft earth on riverbanks
+              float slopeAmt = smoothstep(0.92, 0.62, abs(vTerrainWorldNorm.y));
+              float strataRipple = 0.90 + 0.14 * sin(vTerrainWorldPos.y * 1.15 + macroA * 1.5);
+              float isVolcanic = step(2100.0, vTerrainWorldPos.x);
+              float isMountainZone = step(vTerrainWorldPos.z, -140.0) * (1.0 - isVolcanic);
+              vec3 alpineGrass = mix(vec3(0.16, 0.43, 0.14), vec3(0.30, 0.56, 0.19), macroC) * strataRipple;
+              vec3 slopeRock = mix(vec3(0.42, 0.36, 0.28), vec3(0.14, 0.11, 0.14), isVolcanic) * strataRipple;
+              vec3 slopeTint = mix(slopeRock, alpineGrass, isMountainZone);
+              diffuseColor.rgb = mix(diffuseColor.rgb, slopeTint, isMountainZone > 0.5 ? slopeAmt * 0.88 : slopeAmt * 0.68);
 
               // Wet darkened shoreline soil near Sarayu water surface
               float wetBand = (1.0 - smoothstep(-0.75, 0.24, vTerrainWorldPos.y)) * step(vTerrainWorldPos.x, 260.0);
@@ -3686,19 +3812,26 @@ export class RamayanaWorldEngine {
                 cMtnCol.lerp(cGranite, cw * 0.85);
               }
               cTmp.copy(col).lerp(cMtnCol, entryMask);
-            } else if (wx > 2100) {
-              const ashBlend = THREE.MathUtils.smoothstep(wx, 2100, 2320);
-              const charPattern = Math.sin(wx * 0.17) * Math.cos(wz * 0.19);
-              const ashCol = charPattern > 0.2 ? cVulcanChar : cVulcanAsh;
-              cTmp.copy(cDrySteppe).lerp(ashCol, ashBlend);
-              if (Math.hypot(wx - (DEMON_VILLAGE_CENTER_X + 75), wz - DEMON_VILLAGE_CENTER_Z) < 120 && charPattern > 0.74) {
-                cTmp.lerp(cMagmaSeam, 0.72);
-              }
-            } else if (wx > 180) {
-              const steppeBlend = THREE.MathUtils.smoothstep(wx, 180, 2100) * 0.78;
-              cTmp.copy(col).lerp(cDrySteppe, steppeBlend);
             } else {
-              cTmp.copy(col);
+              const demonZone = getDemonZoneBlend(wx, wz);
+              if (demonZone > 0.01) {
+                const charPattern = Math.sin(wx * 0.17) * Math.cos(wz * 0.19);
+                const ashCol = charPattern > 0.2 ? cVulcanChar : cVulcanAsh;
+                cTmp.copy(col).lerp(ashCol, demonZone);
+                if (
+                  Math.hypot(wx - (DEMON_VILLAGE_CENTER_X + 75), wz - DEMON_VILLAGE_CENTER_Z) < 115 &&
+                  charPattern > 0.74
+                ) {
+                  cTmp.lerp(cMagmaSeam, 0.72 * demonZone);
+                }
+              } else if (wx > 180) {
+                // Normal sunlit meadow grass with subtle warm variation everywhere outside Demon Village
+                const meadowBlend =
+                  (Math.sin(wx * 0.009) * Math.cos(wz * 0.011) * 0.5 + 0.5) * 0.28;
+                cTmp.copy(col).lerp(cDrySteppe, meadowBlend);
+              } else {
+                cTmp.copy(col);
+              }
             }
 
             colors[i * 3] = cTmp.r;
@@ -3738,6 +3871,8 @@ export class RamayanaWorldEngine {
           }
           geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
           geo.setAttribute('aBakedLight', new THREE.BufferAttribute(bakedLight, 2));
+          appendTerrainEdgeSkirts(geo, chunkSegW, chunkSegD, 8.0);
+          geo.computeBoundingBox();
           geo.computeBoundingSphere();
 
           const mesh = new THREE.Mesh(geo, terrainMat);
@@ -3749,14 +3884,15 @@ export class RamayanaWorldEngine {
             mesh,
             {
               minX: cCenterX - chunkW * 0.5,
-              minY: minY - 1,
+              minY: minY - 9,
               minZ: cCenterZ - chunkD * 0.5,
               maxX: cCenterX + chunkW * 0.5,
               maxY: maxY + 2,
               maxZ: cCenterZ + chunkD * 0.5,
             },
             {
-              alwaysKeepWithinDist: 105,
+              alwaysKeepWithinDist: 280,
+              skipFogCull: true,
               skipOccluderCull: true,
             }
           );
@@ -3764,14 +3900,20 @@ export class RamayanaWorldEngine {
       }
     };
 
-    buildChunkedTerrainZone(0, 0, 720, 720, 240, 240, 4, 4);
+    // Contiguous, hole-free Core terrain rectangle covering X: [-600, 3080], Z: [-1040, 460]
+    buildChunkedTerrainZone(0, 50, 720, 820, 240, 272, 4, 4);        // Ayodhya Core: [-360,360] x [-360,460]
+    buildChunkedTerrainZone(-480, 50, 240, 820, 80, 272, 1, 4);     // West Plains: [-600,-360] x [-360,460]
     await checkStage(0.16, 'Sculpting colossal 7-range Himalayan peaks & mountain trails');
-    buildChunkedTerrainZone(0, -700, 1200, 680, 400, 224, 5, 4);
-    buildChunkedTerrainZone(-480, 0, 240, 720, 80, 240, 1, 3);
-    buildChunkedTerrainZone(480, -310, 240, 100, 80, 32, 1, 1);
+    buildChunkedTerrainZone(0, -700, 1200, 680, 400, 224, 5, 4);    // Himalayas: [-600,600] x [-1040,-360]
     await checkStage(0.22, 'Sculpting 2.5 km highway & volcanic plains');
-    buildChunkedTerrainZone(1200, 0, 1680, 520, 220, 64, 5, 2);
-    buildChunkedTerrainZone(2560, 0, 1040, 900, 220, 180, 4, 4);
+    buildChunkedTerrainZone(1200, 50, 1680, 820, 224, 112, 5, 3);   // Highway Corridor: [360,2040] x [-360,460]
+    buildChunkedTerrainZone(1320, -700, 1440, 680, 120, 56, 3, 2);  // NE Plains: [600,2040] x [-1040,-360]
+    buildChunkedTerrainZone(2560, 50, 1040, 820, 220, 164, 4, 4);   // Demon Badlands: [2040,3080] x [-360,460]
+    buildChunkedTerrainZone(2560, -700, 1040, 680, 88, 56, 2, 2);   // Far NE Backdrop: [2040,3080] x [-1040,-360]
+
+    // Continuous dual-ring infinite terrain streaming extending seamlessly past the horizon in all directions
+    this.infiniteTerrain = buildInfiniteTerrainStreamer(terrainMat);
+    this.scene.add(this.infiniteTerrain.group);
     await checkStage(0.28, 'Laying Ayodhya stone avenues & Sarayu bridges');
 
     // 2. Royal Sandstone Pathways & 2.5 km Royal Highway (strictly non-overlapping segments; crossroads replaced by carpet or solid grass)
@@ -3992,7 +4134,7 @@ export class RamayanaWorldEngine {
           // Micro-ripple normal perturbation from dual river wave harmonics
           float rSin = sin(vWaterWorldPos.x * 2.1 + vWaterWorldPos.z * 1.4 - uTime * 2.6);
           float rCos = cos(vWaterWorldPos.x * 1.6 - vWaterWorldPos.z * 2.3 - uTime * 2.1);
-          vec3 wNorm = normalize(vNormal + vec3(rSin * 0.08, 0.0, rCos * 0.08));
+          vec3 wNorm = normalize(normal + vec3(rSin * 0.08, 0.0, rCos * 0.08));
           float wDotN = clamp(dot(waterViewDir, wNorm), 0.0, 1.0);
           float schlickFresnel = 0.03 + 0.97 * pow(1.0 - wDotN, 4.4);
 
@@ -4016,50 +4158,9 @@ export class RamayanaWorldEngine {
         );
     };
     this.sharedWaterMat = waterMat;
-    const riverChunkCount = 6;
-    const riverTotalLen = 630;
-    const riverStartZ = -210;
-    const riverChunkSpan = riverTotalLen / riverChunkCount;
-    let firstWaterMesh: THREE.Mesh | null = null;
-    for (let rcIdx = 0; rcIdx < riverChunkCount; rcIdx++) {
-      const cz = riverStartZ + (rcIdx + 0.5) * riverChunkSpan;
-      const chunkLen = riverChunkSpan + 0.4;
-      const chunkGeo = new THREE.PlaneGeometry(1, chunkLen, 14, 32);
-      chunkGeo.rotateX(-Math.PI / 2);
-      const cPos = chunkGeo.attributes.position;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      for (let i = 0; i < cPos.count; i++) {
-        const u = cPos.getX(i);
-        const wz = cz + cPos.getZ(i);
-        const rc = riverCenterX(wz);
-        const rw = riverHalfWidth(wz);
-        const wx = rc + u * (rw * 2 + 5.2);
-        cPos.setX(i, wx);
-        if (wx < minX) minX = wx;
-        if (wx > maxX) maxX = wx;
-      }
-      chunkGeo.computeVertexNormals();
-      const chunkMesh = new THREE.Mesh(chunkGeo, waterMat);
-      chunkMesh.position.set(0, RIVER_SURFACE_Y, cz);
-      chunkMesh.renderOrder = 2;
-      this.scene.add(chunkMesh);
-      this.lockStaticHierarchy(chunkMesh);
-      this.occlusionManager.registerBounds(
-        chunkMesh,
-        {
-          minX: minX - 1,
-          minY: RIVER_SURFACE_Y - 1,
-          minZ: cz - chunkLen * 0.5,
-          maxX: maxX + 1,
-          maxY: RIVER_SURFACE_Y + 1,
-          maxZ: cz + chunkLen * 0.5,
-        },
-        { alwaysKeepWithinDist: 160, skipOccluderCull: true }
-      );
-      if (!firstWaterMesh) firstWaterMesh = chunkMesh;
-    }
-    const waterMesh = firstWaterMesh!;
+    this.infiniteRiver = buildInfiniteRiverSystem(waterMat, terrainMat);
+    this.scene.add(this.infiniteRiver.group);
+    const waterMesh = this.infiniteRiver.waterMesh;
 
     // 4. Arched Carved Sandstone Bridges Matching groundHeightAt(x, z) Strictly
     const bridgeMat = new THREE.MeshStandardMaterial({
@@ -4355,6 +4456,26 @@ export class RamayanaWorldEngine {
     this.lockStaticHierarchy(trainingBuilt.group);
     this.occlusionManager.registerFromObject(trainingBuilt.group, { alwaysKeepWithinDist: 75 });
     this.colliders.push(...trainingBuilt.colliders);
+
+    // 5d-2. Pickupable & Selectable Weapons Pedestals inside Astra-Shala Training Zone
+    const trainingBaseY = Math.max(
+      RIVER_SURFACE_Y + 0.35,
+      groundHeightAt(TRAINING_GROUND_POS.x, TRAINING_GROUND_POS.z)
+    );
+    this.trainingWeaponsWorld = buildTrainingWeaponsWorld(
+      TRAINING_GROUND_POS.x,
+      TRAINING_GROUND_POS.z,
+      trainingBaseY + 0.12
+    );
+    this.scene.add(this.trainingWeaponsWorld.group);
+
+    // 5d-3. Sundara Kanda: Lord Hanuman 50-NPC Rescue & Anima/Mahima Siddhi Trials
+    this.hanumanRescue = buildHanumanRescueSystem();
+    this.scene.add(this.hanumanRescue.group);
+
+    // 5d-4. Full 3D Mission Pathfinding Guidance (directional arrows & objective circle)
+    this.missionPathfinding = buildMissionPathfindingSystem();
+    this.scene.add(this.missionPathfinding.group);
 
     // 5e. Monumental Surya-Kund Stepwell (Sacred Bathing Vapi descending cleanly below courtyard)
     const stepwellBuilt = createMonumentalStepwellModel(
@@ -4794,6 +4915,20 @@ export class RamayanaWorldEngine {
       });
     });
 
+    // Monumental Sacred Himalayan Mountain Fountain feeding the Sarayu River headwaters (z = -212)
+    if (this.sharedWaterMat) {
+      this.mountainFountain = buildMountainFountain(
+        textures,
+        this.sharedWaterMat,
+        waterfallMat
+      );
+      this.scene.add(this.mountainFountain.group);
+      this.occlusionManager.registerFromObject(this.mountainFountain.group, {
+        alwaysKeepWithinDist: 420,
+        skipOccluderCull: true,
+      });
+    }
+
     // Colossal Golden Warrior-Archer Monument framing Ayodhya & floating celestial temple islands
     const archerX = -56;
     const archerZ = -34;
@@ -5188,6 +5323,39 @@ export class RamayanaWorldEngine {
       alwaysKeepWithinDist: 4500,
       skipFogCull: true,
     });
+
+    // Ambient birds (peacocks, swans, cranes, eagles, parrots, doves, sparrows) & hopping rabbits
+    this.wildlifeSystem = buildWildlifeSystem(
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.wildlifeSystem.group);
+
+    // 20 colossal sacred Banyan trees across normal lands + animated Monkey & Chimpanzee troops
+    this.banyanSystem = buildBanyanAndPrimatesSystem(
+      textures,
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.banyanSystem.group);
+    for (let i = 0; i < this.banyanSystem.circleColliders.length; i++) {
+      this.circleColliders.push(this.banyanSystem.circleColliders[i]);
+    }
+
+    // 11 scenic floating sky islands with tall cascading waterfalls plunging into the valley below
+    this.skyWaterfallIslands = buildSkyWaterfallIslandsSystem(
+      textures,
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.skyWaterfallIslands.group);
+
+    // Visible King Sugriva companion standing proudly near Ayodhya Courtyard (hidden while playing as Sugriva)
+    const sugrivaX = -9.5;
+    const sugrivaZ = 16.5;
+    const sugrivaY = this.surfaceHeightAt(sugrivaX, sugrivaZ, 0.5);
+    this.sugrivaCompanionRig = createSugrivaModel(textures);
+    this.sugrivaCompanionRig.root.position.set(sugrivaX, sugrivaY, sugrivaZ);
+    this.sugrivaCompanionRig.root.rotation.y = Math.PI * 0.22;
+    this.sugrivaCompanionRig.root.visible = this.activeHeroId !== 'SUGRIVA';
+    this.scene.add(this.sugrivaCompanionRig.root);
   }
 
   private populateMountainForests(): void {
@@ -5198,9 +5366,9 @@ export class RamayanaWorldEngine {
       return (seed - 1) / 2147483646;
     };
 
-    // Stylized Low-Poly Himalayan Pine Conifer Geometry (trunk + 3 crisp emerald tiers)
-    const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 3.6, 6);
-    pineTrunkGeo.translate(0, 1.8, 0);
+    // Stylized Low-Poly Himalayan Pine Conifer Geometry (deep root skirt + taller clear emerald tiers)
+    const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.44, 4.4, 6);
+    pineTrunkGeo.translate(0, 1.6, 0); // extends -0.6m into slopes while clearing +2.8m upward
     const pineTrunkMat = new THREE.MeshStandardMaterial({
       map: textures.bark,
       color: 0x6b472b,
@@ -5209,11 +5377,11 @@ export class RamayanaWorldEngine {
     });
 
     const tier1 = new THREE.ConeGeometry(2.35, 3.4, 7);
-    tier1.translate(0, 4.2, 0);
+    tier1.translate(0, 4.55, 0);
     const tier2 = new THREE.ConeGeometry(1.85, 3.0, 7);
-    tier2.translate(0, 6.2, 0);
+    tier2.translate(0, 6.55, 0);
     const tier3 = new THREE.ConeGeometry(1.25, 2.5, 7);
-    tier3.translate(0, 8.0, 0);
+    tier3.translate(0, 8.35, 0);
     const pineFoliageGeo = mergeGeometries([tier1, tier2, tier3], false);
     tier1.dispose();
     tier2.dispose();
@@ -5226,16 +5394,16 @@ export class RamayanaWorldEngine {
       flatShading: true,
     });
 
-    // Himalayan Broadleaf Deodar/Oak Tree Geometry
-    const broadTrunkGeo = new THREE.CylinderGeometry(0.24, 0.48, 3.2, 6);
-    broadTrunkGeo.translate(0, 1.6, 0);
+    // Himalayan Broadleaf Deodar/Oak Tree Geometry (deep root anchor + clear trunk height)
+    const broadTrunkGeo = new THREE.CylinderGeometry(0.24, 0.5, 4.0, 6);
+    broadTrunkGeo.translate(0, 1.4, 0); // extends -0.6m down into sloped earth
     const crownA = new THREE.DodecahedronGeometry(2.2, 1);
     crownA.scale(1.15, 0.82, 1.15);
-    crownA.translate(0, 4.4, 0);
+    crownA.translate(0, 4.7, 0);
     const crownB = new THREE.DodecahedronGeometry(1.45, 0);
-    crownB.translate(1.1, 3.9, 0.65);
+    crownB.translate(1.1, 4.2, 0.65);
     const crownC = new THREE.DodecahedronGeometry(1.35, 0);
-    crownC.translate(-1.0, 4.1, -0.7);
+    crownC.translate(-1.0, 4.4, -0.7);
     const broadCrownGeo = mergeGeometries([crownA, crownB, crownC], false);
     crownA.dispose();
     crownB.dispose();
@@ -5523,7 +5691,7 @@ export class RamayanaWorldEngine {
 
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          _dummy.position.set(it.x, it.y - 0.18, it.z);
+          _dummy.position.set(it.x, it.y + 0.04, it.z);
           _dummy.rotation.set(0, it.ry, 0);
           _dummy.scale.setScalar(it.scale);
           _dummy.updateMatrix();
@@ -6056,13 +6224,13 @@ export class RamayanaWorldEngine {
       opacity: 0.44,
       depthWrite: false,
     });
-    smokeMat.customProgramCacheKey = () => 'volcanic-smoke-soft-v1';
+    smokeMat.customProgramCacheKey = () => 'volcanic-smoke-soft-v2';
     smokeMat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <dithering_fragment>',
         `
         #include <dithering_fragment>
-        float fresnelSoft = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+        float fresnelSoft = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
         gl_FragColor.a *= pow(fresnelSoft, 1.45);
         `
       );
@@ -6200,8 +6368,8 @@ export class RamayanaWorldEngine {
     const textures = this.textures!;
     // Clean Stylized Multi-Branch Low-Poly Trunks + Layered Leaf Cluster Cards (LOD0 closeup + LOD1 far silhouette)
     const trunkParts: THREE.BufferGeometry[] = [];
-    const mainTrunk = new THREE.CylinderGeometry(0.32, 0.62, 4.4, 6);
-    mainTrunk.translate(0, 2.2, 0);
+    const mainTrunk = new THREE.CylinderGeometry(0.32, 0.66, 5.15, 6);
+    mainTrunk.translate(0, 2.02, 0); // extends -0.55m into slopes so trunks never float or bury crowns
     trunkParts.push(mainTrunk);
 
     // 4 Radiating Boughs
@@ -6211,14 +6379,14 @@ export class RamayanaWorldEngine {
       branch.translate(0, 1.35, 0);
       branch.rotateZ(0.68);
       branch.rotateY(angle);
-      branch.translate(0, 3.35, 0);
+      branch.translate(0, 3.5, 0);
       trunkParts.push(branch);
     }
     // 3 Flared Root Buttresses anchoring tree trunk cleanly into earth
     for (let rb = 0; rb < 3; rb++) {
       const rAng = (rb / 3) * Math.PI * 2 + 0.4;
-      const root = new THREE.CylinderGeometry(0.14, 0.34, 1.25, 5);
-      root.translate(0, 0.55, 0);
+      const root = new THREE.CylinderGeometry(0.14, 0.36, 1.45, 5);
+      root.translate(0, 0.42, 0);
       root.rotateZ(0.45);
       root.rotateY(rAng);
       root.translate(Math.cos(rAng) * 0.18, 0, Math.sin(rAng) * 0.18);
@@ -6227,8 +6395,8 @@ export class RamayanaWorldEngine {
     const mergedTrunkGeo = mergeGeometries(trunkParts, false);
     trunkParts.forEach((g) => g.dispose());
 
-    const lod1TrunkGeo = new THREE.CylinderGeometry(0.28, 0.58, 4.4, 5);
-    lod1TrunkGeo.translate(0, 2.2, 0);
+    const lod1TrunkGeo = new THREE.CylinderGeometry(0.28, 0.62, 5.15, 5);
+    lod1TrunkGeo.translate(0, 2.02, 0);
 
     const trunkMat = new THREE.MeshStandardMaterial({
       map: textures.bark,
@@ -6357,6 +6525,11 @@ export class RamayanaWorldEngine {
         (c) => Math.abs(x - c.x) < c.halfW + 4.5 && Math.abs(z - c.z) < c.halfD + 4.5
       );
       if (hitsBuilding) continue;
+      // Keep small regular trees clear of all 20 giant sacred Banyan canopies & chabutras
+      const hitsBanyan = GIANT_BANYAN_TREES.some(
+        (bt) => Math.hypot(x - bt.x, z - bt.z) < 20.5 * bt.scale
+      );
+      if (hitsBanyan) continue;
 
       const y = groundHeightAt(x, z);
       if (y <= RIVER_SURFACE_Y + 0.3 || isInRiverWater(x, z) || isInsideStepwellBasin(x, z)) continue;
@@ -6396,6 +6569,19 @@ export class RamayanaWorldEngine {
       placed++;
     }
 
+    // Select up to 4 real shade trees near Ayodhya village, courtyard & ghats for playing kids to circle
+    this.playTreeAnchors = treePositions
+      .filter((t) => Math.hypot(t.x, t.z - 12) < 95 && t.x < riverCenterX(t.z) - 4)
+      .sort((a, b) => Math.hypot(a.x, a.z - 14) - Math.hypot(b.x, b.z - 14))
+      .slice(0, 4);
+    if (this.playTreeAnchors.length === 0) {
+      this.playTreeAnchors = [
+        { x: -16, z: 22 },
+        { x: 16, z: 22 },
+        { x: -14, z: -26 },
+      ];
+    }
+
     treeSectors.forEach((items) => {
       const count = items.length;
       const trunks0 = new THREE.InstancedMesh(mergedTrunkGeo, trunkMat, count);
@@ -6423,7 +6609,7 @@ export class RamayanaWorldEngine {
 
       for (let idx = 0; idx < count; idx++) {
         const it = items[idx];
-        _dummy.position.set(it.x, it.y, it.z);
+        _dummy.position.set(it.x, it.y + 0.04, it.z);
         _dummy.rotation.set(0, it.ry, 0);
         _dummy.scale.setScalar(it.scale);
         _dummy.updateMatrix();
@@ -7169,6 +7355,9 @@ export class RamayanaWorldEngine {
     this.chariots.length = 0;
     this.enemies.length = 0;
     this.citizens.length = 0;
+    this.npcCaption = null;
+    this.nextNpcAutoGreetMs = 0;
+    soundEngine.stopActiveNpcVoice();
     this.projectiles.length = 0;
     this.enemyProjectiles.length = 0;
     this.groundHazards.length = 0;
@@ -7417,6 +7606,72 @@ export class RamayanaWorldEngine {
       spawnTradNpc('CITIZEN', x, z, citizenColors[i % citizenColors.length], null, true);
     }
 
+    // 14 Female villagers in traditional sarees across Ayodhya village, courtyard & river ghats
+    const sareeColors = [0xd4384f, 0xe6841c, 0x0f766e, 0xa21caf, 0xd4a017];
+    const womanSpots: Array<[number, number, boolean]> = [
+      // Central Courtyard & Temple Plaza
+      [-10, 10, false], [10, 12, false], [-14, -22, false], [12, -24, false],
+      [-7, -42, false], [9, -40, false],
+      // Ayodhya Village lanes
+      [-16, 24, false], [16, 28, false], [-12, 36, false], [13, 42, false],
+      // Sarayu River Ghats (walking by the steps & water edge)
+      [23, -18, true], [24, 6, true], [23, 28, true], [24, 48, true],
+    ];
+    womanSpots.forEach(([wx, wz, canSwim], idx) => {
+      spawnTradNpc('WOMAN', wx, wz, sareeColors[idx % sareeColors.length], null, canSwim);
+    });
+
+    // 14 Playing village children (group tag/chase pairs + tree-circling & joyful jumping)
+    const kidColors = [0xf97316, 0x0ea5e9, 0x22c55e, 0xfacc15];
+    const tagGroups: Array<[number, number, number, number]> = [
+      [-9, 18, -5, 21],   // Courtyard tag pair
+      [9, 24, 13, 27],    // Village avenue tag pair
+      [21, 14, 22, 19],   // Sarayu ghat tag pair
+      [-13, -30, -9, -32], // Temple side courtyard tag pair
+    ];
+    tagGroups.forEach(([ax, az, bx, bz], gIdx) => {
+      const idxA = this.citizens.length;
+      spawnTradNpc('CHILD', ax, az, kidColors[(gIdx * 2) % kidColors.length], null, false);
+      const idxB = this.citizens.length;
+      spawnTradNpc('CHILD', bx, bz, kidColors[(gIdx * 2 + 1) % kidColors.length], null, false);
+      const kidA = this.citizens[idxA];
+      const kidB = this.citizens[idxB];
+      if (kidA && kidB) {
+        kidA.playMode = 'TAG_CHASE';
+        kidA.playPartnerIdx = idxB;
+        kidA.playTimer = 7 + Math.random() * 4;
+        kidA.nextChildPlayVoiceMs = performance.now() + 4500 + Math.random() * 6000;
+        kidB.playMode = 'TAG_RUN';
+        kidB.playPartnerIdx = idxA;
+        kidB.playTimer = 7 + Math.random() * 4;
+        kidB.nextChildPlayVoiceMs = performance.now() + 6500 + Math.random() * 6000;
+      }
+    });
+
+    // 6 Kids circling, jumping, and laughing right around real shade trees in Ayodhya
+    const anchors =
+      this.playTreeAnchors.length > 0
+        ? this.playTreeAnchors
+        : [{ x: -16, z: 22 }, { x: 16, z: 22 }];
+    for (let i = 0; i < 6; i++) {
+      const tree = anchors[i % anchors.length];
+      const angle = (i * 2.094) % (Math.PI * 2);
+      const r = 3.2;
+      const kx = tree.x + Math.cos(angle) * r;
+      const kz = tree.z + Math.sin(angle) * r;
+      const kidIdx = this.citizens.length;
+      spawnTradNpc('CHILD', kx, kz, kidColors[i % kidColors.length], null, false);
+      const kid = this.citizens[kidIdx];
+      if (kid) {
+        kid.playMode = i % 3 === 0 ? 'TREE_JUMP' : 'TREE_CIRCLE';
+        kid.playTreeX = tree.x;
+        kid.playTreeZ = tree.z;
+        kid.playAngle = angle;
+        kid.playTimer = 5 + Math.random() * 5;
+        kid.nextChildPlayVoiceMs = performance.now() + 5500 + Math.random() * 7500;
+      }
+    }
+
     // Populate ONLY the 2.5 km Volcanic Demon Village (x >= DEMON_ZONE_MIN_X, STRICTLY zero demons near Ayodhya)
     const cx = DEMON_VILLAGE_CENTER_X;
     const cz = DEMON_VILLAGE_CENTER_Z;
@@ -7501,6 +7756,12 @@ export class RamayanaWorldEngine {
     const hanumanH = hanumanIslandSupportHeightAt(x, z, refY);
     if (hanumanH !== null && hanumanH > h) {
       h = hanumanH;
+    }
+
+    // Walkable sacred Banyan tree carved sandstone chabutra platforms & beveled ramps
+    const banyanChabutraH = getBanyanChabutraTopAt(x, z);
+    if (banyanChabutraH !== null && banyanChabutraH > h) {
+      h = banyanChabutraH;
     }
     return h;
   }
@@ -8137,6 +8398,7 @@ export class RamayanaWorldEngine {
       targetRig.root.rotation.set(0, this.playerYaw, 0);
       targetRig.root.visible = true;
       this.ramRig = targetRig;
+      this.applyTrainingWeaponToRig(targetRig);
       this.syncRigVisibilityForPerspective(this.input.fireHeld || this.bowDrawHoldTimer > 0);
       this.restoreRamStandingClothes();
       if (this.stealthActive) {
@@ -8144,12 +8406,24 @@ export class RamayanaWorldEngine {
       }
     }
 
+    if (this.sugrivaCompanionRig) {
+      this.sugrivaCompanionRig.root.visible = targetId !== 'SUGRIVA';
+    }
+
     if (this.worldReady) {
       this.spawnBlast(
         this.playerX,
         this.playerY + 1.05,
         this.playerZ,
-        targetId === 'HANUMAN' ? 0xff7a1a : targetId === 'LAKSHMAN' ? 0x38bdf8 : targetId === 'BHARAT' ? 0x34d399 : 0xf6c343
+        targetId === 'HANUMAN'
+          ? 0xff7a1a
+          : targetId === 'SUGRIVA'
+            ? 0xf59e0b
+            : targetId === 'LAKSHMAN'
+              ? 0x38bdf8
+              : targetId === 'BHARAT'
+                ? 0x34d399
+                : 0xf6c343
       );
       soundEngine.playMissionChime();
     }
@@ -10178,13 +10452,347 @@ export class RamayanaWorldEngine {
     return updated;
   }
 
+  private getOrInitRigWeaponState(rig: CharacterRig) {
+    let st = this.rigWeaponStates.get(rig);
+    if (!st) {
+      st = {
+        origParent: rig.meleeWeaponGroup ? rig.meleeWeaponGroup.parent : null,
+        origPos: rig.meleeWeaponGroup
+          ? rig.meleeWeaponGroup.position.clone()
+          : new THREE.Vector3(),
+        origRot: rig.meleeWeaponGroup
+          ? rig.meleeWeaponGroup.rotation.clone()
+          : new THREE.Euler(),
+        origScale: rig.meleeWeaponGroup
+          ? rig.meleeWeaponGroup.scale.clone()
+          : new THREE.Vector3(1, 1, 1),
+        handMesh: null,
+        handWeaponId: null,
+      };
+      this.rigWeaponStates.set(rig, st);
+    }
+    return st;
+  }
+
+  private applyTrainingWeaponToRig(rig: CharacterRig | null): void {
+    if (!rig) return;
+    const st = this.getOrInitRigWeaponState(rig);
+    const activeId = this.equippedTrainingWeapon;
+
+    if (activeId !== null) {
+      // 1. Move hero's MAIN weapon onto their BACK when holding a picked-up training weapon!
+      if (rig.meleeWeaponGroup) {
+        if (rig.meleeWeaponGroup.parent !== rig.torso) {
+          rig.torso.add(rig.meleeWeaponGroup);
+        }
+        rig.meleeWeaponGroup.position.set(0.05, 0.36, -0.19);
+        rig.meleeWeaponGroup.rotation.set(0.24, 0.0, 2.38);
+        rig.meleeWeaponGroup.scale.copy(st.origScale).multiplyScalar(0.95);
+        rig.meleeWeaponGroup.visible = this.cameraSystem.isSecondPerson();
+      }
+
+      // 2. Equip the picked-up training weapon cleanly in the hero's RIGHT HAND!
+      if (st.handWeaponId !== activeId || !st.handMesh) {
+        if (st.handMesh && st.handMesh.parent) {
+          st.handMesh.parent.remove(st.handMesh);
+        }
+        const spec = TRAINING_WEAPON_SPECS[activeId];
+        const wMesh = createTrainingWeaponMesh(activeId, spec.handScale);
+        wMesh.position.set(-0.008, spec.handPosY, 0.04);
+        wMesh.rotation.set(spec.handRotX, 0, spec.handRotZ);
+        rig.rightElbow.add(wMesh);
+        st.handMesh = wMesh;
+        st.handWeaponId = activeId;
+      } else {
+        st.handMesh.visible = true;
+      }
+    } else {
+      // Restore hero's MAIN weapon back from their back into their RIGHT HAND!
+      if (st.handMesh) {
+        st.handMesh.visible = false;
+      }
+      if (rig.meleeWeaponGroup && st.origParent) {
+        if (rig.meleeWeaponGroup.parent !== st.origParent) {
+          st.origParent.add(rig.meleeWeaponGroup);
+        }
+        rig.meleeWeaponGroup.position.copy(st.origPos);
+        rig.meleeWeaponGroup.rotation.copy(st.origRot);
+        rig.meleeWeaponGroup.scale.copy(st.origScale);
+        rig.meleeWeaponGroup.visible = true;
+      }
+    }
+  }
+
+  public pickupNearbyTrainingWeapon(): void {
+    if (!this.trainingWeaponsWorld) return;
+    const near = this.trainingWeaponsWorld.findNearestStand(
+      this.playerX,
+      this.playerY,
+      this.playerZ,
+      3.8
+    );
+    if (!near) return;
+    const wasOwned = this.ownedTrainingWeapons.has(near.id);
+    this.ownedTrainingWeapons.add(near.id);
+    this.equippedTrainingWeapon = near.id;
+    this.applyTrainingWeaponToRig(this.ramRig);
+    this.syncRigVisibilityForPerspective(
+      this.input.fireHeld || this.bowDrawHoldTimer > 0
+    );
+    const spec = TRAINING_WEAPON_SPECS[near.id];
+    soundEngine.playAstraCollect();
+    this.astraVfx?.spawnSpriteBurst(
+      near.x,
+      near.y + 1.2,
+      near.z,
+      16,
+      'GOLD',
+      2.0,
+      4.8,
+      0.65,
+      0.55,
+      this.qualityManager.getProfile().particleScale
+    );
+    this.showMountNotice(
+      wasOwned
+        ? `Equipped ${spec.name} — Main weapon moved to back`
+        : `Picked up ${spec.name} (${spec.damageMult.toFixed(2)}×) — Main weapon moved to back`
+    );
+    this.emitHud();
+  }
+
+  public selectTrainingWeapon(id: TrainingWeaponId | null): void {
+    if (id !== null && !this.ownedTrainingWeapons.has(id)) return;
+    this.equippedTrainingWeapon = id;
+    this.applyTrainingWeaponToRig(this.ramRig);
+    this.syncRigVisibilityForPerspective(
+      this.input.fireHeld || this.bowDrawHoldTimer > 0
+    );
+    soundEngine.playMissionChime();
+    if (id !== null) {
+      const spec = TRAINING_WEAPON_SPECS[id];
+      this.showMountNotice(`Wielding ${spec.name} — Main weapon on back`);
+    } else {
+      const heroName = HERO_PROFILES[this.activeHeroId].name;
+      this.showMountNotice(`${heroName}'s Main Weapon restored to hand`);
+    }
+    this.emitHud();
+  }
+
+  public startSundaraRescueMission(): void {
+    if (this.activeHeroId !== 'HANUMAN') {
+      this.setActiveHero('HANUMAN');
+    }
+    if (!this.hanumanRescue) return;
+    this.hanumanRescue.startMission();
+    const hud = this.hanumanRescue.buildHudState(
+      this.playerX,
+      this.playerZ,
+      this.currentHanumanSizeScale
+    );
+    if (!hud.atDemonVillage && hud.missionStage < 4) {
+      this.teleportForRescueMission('DEMON_VILLAGE');
+    }
+    soundEngine.playMissionChime();
+    this.showMountNotice(
+      hud.missionStage === 1
+        ? 'Sundara Kanda: Lift all 50 captives (E) & bring them to Ayodhya!'
+        : hud.missionHint
+    );
+    this.emitHud();
+  }
+
+  public setHanumanSizeMode(mode: HanumanSizeMode): void {
+    if (!this.hanumanRescue) return;
+    if (this.activeHeroId !== 'HANUMAN' && mode !== 'NORMAL') {
+      this.setActiveHero('HANUMAN');
+    }
+    const res = this.hanumanRescue.setSizeMode(mode);
+    if (res.ok) {
+      soundEngine.playMissionChime();
+      this.astraVfx?.spawnSpriteBurst(
+        this.playerX,
+        this.playerY + 1.2 * this.currentHanumanSizeScale,
+        this.playerZ,
+        18,
+        'GOLD',
+        2.2,
+        5.5,
+        0.72,
+        0.65,
+        this.qualityManager.getProfile().particleScale
+      );
+    }
+    this.showMountNotice(res.notice);
+    this.emitHud();
+  }
+
+  public liftNearbyCaptives(): void {
+    if (!this.hanumanRescue) return;
+    const ev = this.hanumanRescue.liftNearbyCaptives(
+      this.playerX,
+      this.playerY,
+      this.playerZ
+    );
+    if (!ev) return;
+    soundEngine.playAstraCollect();
+    this.astraVfx?.spawnSpriteBurst(
+      this.playerX,
+      this.playerY + 1.5,
+      this.playerZ,
+      16,
+      'GOLD',
+      2.0,
+      4.8,
+      0.65,
+      0.55,
+      this.qualityManager.getProfile().particleScale
+    );
+    this.showMountNotice(ev.message);
+    this.emitHud();
+  }
+
+  public teleportForRescueMission(dest: 'DEMON_VILLAGE' | 'AYODHYA'): void {
+    if (this.mountedChariotIndex !== null || this.mountedAnimalIndex !== null) {
+      this.dismountLocalPlayerCleanly(false);
+    }
+    this.seatedOnThrone = false;
+    this.isRamSwimming = false;
+    if (dest === 'DEMON_VILLAGE') {
+      this.playerX = DEMON_VILLAGE_ENTRY.x;
+      this.playerZ = DEMON_VILLAGE_ENTRY.z;
+      this.playerYaw = Math.PI / 2;
+      this.camYaw = Math.PI / 2;
+    } else {
+      this.playerX = AYODHYA_SAFE_ZONE.x;
+      this.playerZ = AYODHYA_SAFE_ZONE.z;
+      this.playerYaw = Math.PI;
+      this.camYaw = Math.PI;
+    }
+    this.playerY = Math.max(
+      RIVER_SURFACE_Y + 0.35,
+      groundHeightAt(this.playerX, this.playerZ)
+    );
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.ramRig?.root.position.set(this.playerX, this.playerY, this.playerZ);
+    soundEngine.playMissionChime();
+    this.emitHud();
+  }
+
+  public resetSundaraRescueMission(): void {
+    if (!this.hanumanRescue) return;
+    this.hanumanRescue.resetMissionProgress();
+    this.currentHanumanSizeScale = 1.0;
+    this.guideSuppressed = false;
+    this.showMountNotice('Sundara Kanda reset — Rescue all 50 captives anew!');
+    this.emitHud();
+  }
+
+  private resolveActiveGuidanceTarget(): ActiveGuidanceTarget | null {
+    if (this.guideSuppressed) return null;
+    if (this.hanumanRescue?.isActive()) {
+      const sTarget = this.hanumanRescue.getActiveGuidanceTarget(
+        this.playerX,
+        this.playerZ
+      );
+      if (sTarget) return sTarget;
+    }
+    const idx =
+      this.guidedBalaMissionIdx !== null
+        ? this.guidedBalaMissionIdx
+        : this.missionIdx;
+    const m = MISSIONS[idx];
+    if (!m) return null;
+    return {
+      missionId: m.id,
+      x: m.waypoint.x,
+      z: m.waypoint.z,
+      arrivalRadius: m.id === 'mission_sabha' ? 11 : 18,
+      colorHex: 0xfbbf24,
+      isDeliverMode: false,
+    };
+  }
+
+  public selectMissionForGuidance(missionId: string): void {
+    this.guideSuppressed = false;
+    if (missionId === 'sundara_rescue_50') {
+      this.guidedBalaMissionIdx = null;
+      if (this.activeHeroId !== 'HANUMAN') this.setActiveHero('HANUMAN');
+      this.hanumanRescue?.focusStage(1);
+      soundEngine.playMissionChime();
+      this.emitHud();
+      return;
+    }
+    if (missionId === 'sundara_anima_gates') {
+      this.guidedBalaMissionIdx = null;
+      if (this.activeHeroId !== 'HANUMAN') this.setActiveHero('HANUMAN');
+      this.hanumanRescue?.focusStage(2);
+      soundEngine.playMissionChime();
+      this.emitHud();
+      return;
+    }
+    if (missionId === 'sundara_mahima_boulders') {
+      this.guidedBalaMissionIdx = null;
+      if (this.activeHeroId !== 'HANUMAN') this.setActiveHero('HANUMAN');
+      this.hanumanRescue?.focusStage(3);
+      soundEngine.playMissionChime();
+      this.emitHud();
+      return;
+    }
+    const foundIdx = MISSIONS.findIndex((m) => m.id === missionId);
+    if (foundIdx >= 0) {
+      this.guidedBalaMissionIdx = foundIdx;
+      this.missionIdx = foundIdx;
+      this.missionProgress = 0;
+      soundEngine.playMissionChime();
+      this.showMountNotice(`Pathfinding active: ${MISSIONS[foundIdx].title}`);
+      this.emitHud();
+    }
+  }
+
+  public dismissMissionGuide(): void {
+    this.guideSuppressed = true;
+    this.emitHud();
+  }
+
+  public quickTravelToActiveGuide(): void {
+    const target = this.resolveActiveGuidanceTarget();
+    if (!target) return;
+    if (this.mountedChariotIndex !== null || this.mountedAnimalIndex !== null) {
+      this.dismountLocalPlayerCleanly(false);
+    }
+    this.seatedOnThrone = false;
+    this.isRamSwimming = false;
+    // Land cleanly just outside the objective circle facing the destination!
+    const landOffset = target.missionId === 'mission_sabha' ? 5.5 : 8.0;
+    const tx = target.x;
+    const tz = target.z + landOffset;
+    this.playerX = tx;
+    this.playerZ = tz;
+    this.playerY = Math.max(RIVER_SURFACE_Y + 0.35, groundHeightAt(tx, tz));
+    this.playerYaw = 0;
+    this.camYaw = 0;
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.ramRig?.root.position.set(this.playerX, this.playerY, this.playerZ);
+    soundEngine.playMissionChime();
+    this.emitHud();
+  }
+
   private syncRigVisibilityForPerspective(isBowDrawn = false): void {
     if (!this.ramRig) return;
     const showBodyParts = this.cameraSystem.isSecondPerson();
     if (this.ramRig.headGroup) this.ramRig.headGroup.visible = showBodyParts;
     if (this.ramRig.capePivot) this.ramRig.capePivot.visible = showBodyParts;
     if (this.ramRig.backBowGroup) {
-      this.ramRig.backBowGroup.visible = showBodyParts && !isBowDrawn;
+      // When holding a picked-up training weapon, hero's bow ALWAYS rests proudly on their back in 2P view!
+      this.ramRig.backBowGroup.visible =
+        showBodyParts && (!isBowDrawn || this.equippedTrainingWeapon !== null);
+    }
+    if (this.ramRig.meleeWeaponGroup && this.equippedTrainingWeapon !== null) {
+      // Stowed main melee weapon rests visibly on back in 2P view (hidden in 1P so camera stays clear)
+      this.ramRig.meleeWeaponGroup.visible = showBodyParts;
     }
   }
 
@@ -10222,7 +10830,8 @@ export class RamayanaWorldEngine {
     }
     this.ramRig.root.updateMatrixWorld(true);
     this.ramRig.torso.getWorldPosition(this._spTorsoWorld);
-    const heroScale = HERO_PROFILES[this.activeHeroId].scale;
+    const heroScale =
+      HERO_PROFILES[this.activeHeroId].scale * this.currentHanumanSizeScale;
     const nearPad = Math.max(0.24, this.camera.near + 0.09);
 
     computeSecondPersonWaistPose(
@@ -10253,7 +10862,57 @@ export class RamayanaWorldEngine {
     this.camera.lookAt(this.camSmoothLook);
   }
 
+  public enterVillageView(x: number, z: number): void {
+    const groundY = Math.max(0, groundHeightAt(x, z));
+    if (!this.villageViewActive) {
+      this.villageViewCamPos.copy(this.camera.position);
+      this.villageViewLookAt.copy(this.camSmoothLook);
+    }
+    this.villageViewActive = true;
+    const isMountain = z < -300;
+    const camElev = isMountain ? 115 : 58;
+    const camOffsetZ = isMountain ? 185 : 108;
+    const camOffsetX = x > 1800 ? -62 : 42;
+    this.villageViewTargetPos.set(x + camOffsetX, groundY + camElev, z + camOffsetZ);
+    this.villageViewTargetLook.set(x, groundY + 6, z);
+    this.infiniteTerrain?.update(x, z);
+    this.infiniteRiver?.update(z);
+    soundEngine.playMissionChime();
+  }
+
+  public exitVillageView(): void {
+    if (!this.villageViewActive) return;
+    this.villageViewActive = false;
+    this.syncCameraImmediate();
+  }
+
+  public isVillageViewActive(): boolean {
+    return this.villageViewActive;
+  }
+
   private applyActiveCamera(applyShake: boolean): void {
+    if (this.villageViewActive) {
+      this.villageViewElapsed += 0.016;
+      const swayX = Math.sin(this.villageViewElapsed * 0.28) * 14;
+      const swayZ = Math.cos(this.villageViewElapsed * 0.22) * 8;
+      this.villageViewCamPos.lerp(
+        this._spCamPos.set(
+          this.villageViewTargetPos.x + swayX,
+          this.villageViewTargetPos.y,
+          this.villageViewTargetPos.z + swayZ
+        ),
+        0.06
+      );
+      this.villageViewLookAt.lerp(this.villageViewTargetLook, 0.075);
+      this.camera.position.copy(this.villageViewCamPos);
+      this.camera.lookAt(this.villageViewLookAt);
+      this.updateRoofOcclusion(
+        this.villageViewLookAt.x,
+        this.villageViewLookAt.y,
+        this.villageViewLookAt.z
+      );
+      return;
+    }
     if (this.cameraSystem.isFirstPerson()) {
       this.applyFirstPersonCamera(applyShake);
     } else {
@@ -11310,6 +11969,82 @@ export class RamayanaWorldEngine {
     this.emitHud();
   }
 
+  private formatEnemyTargetLabel(enemy: EnemyEntity): string {
+    if (enemy.isCommander) return 'Demon Commander';
+    switch (enemy.variant) {
+      case 'BOAR_DEMON':
+        return 'Boar Rakshasa';
+      case 'RABBIT_DEMON':
+        return 'Swift Demon';
+      case 'BRUTE_HUMAN':
+        return 'Asura Brute';
+      case 'SORCERER_HUMAN':
+        return 'Asura Sorcerer';
+      case 'SHADOW_GHOST':
+        return 'Shadow Spirit';
+      default:
+        return 'Enemy';
+    }
+  }
+
+  private updateAimTarget(): void {
+    if (!this.worldReady || this.seatedOnThrone || this.enemies.length === 0) {
+      this.currentAimTarget = null;
+      this.aimTargetEnemyId = null;
+      return;
+    }
+
+    const eyeX = this.camSmoothPos.x;
+    const eyeY = this.camSmoothPos.y;
+    const eyeZ = this.camSmoothPos.z;
+    let bestEnemy: EnemyEntity | null = null;
+    let bestScore = Infinity;
+    let bestScreenX = 50;
+    let bestScreenY = 50;
+    let bestDist = 0;
+
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.alive) continue;
+      const aimY = e.y + 1.3;
+      const dist = Math.hypot(e.x - eyeX, aimY - eyeY, e.z - eyeZ);
+      if (dist > 95 || dist < 0.8) continue;
+
+      this.aimProjScratch.set(e.x, aimY, e.z).project(this.camera);
+      if (this.aimProjScratch.z < -1 || this.aimProjScratch.z > 1) continue;
+      const ndcX = this.aimProjScratch.x;
+      const ndcY = this.aimProjScratch.y;
+      const rad = Math.hypot(ndcX, ndcY);
+      if (rad > 0.34) continue;
+
+      // Strongly favor enemy closest to center crosshair, lightly tie-break by distance
+      const score = rad + dist * 0.0018;
+      if (score < bestScore) {
+        bestScore = score;
+        bestEnemy = e;
+        bestScreenX = Math.max(8, Math.min(92, (ndcX * 0.5 + 0.5) * 100));
+        bestScreenY = Math.max(12, Math.min(86, (-ndcY * 0.5 + 0.5) * 100));
+        bestDist = dist;
+      }
+    }
+
+    if (!bestEnemy) {
+      this.currentAimTarget = null;
+      this.aimTargetEnemyId = null;
+      return;
+    }
+
+    this.aimTargetEnemyId = bestEnemy.id;
+    this.currentAimTarget = {
+      locked: true,
+      label: this.formatEnemyTargetLabel(bestEnemy),
+      distanceM: Math.round(bestDist),
+      screenX: Number(bestScreenX.toFixed(1)),
+      screenY: Number(bestScreenY.toFixed(1)),
+      hpPct: Math.max(0, Math.min(100, Math.round((bestEnemy.hp / Math.max(1, bestEnemy.maxHp)) * 100))),
+    };
+  }
+
   private resolveAimDirection(dirOut: THREE.Vector3): void {
     const cosP = Math.cos(this.camPitch);
     let dirX = -Math.sin(this.camYaw) * cosP;
@@ -11319,6 +12054,24 @@ export class RamayanaWorldEngine {
     const eyeX = this.camSmoothPos.x;
     const eyeY = this.camSmoothPos.y;
     const eyeZ = this.camSmoothPos.z;
+
+    // Prefer the enemy currently locked by the aiming reticle (up to 95 m)
+    if (this.aimTargetEnemyId) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const locked = this.enemies[i];
+        if (!locked.alive || locked.id !== this.aimTargetEnemyId) continue;
+        const dx = locked.x - eyeX;
+        const dy = locked.y + 1.3 - eyeY;
+        const dz = locked.z - eyeZ;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist >= 0.8 && dist <= 95) {
+          dirOut.set(dx / dist, dy / dist, dz / dist).normalize();
+          return;
+        }
+        break;
+      }
+    }
+
     let bestScore = 0.72;
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
@@ -11326,7 +12079,7 @@ export class RamayanaWorldEngine {
       const dy = enemy.y + 1.25 - eyeY;
       const dz = enemy.z - eyeZ;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist > 38 || dist < 0.5) continue;
+      if (dist > 45 || dist < 0.5) continue;
       const nx = dx / dist;
       const ny = dy / dist;
       const nz = dz / dist;
@@ -11574,7 +12327,11 @@ export class RamayanaWorldEngine {
     const profile = this.qualityManager.getProfile();
     const gY = groundHeightAt(hitX, hitZ);
     const dmgMult =
-      (p.stealthAmbush ? 2.0 : 1.0) * HERO_PROFILES[this.activeHeroId].attackDamageMultiplier;
+      (p.stealthAmbush ? 2.0 : 1.0) *
+      HERO_PROFILES[this.activeHeroId].attackDamageMultiplier *
+      (this.equippedTrainingWeapon
+        ? TRAINING_WEAPON_SPECS[this.equippedTrainingWeapon].damageMult
+        : 1.0);
 
     // Notify quest targets (Fire Bowls, Underwater Pearls, Brahmastra Stage 2 Seals)
     this.astraQuest?.onPlayerArrowHitPoint(hitX, hitY, hitZ, astraId);
@@ -12851,9 +13608,25 @@ export class RamayanaWorldEngine {
     armRightPitchOverride: number | null = null,
     armRightElbowOverride: number | null = null
   ): void {
-    const thighL = isRakshasa ? 0.48 : rig === this.ramRig ? 0.445 : 0.43;
-    const shinL = isRakshasa ? 0.4 : rig === this.ramRig ? 0.405 : 0.37;
-    const soleOffset = 0.08;
+    const npcAnat = rig.root.userData.npcAnatomy as NpcKinematicsMetrics | undefined;
+    const thighL = npcAnat
+      ? npcAnat.thighLen
+      : isRakshasa
+      ? 0.48
+      : rig === this.ramRig
+      ? 0.445
+      : 0.43;
+    const shinL = npcAnat
+      ? npcAnat.shinLen
+      : isRakshasa
+      ? 0.4
+      : rig === this.ramRig
+      ? 0.405
+      : 0.37;
+    const soleOffset = npcAnat ? npcAnat.soleOffset : 0.08;
+    const armSplay = npcAnat ? npcAnat.armRestSplayZ : 0.055;
+    const stepScale = npcAnat ? npcAnat.halfStepScale : 1.0;
+    const liftScale = npcAnat ? npcAnat.liftHeightScale : 1.0;
     const fullReach = thighL + shinL;
 
     let tLeftHip = 0.02;
@@ -12864,18 +13637,21 @@ export class RamayanaWorldEngine {
     let tRightAnkle = -0.04;
     let tLeftArm = isAiming ? -1.16 : -0.1;
     let tRightArm = isAiming ? -0.68 : 0.03;
+    let tLeftArmZ = isAiming ? -0.02 : -armSplay;
+    let tRightArmZ = isAiming ? 0.02 : armSplay;
     let tLeftElbow = isAiming ? -0.32 : -0.44;
     let tRightElbow = isAiming ? -1.24 : -0.22;
     let tTorsoRotX = 0;
     let tTorsoRotY = 0;
     let tTorsoRotZ = 0;
     let tHipY = baseHipY;
+    let tPleatRotX = -0.045;
 
     const crouchDrop = !isRakshasa && rig === this.ramRig ? Math.max(0, 0.93 - baseHipY) : 0;
 
     if (!isGrounded) {
-      solveTwoBoneLegIK(0.28, -(fullReach - 0.16), thighL, shinL, _ikScratchL);
-      solveTwoBoneLegIK(-0.22, -(fullReach - 0.14), thighL, shinL, _ikScratchR);
+      solveTwoBoneLegIK(0.28 * stepScale, -(fullReach - 0.16 * liftScale), thighL, shinL, _ikScratchL);
+      solveTwoBoneLegIK(-0.22 * stepScale, -(fullReach - 0.14 * liftScale), thighL, shinL, _ikScratchR);
       tLeftHip = _ikScratchL.hipPitch;
       tLeftKnee = _ikScratchL.kneeFlex;
       tLeftAnkle = -0.18;
@@ -12889,26 +13665,26 @@ export class RamayanaWorldEngine {
       tRightElbow = isAiming ? -1.15 : -0.58;
       tTorsoRotX = 0.06;
     } else if (moveIntensity > 0.04) {
-      const halfStepBase = sprint ? 0.58 : isRakshasa ? 0.44 : 0.44;
+      const halfStepBase = (sprint ? 0.58 : 0.44) * stepScale;
       const halfStep = halfStepBase * THREE.MathUtils.clamp(moveIntensity, 0.15, 1.0);
-      const liftH = (sprint ? 0.28 : 0.19) * THREE.MathUtils.clamp(moveIntensity, 0.2, 1.0);
+      const liftH = (sprint ? 0.28 : 0.19) * liftScale * THREE.MathUtils.clamp(moveIntensity, 0.2, 1.0);
 
       evalFootTargetInto(phase, halfStep, liftH, _footL);
       evalFootTargetInto(phase + Math.PI, halfStep, liftH, _footR);
 
       const maxChord = fullReach * 0.988 - crouchDrop * 0.65;
       const reqL = _footL.isStance
-        ? Math.sqrt(Math.max(0.16, maxChord * maxChord - _footL.z * _footL.z))
+        ? Math.sqrt(Math.max(0.08, maxChord * maxChord - _footL.z * _footL.z))
         : maxChord;
       const reqR = _footR.isStance
-        ? Math.sqrt(Math.max(0.16, maxChord * maxChord - _footR.z * _footR.z))
+        ? Math.sqrt(Math.max(0.08, maxChord * maxChord - _footR.z * _footR.z))
         : maxChord;
       const effReach = Math.min(reqL, reqR);
       const pelvisDrop = fullReach - effReach;
       const impactDip = rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0;
       tHipY = baseHipY - pelvisDrop - impactDip;
 
-      const hipClearance = Math.max(0.28, tHipY - soleOffset);
+      const hipClearance = Math.max(0.22, tHipY - soleOffset);
       solveTwoBoneLegIK(_footL.z, _footL.yLift - hipClearance, thighL, shinL, _ikScratchL);
       solveTwoBoneLegIK(_footR.z, _footR.yLift - hipClearance, thighL, shinL, _ikScratchR);
 
@@ -12942,13 +13718,16 @@ export class RamayanaWorldEngine {
         tLeftElbow = isAiming ? -0.32 : -0.48 - 0.22 * Math.max(0, -leftShoulder);
       }
 
+      // Gently lift front robe/saree pleat forward on stride so legs never clip through cloth
+      tPleatRotX = -0.055 - Math.abs(Math.sin(phase)) * (sprint ? 0.18 : 0.12) * moveIntensity;
+
       tTorsoRotY = Math.sin(phase) * (sprint ? 0.11 : 0.068) * moveIntensity;
       tTorsoRotX = (sprint ? 0.12 : 0.04) * moveIntensity + impactDip * 0.9;
       tTorsoRotZ = Math.cos(phase) * (sprint ? 0.032 : 0.018) * moveIntensity;
     } else {
-      const idleReach = Math.max(0.28, baseHipY - soleOffset - (rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0));
-      solveTwoBoneLegIK(0.035, -idleReach, thighL, shinL, _ikScratchL);
-      solveTwoBoneLegIK(-0.035, -idleReach, thighL, shinL, _ikScratchR);
+      const idleReach = Math.max(0.22, baseHipY - soleOffset - (rig === this.ramRig ? this.ramLandingImpact * 0.14 : 0));
+      solveTwoBoneLegIK(0.035 * stepScale, -idleReach, thighL, shinL, _ikScratchL);
+      solveTwoBoneLegIK(-0.035 * stepScale, -idleReach, thighL, shinL, _ikScratchR);
       tLeftHip = _ikScratchL.hipPitch;
       tLeftKnee = _ikScratchL.kneeFlex;
       tRightHip = _ikScratchR.hipPitch;
@@ -12977,15 +13756,15 @@ export class RamayanaWorldEngine {
       pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, 0, lam, dt);
       pose.leftArm = THREE.MathUtils.damp(pose.leftArm, tLeftArm, lam, dt);
       pose.rightArm = THREE.MathUtils.damp(pose.rightArm, tRightArm, lam, dt);
-      pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, 0, lam, dt);
-      pose.rightArmZ = THREE.MathUtils.damp(pose.rightArmZ, 0, lam, dt);
+      pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, tLeftArmZ, lam, dt);
+      pose.rightArmZ = THREE.MathUtils.damp(pose.rightArmZ, tRightArmZ, lam, dt);
       pose.leftElbow = THREE.MathUtils.damp(pose.leftElbow, tLeftElbow, lam, dt);
       pose.rightElbow = THREE.MathUtils.damp(pose.rightElbow, tRightElbow, lam, dt);
       pose.hipY = THREE.MathUtils.damp(pose.hipY, tHipY, lam, dt);
       pose.torsoRotX = THREE.MathUtils.damp(pose.torsoRotX, tTorsoRotX, lam, dt);
       pose.torsoRotY = THREE.MathUtils.damp(pose.torsoRotY, tTorsoRotY, lam, dt);
       pose.torsoRotZ = THREE.MathUtils.damp(pose.torsoRotZ, tTorsoRotZ, lam, dt);
-      pose.pleatRotX = THREE.MathUtils.damp(pose.pleatRotX, -0.045, lam, dt);
+      pose.pleatRotX = THREE.MathUtils.damp(pose.pleatRotX, tPleatRotX, lam, dt);
 
       rig.leftLeg.rotation.set(pose.leftHip, 0, pose.leftLegZ);
       rig.rightLeg.rotation.set(pose.rightHip, 0, pose.rightLegZ);
@@ -13010,14 +13789,15 @@ export class RamayanaWorldEngine {
       rig.rightKnee.rotation.x = tRightKnee;
       rig.leftAnkle.rotation.x = tLeftAnkle;
       rig.rightAnkle.rotation.x = tRightAnkle;
-      rig.leftArm.rotation.set(tLeftArm, 0, 0);
-      rig.rightArm.rotation.set(tRightArm, 0, 0);
+      rig.leftArm.rotation.set(tLeftArm, 0, tLeftArmZ);
+      rig.rightArm.rotation.set(tRightArm, 0, tRightArmZ);
       rig.leftElbow.rotation.x = tLeftElbow;
       rig.rightElbow.rotation.x = tRightElbow;
       rig.leftLeg.position.y = tHipY;
       rig.rightLeg.position.y = tHipY;
       rig.torso.position.y = tHipY;
       rig.torso.rotation.set(tTorsoRotX, tTorsoRotY, tTorsoRotZ);
+      if (rig.centerPleat) rig.centerPleat.rotation.x = tPleatRotX;
     }
   }
 
@@ -13196,9 +13976,17 @@ export class RamayanaWorldEngine {
     if (this.waterShaderUniforms) {
       this.waterShaderUniforms.uTime.value = elapsed;
     }
+    this.infiniteTerrain?.update(
+      this.villageViewActive ? this.villageViewTargetLook.x : this.playerX,
+      this.villageViewActive ? this.villageViewTargetLook.z : this.playerZ
+    );
+    this.infiniteRiver?.update(
+      this.villageViewActive ? this.villageViewTargetLook.z : this.playerZ
+    );
     if (this.waterfallShaderUniforms) {
       this.waterfallShaderUniforms.uTime.value = elapsed;
     }
+    this.mountainFountain?.update(elapsed);
     if (this.foliageWindUniforms) {
       this.foliageWindUniforms.uWindTime.value = elapsed;
     }
@@ -13464,6 +14252,30 @@ export class RamayanaWorldEngine {
               this.queueClientVehicleAction(nearMount.id, 'BOARD', openSeat);
             } else if (this.lanClient?.isHostingMatch()) {
               this.lanClient.sendWorldSnapshot(this.buildHostWorldSnapshot());
+            }
+          }
+        } else {
+          const nearStand = this.trainingWeaponsWorld?.findNearestStand(
+            this.playerX,
+            this.playerY,
+            this.playerZ,
+            3.8
+          );
+          if (nearStand) {
+            this.pickupNearbyTrainingWeapon();
+          } else if (
+            this.hanumanRescue?.isActive() &&
+            this.hanumanRescue.buildHudState(
+              this.playerX,
+              this.playerZ,
+              this.currentHanumanSizeScale
+            ).nearCaptivesCount > 0
+          ) {
+            this.liftNearbyCaptives();
+          } else {
+            const nearNpc = this.findNearestTalkableNpc(6.4);
+            if (nearNpc) {
+              this.triggerNpcSpeech(nearNpc, 'talk', true);
             }
           }
         }
@@ -14212,6 +15024,137 @@ export class RamayanaWorldEngine {
       }
     }
 
+    if (this.wildlifeSystem) {
+      const daylightNow = this.skyUniforms
+        ? Math.max(0, 1 - this.skyUniforms.uNightFactor.value)
+        : 1.0;
+      this.wildlifeSystem.update(
+        dt,
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ,
+        daylightNow,
+        (kind, vol) => {
+          if (this.brahmaSummonPhase !== 'IDLE') return;
+          if (kind === 'CHIRP') soundEngine.playBirdChirp(vol);
+          else if (kind === 'DOVE') soundEngine.playDoveCoo(vol);
+          else if (kind === 'PEACOCK') soundEngine.playPeacockCall(vol);
+          else soundEngine.playEagleCry(vol);
+        }
+      );
+    }
+
+    if (this.banyanSystem) {
+      this.banyanSystem.update(
+        dt,
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ
+      );
+    }
+
+    if (this.skyWaterfallIslands) {
+      this.skyWaterfallIslands.update(elapsed, this.playerX, this.playerZ);
+    }
+
+    // Animate giant wings & sweeping tail for playable or guardian King Sugriva
+    const animateSugrivaParts = (rig: CharacterRig | null, isAirborne: boolean, phaseOff: number) => {
+      if (!rig || !rig.root.visible) return;
+      const wings = rig.root.userData.sugrivaWings as { left: THREE.Group; right: THREE.Group } | undefined;
+      if (wings) {
+        const freq = isAirborne ? 5.6 : 1.7;
+        const amp = isAirborne ? 0.56 : 0.16;
+        const sweep = Math.sin(elapsed * freq + phaseOff) * amp;
+        wings.left.rotation.y = -0.18 + sweep;
+        wings.right.rotation.y = 0.18 - sweep;
+        wings.left.rotation.z = Math.sin(elapsed * freq * 0.5 + phaseOff) * (isAirborne ? 0.2 : 0.05);
+        wings.right.rotation.z = -wings.left.rotation.z;
+      }
+      const tail = rig.root.userData.sugrivaTail as THREE.Group | undefined;
+      if (tail) {
+        tail.rotation.y = Math.sin(elapsed * 2.1 + phaseOff) * 0.26;
+        tail.rotation.x = Math.cos(elapsed * 1.4 + phaseOff) * 0.1;
+      }
+    };
+    if (this.activeHeroId === 'SUGRIVA') {
+      animateSugrivaParts(this.ramRig, !this.grounded, 0);
+    }
+    animateSugrivaParts(this.sugrivaCompanionRig, false, 1.8);
+
+    if (this.trainingWeaponsWorld) {
+      this.trainingWeaponsWorld.update(elapsed, this.ownedTrainingWeapons);
+    }
+
+    // Smoothly scale Lord Hanuman's rig for Anima (0.36x) and Mahima (1.75x / 2.4x) Siddhi
+    const desiredSiddhiScale =
+      this.activeHeroId === 'HANUMAN' && this.hanumanRescue
+        ? this.hanumanRescue.getTargetScaleMultiplier()
+        : 1.0;
+    this.currentHanumanSizeScale = THREE.MathUtils.lerp(
+      this.currentHanumanSizeScale,
+      desiredSiddhiScale,
+      Math.min(1, dt * 5.2)
+    );
+    if (this.ramRig) {
+      this.ramRig.root.scale.setScalar(
+        HERO_PROFILES[this.activeHeroId].scale * this.currentHanumanSizeScale
+      );
+    }
+
+    if (this.hanumanRescue) {
+      const rescueEvents = this.hanumanRescue.update(
+        dt,
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ,
+        this.activeHeroId === 'HANUMAN'
+      );
+      if (rescueEvents.length > 0) {
+        for (let i = 0; i < rescueEvents.length; i++) {
+          const ev = rescueEvents[i];
+          this.showMountNotice(ev.message);
+          if (
+            ev.type === 'UNLOCK_ANIMA' ||
+            ev.type === 'UNLOCK_MAHIMA_1' ||
+            ev.type === 'UNLOCK_MAHIMA_2' ||
+            ev.type === 'MASTERY_COMPLETE' ||
+            ev.type === 'DELIVERED'
+          ) {
+            soundEngine.playAstraCollect();
+          } else {
+            soundEngine.playMissionChime();
+          }
+          this.astraVfx?.spawnSpriteBurst(
+            this.playerX,
+            this.playerY + 1.4,
+            this.playerZ,
+            20,
+            'GOLD',
+            2.2,
+            5.8,
+            0.8,
+            0.65,
+            this.qualityManager.getProfile().particleScale
+          );
+        }
+        this.emitHud();
+      }
+    }
+
+    // Update 3D pathfinding directional arrows & pulsing objective circle every frame
+    if (this.missionPathfinding) {
+      this.missionPathfinding.update(
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ,
+        this.resolveActiveGuidanceTarget()
+      );
+    }
+
     if (this.mountainFlora) {
       this.mountainFlora.update(elapsed);
       if (this.mountedChariotIndex === null && this.mountedAnimalIndex === null) {
@@ -14437,6 +15380,7 @@ export class RamayanaWorldEngine {
       this.brahmaSummonPhase === 'LIGHTNING_STRIKE';
     const showDrawnBow =
       !emptyHandsSummon &&
+      this.equippedTrainingWeapon === null &&
       (this.input.fireHeld || this.bowDrawHoldTimer > 0 || this.brahmaSummonPhase === 'AIM_READY' || this.brahmaSummonPhase === 'LOTUS_APPEAR');
     if (this.ramRig.bowGroup) this.ramRig.bowGroup.visible = showDrawnBow;
     this.syncRigVisibilityForPerspective(showDrawnBow);
@@ -14697,7 +15641,11 @@ export class RamayanaWorldEngine {
         p.mesh.position.set(hitX, hitY, hitZ);
 
         const dmgMult =
-          (p.stealthAmbush ? 2.0 : 1.0) * HERO_PROFILES[this.activeHeroId].attackDamageMultiplier;
+          (p.stealthAmbush ? 2.0 : 1.0) *
+          HERO_PROFILES[this.activeHeroId].attackDamageMultiplier *
+          (this.equippedTrainingWeapon
+            ? TRAINING_WEAPON_SPECS[this.equippedTrainingWeapon].damageMult
+            : 1.0);
         if (p.isRemoteVisualOnly) {
           this.resolveRemoteAstraVisualImpact(p, hitX, hitY, hitZ);
           this.poolManager.release(p.poolKey, p.mesh);
@@ -14931,7 +15879,10 @@ export class RamayanaWorldEngine {
             if (odx * odx + odz * odz <= aoeSq) {
               const dmg = Math.round(
                 (p.stealthAmbush ? 144 : profile.splashDamage) *
-                  HERO_PROFILES[this.activeHeroId].attackDamageMultiplier
+                  HERO_PROFILES[this.activeHeroId].attackDamageMultiplier *
+                  (this.equippedTrainingWeapon
+                    ? TRAINING_WEAPON_SPECS[this.equippedTrainingWeapon].damageMult
+                    : 1.0)
               );
               const killed = this.damageEnemy(other, dmg, 'CHAKRA');
               optimisticHits.push({
@@ -15115,7 +16066,9 @@ export class RamayanaWorldEngine {
               true,
               false,
               true,
-              e.variant === 'RABBIT_DEMON' ? 0.88 : 0.96,
+              e.variant === 'RABBIT_DEMON'
+                ? 0.88
+                : getHumanoidDemonAnatomy(e.variant).locomotionHipY,
               elapsed,
               dt,
               e.pose
@@ -15337,7 +16290,9 @@ export class RamayanaWorldEngine {
               true,
               false,
               true,
-              e.variant === 'RABBIT_DEMON' ? 0.88 : 0.96,
+              e.variant === 'RABBIT_DEMON'
+                ? 0.88
+                : getHumanoidDemonAnatomy(e.variant).locomotionHipY,
               elapsed,
               poseDt,
               e.pose,
@@ -15689,7 +16644,7 @@ export class RamayanaWorldEngine {
             true,
             false,
             true,
-            0.96,
+            getHumanoidDemonAnatomy(e.variant).locomotionHipY,
             elapsed,
             poseDt,
             e.pose,
@@ -15754,7 +16709,7 @@ export class RamayanaWorldEngine {
             true,
             false,
             true,
-            0.96,
+            getHumanoidDemonAnatomy(e.variant).locomotionHipY,
             elapsed,
             poseDt,
             e.pose,
@@ -16012,15 +16967,211 @@ export class RamayanaWorldEngine {
             true,
             false,
             false,
-            0.875,
+            getNpcAnatomyProfile(c.role).locomotionHipY,
             elapsed,
             poseDt,
             c.pose
           );
         }
+      } else if (c.role === 'CHILD' && c.playMode && c.playMode !== 'NONE') {
+        if (citDistSq > 11025) {
+          continue;
+        }
+        // Keep kids playfully active: Tag chasing in pairs + tree circling & joyful jumping
+        c.playTimer = (c.playTimer ?? 6) - dt;
+        const isTalking = (c.talkTimer ?? 0) > 0;
+        if (isTalking) {
+          c.talkTimer = Math.max(0, (c.talkTimer ?? 0) - dt);
+          const toPlayerYaw = Math.atan2(citPx - c.x, citPz - c.z);
+          c.yaw = dampAngle(c.yaw, toPlayerYaw, 10.0, dt);
+          const groundY = this.surfaceHeightAt(c.x, c.z, c.y);
+          c.y = THREE.MathUtils.damp(c.y, groundY + Math.abs(Math.sin(elapsed * 8.0 + ci)) * 0.22, 12.0, dt);
+          if (updateRigKin) {
+            const poseDt = Math.min(0.12, c.kinematicAccumDt);
+            c.kinematicAccumDt = 0;
+            this.applyArticulatedLocomotion(c.rig, elapsed * 5, 0.15, false, true, false, false, getNpcAnatomyProfile(c.role).locomotionHipY, elapsed, poseDt, c.pose);
+            c.rig.leftArm.rotation.x = -2.4 + Math.sin(elapsed * 12) * 0.28;
+            c.rig.rightArm.rotation.x = -2.4 - Math.sin(elapsed * 12) * 0.28;
+          }
+        } else if (
+          (c.playMode === 'TAG_CHASE' || c.playMode === 'TAG_RUN') &&
+          c.playPartnerIdx !== undefined &&
+          this.citizens[c.playPartnerIdx]
+        ) {
+          const partner = this.citizens[c.playPartnerIdx];
+          const pdx = partner.x - c.x;
+          const pdz = partner.z - c.z;
+          const pDist = Math.max(0.01, Math.hypot(pdx, pdz));
+          const homeDx = c.homeX - c.x;
+          const homeDz = c.homeZ - c.z;
+          const homeDist = Math.hypot(homeDx, homeDz);
+
+          let dirX = 0;
+          let dirZ = 0;
+          if (c.playMode === 'TAG_CHASE') {
+            dirX = pdx / pDist;
+            dirZ = pdz / pDist;
+            // Tag caught! Swap chaser/runner roles and giggle
+            if (pDist < 1.35 || c.playTimer <= 0) {
+              c.playMode = 'TAG_RUN';
+              partner.playMode = 'TAG_CHASE';
+              c.playTimer = 6.5 + Math.random() * 4.0;
+              partner.playTimer = c.playTimer;
+              if (citDistSq < 196 && performance.now() > (c.nextChildPlayVoiceMs ?? 0)) {
+                c.nextChildPlayVoiceMs = performance.now() + 18000;
+                this.triggerNpcSpeech(c, 'play', false);
+              }
+            }
+          } else {
+            // Runner zig-zags cheerfully around home zone so tag stays lively and grounded
+            const fleeX = -pdx / pDist;
+            const fleeZ = -pdz / pDist;
+            const pull = Math.min(1.0, homeDist / 10.5);
+            const curveX = -fleeZ * Math.sin(elapsed * 1.4 + ci) * 0.65;
+            const curveZ = fleeX * Math.sin(elapsed * 1.4 + ci) * 0.65;
+            const combX = fleeX * (1 - pull * 0.72) + (homeDx / Math.max(0.1, homeDist)) * pull * 0.8 + curveX;
+            const combZ = fleeZ * (1 - pull * 0.72) + (homeDz / Math.max(0.1, homeDist)) * pull * 0.8 + curveZ;
+            const combLen = Math.max(0.01, Math.hypot(combX, combZ));
+            dirX = combX / combLen;
+            dirZ = combZ / combLen;
+          }
+
+          const spd = c.playMode === 'TAG_CHASE' ? 3.85 : 3.55;
+          const nx = c.x + dirX * spd * dt;
+          const nz = c.z + dirZ * spd * dt;
+          c.yaw = dampAngle(c.yaw, Math.atan2(dirX, dirZ), 11.0, dt);
+          if (!isInRiverWater(nx, nz) && !isInsideStepwellBasin(nx, nz)) {
+            const curSurfY = this.surfaceHeightAt(c.x, c.z, c.y);
+            const res = this.moveSweptWithStaticCCD(c.x, c.z, nx, nz, 0.36, curSurfY, false, false);
+            const movedDist = Math.hypot(res.x - c.x, res.z - c.z);
+            c.x = res.x;
+            c.z = res.z;
+            c.walkPhase += (movedDist / 1.15) * Math.PI * 2;
+          }
+          const cGroundY = this.surfaceHeightAt(c.x, c.z, c.y);
+          const hop = Math.abs(Math.sin(c.walkPhase * 0.5)) * 0.09;
+          c.y = THREE.MathUtils.damp(c.y, cGroundY + hop, 14.0, dt);
+          if (updateRigKin) {
+            const poseDt = Math.min(0.12, c.kinematicAccumDt);
+            c.kinematicAccumDt = 0;
+            this.applyArticulatedLocomotion(c.rig, c.walkPhase, 0.92, true, true, false, false, getNpcAnatomyProfile(c.role).locomotionHipY, elapsed, poseDt, c.pose);
+            c.rig.leftArm.rotation.x -= 0.35;
+            c.rig.rightArm.rotation.x -= 0.35;
+          }
+        } else {
+          // TREE_CIRCLE & TREE_JUMP right around real Ayodhya shade trees
+          const tx = c.playTreeX ?? c.homeX;
+          const tz = c.playTreeZ ?? c.homeZ;
+          if (c.playTimer <= 0) {
+            c.playMode = c.playMode === 'TREE_CIRCLE' ? 'TREE_JUMP' : 'TREE_CIRCLE';
+            c.playTimer = 4.5 + Math.random() * 4.5;
+            if (citDistSq < 196 && performance.now() > (c.nextChildPlayVoiceMs ?? 0)) {
+              c.nextChildPlayVoiceMs = performance.now() + 20000;
+              this.triggerNpcSpeech(c, 'play', false);
+            }
+          }
+          const groundY = this.surfaceHeightAt(c.x, c.z, c.y);
+          if (c.playMode === 'TREE_CIRCLE') {
+            c.playAngle = (c.playAngle ?? 0) + dt * 1.18;
+            const radius = 3.2;
+            const gx = tx + Math.cos(c.playAngle) * radius;
+            const gz = tz + Math.sin(c.playAngle) * radius;
+            const tdx = gx - c.x;
+            const tdz = gz - c.z;
+            const tLen = Math.max(0.01, Math.hypot(tdx, tdz));
+            c.yaw = dampAngle(c.yaw, Math.atan2(tdx / tLen, tdz / tLen), 10.0, dt);
+            const spd = 2.95;
+            const nx = c.x + (tdx / tLen) * spd * dt;
+            const nz = c.z + (tdz / tLen) * spd * dt;
+            if (!isInRiverWater(nx, nz) && !isInsideStepwellBasin(nx, nz)) {
+              const res = this.moveSweptWithStaticCCD(c.x, c.z, nx, nz, 0.36, groundY, false, false);
+              const moved = Math.hypot(res.x - c.x, res.z - c.z);
+              c.x = res.x;
+              c.z = res.z;
+              c.walkPhase += (moved / 1.1) * Math.PI * 2;
+            }
+            c.y = THREE.MathUtils.damp(c.y, groundY + Math.abs(Math.sin(elapsed * 7.5 + ci)) * 0.14, 13.0, dt);
+            if (updateRigKin) {
+              const poseDt = Math.min(0.12, c.kinematicAccumDt);
+              c.kinematicAccumDt = 0;
+              this.applyArticulatedLocomotion(c.rig, c.walkPhase, 0.78, true, true, false, false, getNpcAnatomyProfile(c.role).locomotionHipY, elapsed, poseDt, c.pose);
+            }
+          } else {
+            // TREE_JUMP: face tree or hero and jump up happily laughing & waving
+            const faceYaw = Math.atan2(tx - c.x, tz - c.z);
+            c.yaw = dampAngle(c.yaw, faceYaw, 8.0, dt);
+            const jumpY = Math.max(0, Math.sin(elapsed * 7.2 + ci * 1.3)) * 0.42;
+            c.y = THREE.MathUtils.damp(c.y, groundY + jumpY, 16.0, dt);
+            if (updateRigKin) {
+              const poseDt = Math.min(0.12, c.kinematicAccumDt);
+              c.kinematicAccumDt = 0;
+              const prevLA = c.pose.leftArm;
+              const prevRA = c.pose.rightArm;
+              const prevLAZ = c.pose.leftArmZ;
+              const prevRAZ = c.pose.rightArmZ;
+              const prevLE = c.pose.leftElbow;
+              const prevRE = c.pose.rightElbow;
+              this.applyArticulatedLocomotion(c.rig, elapsed * 4, 0.25, false, true, false, false, getNpcAnatomyProfile(c.role).locomotionHipY, elapsed, poseDt, c.pose);
+              const waveLam = 14;
+              c.pose.leftArm = THREE.MathUtils.damp(prevLA, -2.65 + Math.sin(elapsed * 10 + ci) * 0.25, waveLam, poseDt);
+              c.pose.rightArm = THREE.MathUtils.damp(prevRA, -2.65 - Math.sin(elapsed * 10 + ci) * 0.25, waveLam, poseDt);
+              c.pose.leftArmZ = THREE.MathUtils.damp(prevLAZ, -0.18, waveLam, poseDt);
+              c.pose.rightArmZ = THREE.MathUtils.damp(prevRAZ, 0.18, waveLam, poseDt);
+              c.pose.leftElbow = THREE.MathUtils.damp(prevLE, -0.25, waveLam, poseDt);
+              c.pose.rightElbow = THREE.MathUtils.damp(prevRE, -0.25, waveLam, poseDt);
+              c.rig.leftArm.rotation.set(c.pose.leftArm, 0, c.pose.leftArmZ);
+              c.rig.rightArm.rotation.set(c.pose.rightArm, 0, c.pose.rightArmZ);
+              c.rig.leftElbow.rotation.x = c.pose.leftElbow;
+              c.rig.rightElbow.rotation.x = c.pose.rightElbow;
+            }
+          }
+        }
       } else {
         // Strict Baked Navigation Mesh Patrol + Distance-LOD Kinematics
         if (citDistSq > 11025) {
+          continue;
+        }
+        const isTalking = (c.talkTimer ?? 0) > 0;
+        if (isTalking) {
+          c.talkTimer = Math.max(0, (c.talkTimer ?? 0) - dt);
+          const toPlayerYaw = Math.atan2(citPx - c.x, citPz - c.z);
+          c.yaw = dampAngle(c.yaw, toPlayerYaw, 9.0, dt);
+          c.y = THREE.MathUtils.damp(c.y, this.surfaceHeightAt(c.x, c.z, c.y), 12.0, dt);
+          if (updateRigKin) {
+            const poseDt = Math.min(0.12, c.kinematicAccumDt);
+            c.kinematicAccumDt = 0;
+            const prevLA = c.pose.leftArm;
+            const prevRA = c.pose.rightArm;
+            const prevLAZ = c.pose.leftArmZ;
+            const prevRAZ = c.pose.rightArmZ;
+            const prevLE = c.pose.leftElbow;
+            const prevRE = c.pose.rightElbow;
+            this.applyArticulatedLocomotion(
+              c.rig,
+              c.walkPhase,
+              0,
+              false,
+              true,
+              false,
+              false,
+              getNpcAnatomyProfile(c.role).locomotionHipY,
+              elapsed,
+              poseDt,
+              c.pose
+            );
+            // Smoothly damp into traditional Namaste hand gesture with clean torso/pallu clearance
+            const namLam = 12;
+            c.pose.leftArm = THREE.MathUtils.damp(prevLA, -0.82, namLam, poseDt);
+            c.pose.rightArm = THREE.MathUtils.damp(prevRA, -0.82, namLam, poseDt);
+            c.pose.leftArmZ = THREE.MathUtils.damp(prevLAZ, 0.16, namLam, poseDt);
+            c.pose.rightArmZ = THREE.MathUtils.damp(prevRAZ, -0.16, namLam, poseDt);
+            c.pose.leftElbow = THREE.MathUtils.damp(prevLE, -0.95, namLam, poseDt);
+            c.pose.rightElbow = THREE.MathUtils.damp(prevRE, -0.95, namLam, poseDt);
+            c.rig.leftArm.rotation.set(c.pose.leftArm, 0, c.pose.leftArmZ);
+            c.rig.rightArm.rotation.set(c.pose.rightArm, 0, c.pose.rightArmZ);
+            c.rig.leftElbow.rotation.x = c.pose.leftElbow;
+            c.rig.rightElbow.rotation.x = c.pose.rightElbow;
+          }
           continue;
         }
         c.patrolTimer -= dt;
@@ -16117,7 +17268,7 @@ export class RamayanaWorldEngine {
               true,
               false,
               false,
-              0.875,
+              getNpcAnatomyProfile(c.role).locomotionHipY,
               elapsed,
               poseDt,
               c.pose
@@ -16125,6 +17276,10 @@ export class RamayanaWorldEngine {
           }
         }
       }
+    }
+    this.updateNpcAutoGreet();
+    if (this.npcCaption && performance.now() > this.npcCaption.expiresAtMs) {
+      this.npcCaption = null;
     }
     if (this.ascensionActive && allCouncilSeated) {
       this.ascensionCompleted = true;
@@ -17352,9 +18507,9 @@ export class RamayanaWorldEngine {
     this.nightFactor = 1.0 - this.daylightFactor;
     const moonStrength = THREE.MathUtils.smoothstep(_moonDir.y, -0.04, 0.24) * this.nightFactor;
 
-    // Adaptive ACES exposure boost at night/twilight for visible, high-contrast mountain silhouettes, hero & valleys
+    // Adaptive ACES exposure boost keeping day, dusk, and night bright, crisp, and easy to read
     this.renderer.toneMappingExposure =
-      THREE.MathUtils.lerp(1.06, 1.42, this.nightFactor) + twilight * 0.08;
+      THREE.MathUtils.lerp(1.26, 1.72, this.nightFactor) + twilight * 0.12;
 
     if (this.sunDisc) {
       this.sunDisc.position.set(
@@ -17434,7 +18589,7 @@ export class RamayanaWorldEngine {
       this.scene.fog = null;
     }
 
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.34, 0.66, this.nightFactor);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.52, 1.08, this.nightFactor);
 
     // Biome-aware dynamic ground light bounce & Spherical Harmonics L0/L1 Global Illumination probe
     const inWater = isInRiverWater(this.playerX, this.playerZ) || isInsideStepwellBasin(this.playerX, this.playerZ);
@@ -17454,17 +18609,17 @@ export class RamayanaWorldEngine {
     if (twilight > 0.05) {
       _tmpBounce.lerp(_colKeySunset, twilight * 0.35);
     }
-    _tmpBounce.multiplyScalar(THREE.MathUtils.lerp(1.0, 0.48, this.nightFactor));
+    _tmpBounce.multiplyScalar(THREE.MathUtils.lerp(1.0, 0.72, this.nightFactor));
 
     this.bounceLight.color.copy(_tmpBounce);
     this.bounceLight.position.set(this.playerX, this.playerY - 18, this.playerZ);
     this.bounceLight.target.position.set(this.playerX, this.playerY + 4, this.playerZ);
-    this.bounceLight.intensity = THREE.MathUtils.lerp(0.48, 0.36, this.nightFactor);
+    this.bounceLight.intensity = THREE.MathUtils.lerp(0.62, 0.58, this.nightFactor);
 
     const sh = this.giLightProbe.sh;
     sh.zero();
-    _tmpSkySample.copy(_tmpSkyZ).multiplyScalar(THREE.MathUtils.lerp(0.55, 0.38, this.nightFactor));
-    _tmpHorizonSample.copy(_tmpSkyH).multiplyScalar(THREE.MathUtils.lerp(0.45, 0.34, this.nightFactor));
+    _tmpSkySample.copy(_tmpSkyZ).multiplyScalar(THREE.MathUtils.lerp(0.62, 0.52, this.nightFactor));
+    _tmpHorizonSample.copy(_tmpSkyH).multiplyScalar(THREE.MathUtils.lerp(0.54, 0.48, this.nightFactor));
     sh.coefficients[0].set(
       _tmpHorizonSample.r + _tmpBounce.r * 0.42,
       _tmpHorizonSample.g + _tmpBounce.g * 0.42,
@@ -17480,7 +18635,7 @@ export class RamayanaWorldEngine {
       (_tmpSkySample.g + _tmpBounce.g) * 0.28,
       (_tmpSkySample.b + _tmpBounce.b) * 0.28
     );
-    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.68, 0.64, this.nightFactor);
+    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.84, 0.86, this.nightFactor);
 
     this.hemiLight.color
       .copy(_colHemiDay)
@@ -17488,21 +18643,21 @@ export class RamayanaWorldEngine {
       .lerp(_colHemiAsh, ashT);
     this.hemiLight.groundColor
       .copy(_tmpBounce)
-      .lerp(_colGroundNight, this.nightFactor * 0.45);
+      .lerp(_colGroundNight, this.nightFactor * 0.35);
     this.hemiLight.intensity =
-      THREE.MathUtils.lerp(0.96, 0.72, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.78, ashT);
+      THREE.MathUtils.lerp(1.38, 1.22, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.92, ashT);
 
     this.rimLight.color.setHex(0xd4e6ff).lerp(_colKeyMoon, this.nightFactor);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.82, 1.08, this.nightFactor);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.95, 1.28, this.nightFactor);
 
     if (sunStrength >= moonStrength) {
       _shadowDir.set(_sunDir.x, Math.max(0.11, _sunDir.y), _sunDir.z).normalize();
       this.keyLight.color.copy(_colKeyDay).lerp(_colKeySunset, twilight * 0.78).lerp(_colKeyAsh, ashT);
-      this.keyLight.intensity = THREE.MathUtils.lerp(2.25, 1.48, ashT) * sunStrength;
+      this.keyLight.intensity = THREE.MathUtils.lerp(2.55, 1.95, ashT) * sunStrength;
     } else {
       _shadowDir.set(_moonDir.x, Math.max(0.14, _moonDir.y), _moonDir.z).normalize();
-      this.keyLight.color.copy(_colKeyMoon).lerp(_colKeyAsh, ashT * 0.5);
-      this.keyLight.intensity = 1.52 * Math.max(moonStrength, this.nightFactor * 0.74);
+      this.keyLight.color.copy(_colKeyMoon).lerp(_colKeyAsh, ashT * 0.4);
+      this.keyLight.intensity = 2.05 * Math.max(moonStrength, this.nightFactor * 0.88);
     }
 
     // Snap directional shadow camera target to world shadow-texel grid to prevent shimmering on edges
@@ -17529,17 +18684,17 @@ export class RamayanaWorldEngine {
       _v2.z + _shadowDir.z * 72
     );
 
-    // 3. Stage 3 Shadow Gauntlet & Brahmastra Summon Storm Darkening Override
+    // 3. Stage 3 Shadow Gauntlet & Brahmastra Summon Storm (gentle mood tint keeping visibility high)
     const darkBlend = Math.max(this.astraQuest?.darknessOverride ?? 0, this.brahmaCycloneMood);
     if (darkBlend > 0.01) {
       if (this.skyUniforms) {
-        this.skyUniforms.uHorizonColor.value.lerp(_colSkyHNight, darkBlend * 0.9);
-        this.skyUniforms.uMidColor.value.lerp(_colSkyMNight, darkBlend * 0.92);
-        this.skyUniforms.uZenithColor.value.lerp(_colSkyZNight, darkBlend * 0.95);
+        this.skyUniforms.uHorizonColor.value.lerp(_colSkyHNight, darkBlend * 0.55);
+        this.skyUniforms.uMidColor.value.lerp(_colSkyMNight, darkBlend * 0.6);
+        this.skyUniforms.uZenithColor.value.lerp(_colSkyZNight, darkBlend * 0.65);
       }
-      if (bg) bg.lerp(_colNightMist, darkBlend * 0.92);
-      this.keyLight.intensity *= 1 - darkBlend * 0.78;
-      this.hemiLight.intensity *= 1 - darkBlend * 0.65;
+      if (bg) bg.lerp(_colNightMist, darkBlend * 0.55);
+      this.keyLight.intensity *= 1 - darkBlend * 0.32;
+      this.hemiLight.intensity *= 1 - darkBlend * 0.25;
     }
   }
 
@@ -17887,6 +19042,17 @@ export class RamayanaWorldEngine {
       promptHint = 'Hanuman Garh Royal Bedroom — Giant King-Size Canopy Bed ahead';
     } else if (this.cherryEatProgress > 0.01) {
       promptHint = `Eating Mountain Cherry… ${(this.cherryEatProgress * 2).toFixed(1)}s / 2.0s (Restores 100% Energy + Boost)`;
+    } else if (
+      this.mountedChariotIndex === null &&
+      this.mountedAnimalIndex === null &&
+      !this.seatedOnThrone &&
+      !this.isFlying
+    ) {
+      const talkNpc = this.findNearestTalkableNpc(5.8);
+      if (talkNpc) {
+        const persona = NPC_VOICE_PERSONAS[talkNpc.role];
+        promptHint = `${persona.speakerLabel} — Press E to talk (Hindi)`;
+      }
     }
 
     const hpVal = Math.round(this.hp);
@@ -17934,7 +19100,109 @@ export class RamayanaWorldEngine {
     const energyVal = Math.round(this.energy);
     const boostSecVal = Math.ceil(this.staminaBoostTimer);
     const cherryPctVal = Math.round(this.cherryEatProgress * 20);
-    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
+    this.updateAimTarget();
+    const aimTarget = this.currentAimTarget;
+    const aimKey = aimTarget
+      ? `${aimTarget.label}:${aimTarget.distanceM}:${Math.round(aimTarget.screenX)}:${Math.round(aimTarget.screenY)}:${aimTarget.hpPct}`
+      : '';
+    const nearWeaponStand =
+      this.mountedChariotIndex === null &&
+      this.mountedAnimalIndex === null &&
+      !this.seatedOnThrone
+        ? this.trainingWeaponsWorld?.findNearestStand(
+            this.playerX,
+            this.playerY,
+            this.playerZ,
+            3.8
+          ) ?? null
+        : null;
+    const trainingWeaponsHud: TrainingWeaponHudState = {
+      ownedWeapons: Array.from(this.ownedTrainingWeapons),
+      equippedWeapon: this.equippedTrainingWeapon,
+      nearbyWeapon: nearWeaponStand
+        ? {
+            id: nearWeaponStand.id,
+            name: TRAINING_WEAPON_SPECS[nearWeaponStand.id].name,
+            accentHex: TRAINING_WEAPON_SPECS[nearWeaponStand.id].accentHex,
+            damageMult: TRAINING_WEAPON_SPECS[nearWeaponStand.id].damageMult,
+            alreadyOwned: this.ownedTrainingWeapons.has(nearWeaponStand.id),
+          }
+        : null,
+    };
+    const wKey = `${trainingWeaponsHud.ownedWeapons.join(',')}|${trainingWeaponsHud.equippedWeapon ?? ''}|${trainingWeaponsHud.nearbyWeapon?.id ?? ''}`;
+    const hanumanSiddhiHud: HanumanSiddhiHudState = this.hanumanRescue
+      ? this.hanumanRescue.buildHudState(
+          this.playerX,
+          this.playerZ,
+          this.currentHanumanSizeScale
+        )
+      : {
+          missionActive: false,
+          missionStage: 1,
+          missionTitle: 'Rescue of the 50 Captives',
+          missionHint: '',
+          rescuedCount: 0,
+          totalCaptives: 50,
+          carryingCount: 0,
+          carryCap: 10,
+          nearCaptivesCount: 0,
+          gatesPassed: 0,
+          totalGates: 3,
+          bouldersSmashed: 0,
+          totalBoulders: 3,
+          animaUnlocked: false,
+          mahimaUnlocked: false,
+          mahimaLevel: 0,
+          masterUnlocked: false,
+          sizeMode: 'NORMAL',
+          currentScale: 1,
+          atDemonVillage: false,
+        };
+    const hsKey = `${hanumanSiddhiHud.missionActive ? 1 : 0}|${hanumanSiddhiHud.missionStage}|${hanumanSiddhiHud.rescuedCount}|${hanumanSiddhiHud.carryingCount}|${hanumanSiddhiHud.nearCaptivesCount}|${hanumanSiddhiHud.gatesPassed}|${hanumanSiddhiHud.bouldersSmashed}|${hanumanSiddhiHud.sizeMode}|${hanumanSiddhiHud.currentScale}|${hanumanSiddhiHud.atDemonVillage ? 1 : 0}`;
+    const activeGuideRaw = this.resolveActiveGuidanceTarget();
+    let missionGuideHud: MissionGuideHudState | null = null;
+    if (activeGuideRaw) {
+      const gdx = activeGuideRaw.x - this.playerX;
+      const gdz = activeGuideRaw.z - this.playerZ;
+      const gDist = Math.hypot(gdx, gdz);
+      const fwdX = -Math.sin(this.camYaw);
+      const fwdZ = -Math.cos(this.camYaw);
+      const rightX = Math.cos(this.camYaw);
+      const rightZ = -Math.sin(this.camYaw);
+      const fwdDot = gdx * fwdX + gdz * fwdZ;
+      const rightDot = gdx * rightX + gdz * rightZ;
+      const relDeg = Math.atan2(rightDot, fwdDot) * (180 / Math.PI);
+      const arrived = gDist <= activeGuideRaw.arrivalRadius + 1.5;
+      let quickAction: MissionGuideHudState['quickAction'] = 'NONE';
+      if (arrived) {
+        if (activeGuideRaw.missionId === 'sundara_rescue_50' && !activeGuideRaw.isDeliverMode) {
+          quickAction = 'LIFT';
+        } else if (activeGuideRaw.missionId === 'sundara_anima_gates') {
+          quickAction = 'ANIMA';
+        } else if (activeGuideRaw.missionId === 'sundara_mahima_boulders') {
+          quickAction = 'MAHIMA';
+        } else if (activeGuideRaw.missionId === 'mission_sabha') {
+          quickAction = 'INTERACT';
+        }
+      }
+      missionGuideHud = {
+        missionId: activeGuideRaw.missionId,
+        targetX: activeGuideRaw.x,
+        targetZ: activeGuideRaw.z,
+        distanceM: Math.round(gDist),
+        relativeAngleDeg: Math.round(relDeg),
+        arrived,
+        arrivalRadius: activeGuideRaw.arrivalRadius,
+        accentHex: `#${activeGuideRaw.colorHex.toString(16).padStart(6, '0')}`,
+        isDeliverMode: Boolean(activeGuideRaw.isDeliverMode),
+        quickAction,
+      };
+    }
+    const mgKey = missionGuideHud
+      ? `${missionGuideHud.missionId}|${missionGuideHud.distanceM}|${Math.round(missionGuideHud.relativeAngleDeg / 6)}|${missionGuideHud.arrived ? 1 : 0}|${missionGuideHud.isDeliverMode ? 1 : 0}|${missionGuideHud.quickAction}`
+      : '';
+    const npcCapKey = this.npcCaption ? `${this.npcCaption.speakerLabel}:${this.npcCaption.hindiText}` : '';
+    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${npcCapKey}|${aimKey}|${wKey}|${hsKey}|${mgKey}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
     if (hudKey === this.lastHudKey) {
       return;
     }
@@ -18028,6 +19296,11 @@ export class RamayanaWorldEngine {
       astraQuest: questHud,
       astraUnlockPopup: unlockPopup,
       enemySummonWarning,
+      npcCaption: this.npcCaption,
+      aimTarget: this.currentAimTarget,
+      trainingWeapons: trainingWeaponsHud,
+      hanumanSiddhi: hanumanSiddhiHud,
+      missionGuide: missionGuideHud,
       showStoryIntro: this.showStoryIntro,
       activeHeroId: this.activeHeroId,
       isFlying: this.isFlying,
@@ -18035,6 +19308,66 @@ export class RamayanaWorldEngine {
       heroAbilityMaxCooldown: this.heroAbilityMaxCooldown,
       cameraPerspective: camPersp,
     });
+  }
+
+  private findNearestTalkableNpc(maxDist: number): CitizenEntity | null {
+    let best: CitizenEntity | null = null;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.citizens.length; i++) {
+      const c = this.citizens[i];
+      if (Math.abs(c.y - this.playerY) > 3.2) continue;
+      const dx = c.x - this.playerX;
+      const dz = c.z - this.playerZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  private triggerNpcSpeech(
+    npc: CitizenEntity,
+    kind: NpcVoiceLineKind,
+    forceInterrupt: boolean
+  ): void {
+    const line = pickNpcVoiceLine(npc.role, kind, npc.lastLineId ?? null);
+    npc.lastLineId = line.id;
+    npc.talkTimer = Math.max(npc.talkTimer ?? 0, kind === 'play' ? 1.8 : 3.2);
+    const dist = Math.hypot(npc.x - this.playerX, npc.z - this.playerZ);
+    const vol = forceInterrupt ? 1.0 : Math.max(0.35, Math.min(0.95, 1.0 - dist / 16));
+    soundEngine.playNpcHindiVoice(line, vol, forceInterrupt, () => {
+      this.npcCaption = {
+        speakerLabel: line.speakerLabel,
+        hindiText: line.hindiText,
+        role: line.role,
+        expiresAtMs: performance.now() + 4200,
+      };
+      this.emitHud();
+    });
+  }
+
+  private updateNpcAutoGreet(): void {
+    if (
+      this.seatedOnThrone ||
+      this.isFlying ||
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.brahmaSummonPhase !== 'IDLE'
+    ) {
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs < this.nextNpcAutoGreetMs) return;
+
+    const near = this.findNearestTalkableNpc(7.5);
+    if (!near) return;
+    if (nowMs < (near.nextGreetMs ?? 0)) return;
+
+    near.nextGreetMs = nowMs + 28000;
+    this.nextNpcAutoGreetMs = nowMs + 7500;
+    this.triggerNpcSpeech(near, 'greet', false);
   }
 
   private afterDraw(cb: () => void): void {

@@ -30,6 +30,7 @@ export interface HeroProfileConfig {
 
 export const PLAYABLE_HERO_ORDER: readonly PlayableHeroId[] = [
   'HANUMAN',
+  'SUGRIVA',
   'RAM',
   'LAKSHMAN',
   'BHARAT',
@@ -148,11 +149,44 @@ export const HERO_PROFILES: Record<PlayableHeroId, HeroProfileConfig> = {
     speedRating: 76,
     defenseRating: 95,
   },
+  SUGRIVA: {
+    id: 'SUGRIVA',
+    name: 'King Sugriva',
+    sanskritTitle: 'Kishkindha Pati · Surya-Putra',
+    accentHex: '#F59E0B',
+    badgeBgHex: '#2E1E0B',
+    maxHp: 420,
+    maxPrana: 165,
+    walkSpeed: 12.2,
+    sprintSpeed: 19.6,
+    flySpeed: 30.0,
+    canFly: true,
+    jumpVelocity: 14.2,
+    scale: 1.28,
+    weaponLabel: 'Mighty Clawed Gauntlets & Sun Gada',
+    specialName: 'Garuda-Wing Tempest Slam',
+    specialShort: 'Tempest',
+    specialCooldownSec: 3.0,
+    specialDamage: 295,
+    attackDamageMultiplier: 1.65,
+    damageResistance: 0.42,
+    pranaRegenMultiplier: 1.55,
+    specialDescription:
+      'Sweeps colossal golden-crimson wings, broad chest, thick tail, and giant clawed paws in a fierce Kishkindha storm strike.',
+    powerRating: 96,
+    speedRating: 96,
+    defenseRating: 92,
+  },
 };
 
 export function normalizeHeroId(rawHeroId?: string | null): PlayableHeroId {
   const upper = (rawHeroId ?? '').toUpperCase();
-  if (upper === 'HANUMAN' || upper === 'LAKSHMAN' || upper === 'BHARAT') {
+  if (
+    upper === 'HANUMAN' ||
+    upper === 'LAKSHMAN' ||
+    upper === 'BHARAT' ||
+    upper === 'SUGRIVA'
+  ) {
     return upper;
   }
   return 'RAM';

@@ -23,21 +23,39 @@ import {
 } from './engine/LanMultiplayerClient';
 import { RamayanaWorldEngine } from './engine/RamayanaWorldEngine';
 import { AstraInventoryUI } from './components/AstraInventoryUI';
+import { BooksModal } from './components/BooksModal';
+import { TrainingWeaponsUI } from './components/TrainingWeaponsUI';
+import { HanumanSiddhiHUD } from './components/HanumanSiddhiHUD';
+import { MissionGuidanceHUD } from './components/MissionGuidanceHUD';
+import { LanguageSelector } from './components/LanguageSelector';
+import { WorldMapOverlay, type WorldMapLandmark } from './components/WorldMapOverlay';
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
+import {
+  loadSelectedBookId,
+  RAMAYANA_BOOK_BY_ID,
+  saveSelectedBookId,
+  type RamayanaBookId,
+} from './shared/ramayanaBooks';
 import {
   AstraId,
   AstraInventoryEntry,
   AstraPickupToast,
+  HanumanSizeMode,
   NearbyAstraPickup,
   PlayableHeroId,
   PlayMode,
   QualityMode,
+  TrainingWeaponId,
   WorldHudSnapshot,
 } from './types/world';
 import { soundEngine } from './utils/audio';
 import {
+  ControlId,
   ControlLayoutMap,
   getViewportDimensions,
   loadControlLayout,
+  resolveControlOverlaps,
+  saveControlLayout,
 } from './utils/controlLayout';
 
 const INITIAL_HUD: WorldHudSnapshot = {
@@ -130,6 +148,36 @@ const INITIAL_HUD: WorldHudSnapshot = {
   },
   astraUnlockPopup: null,
   enemySummonWarning: null,
+  npcCaption: null,
+  aimTarget: null,
+  trainingWeapons: {
+    ownedWeapons: [],
+    equippedWeapon: null,
+    nearbyWeapon: null,
+  },
+  hanumanSiddhi: {
+    missionActive: false,
+    missionStage: 1,
+    missionTitle: 'Rescue of the 50 Captives',
+    missionHint: '',
+    rescuedCount: 0,
+    totalCaptives: 50,
+    carryingCount: 0,
+    carryCap: 10,
+    nearCaptivesCount: 0,
+    gatesPassed: 0,
+    totalGates: 3,
+    bouldersSmashed: 0,
+    totalBoulders: 3,
+    animaUnlocked: false,
+    mahimaUnlocked: false,
+    mahimaLevel: 0,
+    masterUnlocked: false,
+    sizeMode: 'NORMAL',
+    currentScale: 1,
+    atDemonVillage: false,
+  },
+  missionGuide: null,
   showStoryIntro: false,
   activeHeroId: 'RAM',
   isFlying: false,
@@ -175,6 +223,15 @@ function tryLockLandscapeOrientation(): void {
 }
 
 export default function App() {
+  return (
+    <LanguageProvider>
+      <AppInner />
+    </LanguageProvider>
+  );
+}
+
+function AppInner() {
+  const { t } = useLanguage();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RamayanaWorldEngine | null>(null);
@@ -203,6 +260,20 @@ export default function App() {
   const [astraBagOpen, setAstraBagOpen] = useState(false);
   const astraBagOpenRef = useRef(false);
   astraBagOpenRef.current = astraBagOpen;
+  const [weaponDrawerOpen, setWeaponDrawerOpen] = useState(false);
+  const [booksModalOpen, setBooksModalOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const worldMapOpenRef = useRef(false);
+  worldMapOpenRef.current = worldMapOpen;
+  const [villageViewActive, setVillageViewActive] = useState(false);
+  const [villageViewLabel, setVillageViewLabel] = useState('Ayodhya Village');
+  const [selectedBookId, setSelectedBookId] = useState<RamayanaBookId>(() =>
+    loadSelectedBookId()
+  );
+  const handleSelectBook = useCallback((id: RamayanaBookId) => {
+    setSelectedBookId(id);
+    saveSelectedBookId(id);
+  }, []);
   const astraToastTimerRef = useRef<number | null>(null);
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [touchSprint, setTouchSprint] = useState(false);
@@ -218,6 +289,22 @@ export default function App() {
   const [customizingControls, setCustomizingControls] = useState(false);
   const customizingControlsRef = useRef(false);
   customizingControlsRef.current = customizingControls;
+  const [moveControlsActive, setMoveControlsActive] = useState(false);
+  const handleToggleMoveControls = useCallback(() => {
+    setMoveControlsActive((prev) => !prev);
+  }, []);
+  const handleMoveControl = useCallback((id: ControlId, nx: number, ny: number) => {
+    setControlLayout((prev) => {
+      const vp = viewportRef.current;
+      const updated: ControlLayoutMap = {
+        ...prev,
+        [id]: { ...prev[id], nx, ny },
+      };
+      const resolved = resolveControlOverlaps(updated, id, vp.w, vp.h);
+      saveControlLayout(resolved);
+      return resolved;
+    });
+  }, []);
   const [showPerfStats, setShowPerfStats] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SHOW_FPS_STORAGE_KEY) === '1';
@@ -484,6 +571,12 @@ export default function App() {
       if (!engine) return;
 
       if (e.code === 'Escape') {
+        if (worldMapOpenRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          setWorldMapOpen(false);
+          return;
+        }
         if (astraBagOpenRef.current) {
           setAstraBagOpen(false);
           return;
@@ -518,7 +611,7 @@ export default function App() {
         return;
       }
 
-      if (modeRef.current !== 'PLAYING' || heroSwitcherOpenRef.current) return;
+      if (modeRef.current !== 'PLAYING' || heroSwitcherOpenRef.current || worldMapOpenRef.current) return;
 
       keysDownRef.current[e.code] = true;
       recomputeKeyVector();
@@ -580,6 +673,12 @@ export default function App() {
         engine.input.flyTogglePressed = true;
       } else if (e.code === 'KeyK' && !e.repeat) {
         engine.toggleCameraPerspective();
+      } else if (e.code === 'KeyZ' && !e.repeat) {
+        engine.setHanumanSizeMode('ANIMA');
+      } else if (e.code === 'KeyM' && !e.repeat) {
+        engine.setHanumanSizeMode('MAHIMA');
+      } else if (e.code === 'KeyN' && !e.repeat) {
+        engine.setHanumanSizeMode('NORMAL');
       }
     };
 
@@ -865,6 +964,9 @@ export default function App() {
             controlLayout={controlLayout}
             viewport={viewport}
             stageRef={stageRef}
+            moveControlsActive={moveControlsActive}
+            onToggleMoveControls={handleToggleMoveControls}
+            onMoveControl={handleMoveControl}
             onToggleMute={handleToggleMute}
             onPause={handlePause}
             onJoystickMove={handleJoystickMove}
@@ -884,7 +986,57 @@ export default function App() {
             onToggleStealth={handleToggleStealth}
             onToggleAutoDrive={handleToggleAutoDrive}
             onToggleCameraPerspective={handleToggleCameraPerspective}
+            onOpenMap={() => setWorldMapOpen(true)}
           />
+        )}
+
+        {/* Full-Screen Interactive World Map Overlay (click circular mini-map to expand) */}
+        {mode === 'PLAYING' && (
+          <WorldMapOverlay
+            open={worldMapOpen}
+            playerX={hud.playerX}
+            playerZ={hud.playerZ}
+            playerYaw={hud.playerYaw}
+            blips={hud.blips}
+            villageViewActive={villageViewActive}
+            onClose={() => setWorldMapOpen(false)}
+            onFocusLandmark={(lm: WorldMapLandmark) => {
+              engineRef.current?.enterVillageView(lm.x, lm.z);
+              setVillageViewLabel(lm.label);
+              setVillageViewActive(true);
+              setWorldMapOpen(false);
+            }}
+            onExitVillageView={() => {
+              engineRef.current?.exitVillageView();
+              setVillageViewActive(false);
+            }}
+          />
+        )}
+
+        {/* Floating Village View Return Bar when viewing an elevated landmark overview */}
+        {mode === 'PLAYING' && villageViewActive && !worldMapOpen && (
+          <div className="pointer-events-auto absolute bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-lg border border-amber-300/55 bg-[#0D111A]/90 px-3.5 py-2 shadow-xl">
+            <span className="text-xs font-semibold text-amber-200">
+              Viewing: {villageViewLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => setWorldMapOpen(true)}
+              className="rounded-md border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-400/25 cursor-pointer"
+            >
+              World Map
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                engineRef.current?.exitVillageView();
+                setVillageViewActive(false);
+              }}
+              className="rounded-md bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-[#14110A] hover:bg-amber-300 cursor-pointer"
+            >
+              Return to Hero
+            </button>
+          </div>
         )}
 
         {/* Proximity Touch Pickup Prompt, Confirmation Toast & Isolated Astra Bag */}
@@ -909,6 +1061,82 @@ export default function App() {
           />
         )}
 
+        {/* Training Zone Pickupable & Universal Selectable Weapons UI */}
+        {mode === 'PLAYING' && (
+          <TrainingWeaponsUI
+            activeHeroId={hud.activeHeroId}
+            state={hud.trainingWeapons}
+            drawerOpen={weaponDrawerOpen}
+            hasBottomPrompt={Boolean(hud.promptHint)}
+            onToggleDrawer={() => setWeaponDrawerOpen((prev) => !prev)}
+            onCloseDrawer={() => setWeaponDrawerOpen(false)}
+            onPickupNearby={() => engineRef.current?.pickupNearbyTrainingWeapon()}
+            onSelectWeapon={(id: TrainingWeaponId | null) =>
+              engineRef.current?.selectTrainingWeapon(id)
+            }
+          />
+        )}
+
+        {/* Compact In-Game Books of Ramayana Quick Button */}
+        {mode === 'PLAYING' && (
+          <div className="pointer-events-auto absolute top-[114px] right-2.5 z-20 flex flex-col items-end">
+            <button
+              type="button"
+              onClick={() => setBooksModalOpen(true)}
+              aria-label={t.booksTitle}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-300/35 bg-[#0D1016]/85 px-2 text-[10px] font-semibold text-[#F7F1E3] hover:border-amber-300/75 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <span className="font-display text-[10px] font-bold text-amber-300">
+                {RAMAYANA_BOOK_BY_ID[selectedBookId].romanNumeral}
+              </span>
+              <span>{t.books}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Compact In-Game Multi-Language Switcher (EN / HI / GU / SA / ZH) */}
+        {mode === 'PLAYING' && (
+          <div className="pointer-events-auto absolute top-[148px] right-2.5 z-30">
+            <LanguageSelector variant="compact-dropdown" />
+          </div>
+        )}
+
+        {/* Full Pathfinding Compass Arrow & Destination Arrival Action Instructions */}
+        {mode === 'PLAYING' && (
+          <MissionGuidanceHUD
+            guide={hud.missionGuide}
+            hideTopCompass={hud.hanumanSiddhi.missionActive}
+            onQuickTravelToGuide={() =>
+              engineRef.current?.quickTravelToActiveGuide()
+            }
+            onDismissGuide={() => engineRef.current?.dismissMissionGuide()}
+            onLiftCaptives={() => engineRef.current?.liftNearbyCaptives()}
+            onSetSizeMode={(sizeMode: HanumanSizeMode) =>
+              engineRef.current?.setHanumanSizeMode(sizeMode)
+            }
+            onInteract={handleInteract}
+          />
+        )}
+
+        {/* Sundara Kanda: Hanuman 50-NPC Rescue & Anima/Mahima Siddhi HUD */}
+        {mode === 'PLAYING' && (
+          <HanumanSiddhiHUD
+            activeHeroId={hud.activeHeroId}
+            state={hud.hanumanSiddhi}
+            hasBottomPrompt={Boolean(hud.promptHint || hud.trainingWeapons.nearbyWeapon)}
+            onSetSizeMode={(sizeMode: HanumanSizeMode) =>
+              engineRef.current?.setHanumanSizeMode(sizeMode)
+            }
+            onLiftCaptives={() => engineRef.current?.liftNearbyCaptives()}
+            onQuickTravel={(dest) =>
+              engineRef.current?.teleportForRescueMission(dest)
+            }
+            onResetMission={() =>
+              engineRef.current?.resetSundaraRescueMission()
+            }
+          />
+        )}
+
         {/* Title / Pause / Story / Unlock / Defeat / Victory Overlay */}
         <OverlayModals
           mode={mode}
@@ -925,9 +1153,43 @@ export default function App() {
           onOpenControlCustomizer={() => setCustomizingControls(true)}
           onOpenLanMultiplayer={() => setLanModalOpen(true)}
           onOpenHeroSwitcher={() => setHeroSwitcherOpen(true)}
+          selectedBookId={selectedBookId}
+          onOpenBooksModal={() => setBooksModalOpen(true)}
           onDismissStoryIntro={handleDismissStoryIntro}
           onDismissUnlockPopup={handleDismissUnlockPopup}
         />
+
+        {/* Books of Ramayana (7 Kandas) Selector Modal */}
+        {booksModalOpen && (
+          <BooksModal
+            selectedBookId={selectedBookId}
+            activeGuidedMissionId={hud.missionGuide?.missionId ?? null}
+            onSelectBook={handleSelectBook}
+            onStartSelectedBook={(bookId) => {
+              setBooksModalOpen(false);
+              if (mode === 'TITLE') {
+                handleStartGame();
+              } else if (mode === 'PAUSED') {
+                handleResume();
+              }
+              if (bookId === 'SUNDARA_KANDA') {
+                engineRef.current?.startSundaraRescueMission();
+              } else if (bookId === 'BALA_KANDA') {
+                engineRef.current?.selectMissionForGuidance('mission_sabha');
+              }
+            }}
+            onSelectMission={(_bookId, missionId) => {
+              setBooksModalOpen(false);
+              if (mode === 'TITLE') {
+                handleStartGame();
+              } else if (mode === 'PAUSED') {
+                handleResume();
+              }
+              engineRef.current?.selectMissionForGuidance(missionId);
+            }}
+            onClose={() => setBooksModalOpen(false)}
+          />
+        )}
 
         {/* Dynamic Playable Deity Hero Switcher Modal */}
         {heroSwitcherOpen && (

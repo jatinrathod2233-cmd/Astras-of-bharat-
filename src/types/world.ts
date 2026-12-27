@@ -97,6 +97,8 @@ export interface AstraPickupToast {
 
 export type NpcRole =
   | 'CITIZEN'
+  | 'WOMAN'
+  | 'CHILD'
   | 'MINISTER'
   | 'COMMANDER'
   | 'SPY'
@@ -104,9 +106,16 @@ export type NpcRole =
   | 'GROOM'
   | 'SOLDIER';
 
+export interface NpcDialogueCaption {
+  speakerLabel: string;
+  hindiText: string;
+  role: NpcRole;
+  expiresAtMs: number;
+}
+
 export type MountKind = 'NONE' | 'RATHA' | 'HORSE' | 'ELEPHANT';
 
-export type PlayableHeroId = 'RAM' | 'HANUMAN' | 'LAKSHMAN' | 'BHARAT';
+export type PlayableHeroId = 'RAM' | 'HANUMAN' | 'LAKSHMAN' | 'BHARAT' | 'SUGRIVA';
 export type CameraPerspective = 'FIRST_PERSON' | 'SECOND_PERSON';
 
 export type QualityTier = 'EXTREME' | 'ULTRA' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -198,7 +207,81 @@ export interface WorldHudSnapshot {
   astraQuest: AstraQuestHudState;
   astraUnlockPopup: AstraUnlockPopup | null;
   enemySummonWarning: EnemySummonWarning | null;
+  npcCaption: NpcDialogueCaption | null;
+  aimTarget: AimTargetHudState | null;
+  trainingWeapons: TrainingWeaponHudState;
+  hanumanSiddhi: HanumanSiddhiHudState;
+  missionGuide: MissionGuideHudState | null;
   showStoryIntro: boolean;
+}
+
+export interface MissionGuideHudState {
+  missionId: string;
+  targetX: number;
+  targetZ: number;
+  distanceM: number;
+  /** Relative bearing in degrees from camera forward (-180..180, 0 = straight ahead) */
+  relativeAngleDeg: number;
+  arrived: boolean;
+  arrivalRadius: number;
+  accentHex: string;
+  isDeliverMode: boolean;
+  /** Optional quick action inside the arrival instructions card */
+  quickAction: 'NONE' | 'LIFT' | 'ANIMA' | 'MAHIMA' | 'INTERACT';
+}
+
+export type HanumanSizeMode = 'NORMAL' | 'ANIMA' | 'MAHIMA';
+
+export interface HanumanSiddhiHudState {
+  missionActive: boolean;
+  missionStage: 1 | 2 | 3 | 4; // 1=50-NPC Rescue, 2=Anima Gates, 3=Mahima Boulders, 4=Mastery Complete
+  missionTitle: string;
+  missionHint: string;
+  rescuedCount: number;
+  totalCaptives: number;
+  carryingCount: number;
+  carryCap: number;
+  nearCaptivesCount: number;
+  gatesPassed: number;
+  totalGates: number;
+  bouldersSmashed: number;
+  totalBoulders: number;
+  animaUnlocked: boolean;
+  mahimaUnlocked: boolean;
+  mahimaLevel: 0 | 1 | 2; // 0=locked, 1=1.75x, 2=2.4x full
+  masterUnlocked: boolean;
+  sizeMode: HanumanSizeMode;
+  currentScale: number;
+  atDemonVillage: boolean;
+}
+
+export type TrainingWeaponId =
+  | 'GADA'
+  | 'BHALA'
+  | 'KHADGA'
+  | 'PARASHU'
+  | 'TRISHUL'
+  | 'TALWAR';
+
+export interface TrainingWeaponHudState {
+  ownedWeapons: TrainingWeaponId[];
+  equippedWeapon: TrainingWeaponId | null; // null = hero's own main weapon in hand
+  nearbyWeapon: {
+    id: TrainingWeaponId;
+    name: string;
+    accentHex: string;
+    damageMult: number;
+    alreadyOwned: boolean;
+  } | null;
+}
+
+export interface AimTargetHudState {
+  locked: boolean;
+  label: string;
+  distanceM: number;
+  screenX: number; // 0..100 viewport percent
+  screenY: number; // 0..100 viewport percent
+  hpPct: number;   // 0..100
 }
 
 export type DemonVariant =

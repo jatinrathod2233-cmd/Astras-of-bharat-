@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { DemonVariant, NpcRole } from '../types/world';
 import { ProceduralTextures } from './textures';
 import {
+  getHumanoidDemonAnatomy,
+  getNpcAnatomyProfile,
+  toKinematicsMetrics,
+} from './npcAnatomy';
+import {
   BoxCollider,
   CircleCollider,
   getPalaceStairHole,
@@ -1006,13 +1011,13 @@ function createLifelikeHumanSkinMaterial(
   mat.userData.lifelikeSkin = true;
   mat.userData.preserveNormalMap = true;
   const [sr, sg, sb] = opts.sssRgb;
-  mat.customProgramCacheKey = () => `lifelike-human-skin-${opts.cacheTag}-v1`;
+  mat.customProgramCacheKey = () => `lifelike-human-skin-${opts.cacheTag}-v2`;
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
       `
       vec3 skinViewDir = normalize(vViewPosition);
-      vec3 skinN = normalize(vNormal);
+      vec3 skinN = normalize(normal);
       float skinNdotV = max(0.0, dot(skinViewDir, skinN));
       float skinRim = pow(1.0 - skinNdotV, 3.6);
       float skinScatterBand = smoothstep(0.05, 0.72, 1.0 - skinNdotV) * (0.45 + 0.55 * skinRim);
@@ -1045,13 +1050,13 @@ export function createLordRamModel(
     sheenRoughness: 0.52,
     sheenColor: new THREE.Color(0x6c9cff),
   });
-  skinMat.customProgramCacheKey = () => 'lord-ram-skin-v1';
+  skinMat.customProgramCacheKey = () => 'lord-ram-skin-v2';
   skinMat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
       `
       vec3 rimViewDir = normalize(vViewPosition);
-      float rimFactor = pow(1.0 - max(0.0, dot(rimViewDir, normalize(vNormal))), 4.8);
+      float rimFactor = pow(1.0 - max(0.0, dot(rimViewDir, normalize(normal))), 4.8);
       gl_FragColor.rgb += vec3(0.05, 0.09, 0.16) * rimFactor;
       #include <dithering_fragment>
       `
@@ -2404,6 +2409,15 @@ export function createRakshasaModel(
 ): CharacterRig {
   const root = new THREE.Group();
   const scale = isCommander ? 1.44 : 1.12;
+  root.userData.npcAnatomy = {
+    thighLen: 0.48,
+    shinLen: 0.40,
+    soleOffset: 0.08,
+    locomotionHipY: 0.96,
+    armRestSplayZ: 0.11,
+    halfStepScale: 1.0,
+    liftHeightScale: 1.0,
+  };
 
   const skinMat = new THREE.MeshPhysicalMaterial({
     normalMap: textures.royalSkinNormal,
@@ -2672,6 +2686,7 @@ export function createRakshasaModel(
   const makeArm = (xOffset: number) => {
     const arm = new THREE.Group();
     arm.position.set(xOffset, 0.78, 0);
+    arm.rotation.z = xOffset < 0 ? -0.11 : 0.11;
 
     const shoulderBall = new THREE.Mesh(
       new THREE.SphereGeometry(0.12, 12, 10),
@@ -2859,12 +2874,636 @@ export function createRakshasaModel(
   };
 }
 
+function createWomanModel(
+  textures: ProceduralTextures,
+  sareeColor: number
+): CharacterRig {
+  const anat = getNpcAnatomyProfile('WOMAN');
+  const root = new THREE.Group();
+  root.userData.npcAnatomy = toKinematicsMetrics(anat);
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    normalMap: textures.royalSkinNormal,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    color: 0xc28f64,
+    roughness: 0.48,
+    metalness: 0.02,
+    sheen: 0.25,
+    sheenRoughness: 0.58,
+    sheenColor: new THREE.Color(0xf0c29a),
+  });
+  const sareeMat = new THREE.MeshPhysicalMaterial({
+    map: textures.silkGold,
+    normalMap: textures.silkNormal,
+    roughnessMap: textures.silkRoughness,
+    color: sareeColor,
+    roughness: 0.66,
+    ior: 1.48,
+    sheen: 0.68,
+    sheenRoughness: 0.48,
+    sheenColor: new THREE.Color(0xffe6aa),
+  });
+  const blouseMat = new THREE.MeshPhysicalMaterial({
+    map: textures.silkGold,
+    normalMap: textures.silkNormal,
+    color: new THREE.Color(sareeColor).multiplyScalar(0.76).getHex(),
+    roughness: 0.68,
+    sheen: 0.45,
+  });
+  const zariGoldMat = new THREE.MeshPhysicalMaterial({
+    map: textures.armorMetal,
+    normalMap: textures.armorNormal,
+    color: 0xecc04c,
+    roughness: 0.30,
+    metalness: 0.90,
+    clearcoat: 0.28,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x16110e,
+    roughness: 0.62,
+  });
+  const bindiMat = new THREE.MeshBasicMaterial({ color: 0xcc1d2c });
+  const jasmineMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8e6,
+    roughness: 0.55,
+  });
+  const scleraWhiteMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf5f0e6,
+    roughness: 0.14,
+    clearcoat: 0.9,
+  });
+  const eyeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a1512,
+    roughness: 0.08,
+    clearcoat: 1.0,
+  });
+  const lipToneMat = new THREE.MeshStandardMaterial({
+    color: 0x9c4d44,
+    roughness: 0.44,
+  });
+
+  const contactShadow = createContactShadowMesh(
+    textures.contactShadow,
+    anat.contactShadowSize,
+    anat.contactShadowSize
+  );
+  root.add(contactShadow);
+
+  const makeWomanLeg = (xOffset: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(xOffset, anat.hipY, 0);
+
+    const hipBall = new THREE.Mesh(new THREE.SphereGeometry(0.094, 10, 8), sareeMat);
+    leg.add(hipBall);
+
+    const thigh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.082, anat.thighLen, 10),
+      sareeMat
+    );
+    thigh.position.y = -anat.thighLen * 0.5;
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -anat.thighLen, 0);
+    leg.add(kneePivot);
+
+    const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.079, 10, 8), sareeMat);
+    kneePivot.add(kneeBall);
+
+    const shin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.075, anat.shinLen - 0.02, 10),
+      sareeMat
+    );
+    shin.position.y = -(anat.shinLen - 0.02) * 0.5;
+    shin.castShadow = true;
+    kneePivot.add(shin);
+
+    const zariHem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.078, 0.084, 0.048, 10),
+      zariGoldMat
+    );
+    zariHem.position.y = -anat.shinLen + 0.04;
+    kneePivot.add(zariHem);
+
+    const anklePivot = new THREE.Group();
+    anklePivot.position.set(0, -anat.shinLen, 0);
+    kneePivot.add(anklePivot);
+
+    const ankleBall = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
+    anklePivot.add(ankleBall);
+
+    const anklet = new THREE.Mesh(
+      new THREE.TorusGeometry(0.046, 0.008, 6, 12),
+      zariGoldMat
+    );
+    anklet.rotation.x = Math.PI / 2;
+    anklet.position.y = 0.015;
+    anklePivot.add(anklet);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.036, 0.175), skinMat);
+    foot.position.set(0, -0.022, 0.035);
+    anklePivot.add(foot);
+    return { leg, kneePivot, anklePivot };
+  };
+
+  const leftLegRig = makeWomanLeg(-anat.hipHalfWidth);
+  const rightLegRig = makeWomanLeg(anat.hipHalfWidth);
+  root.add(leftLegRig.leg, rightLegRig.leg);
+
+  const torso = new THREE.Group();
+  torso.position.y = anat.hipY;
+  root.add(torso);
+
+  // Flowing pleated saree skirt wrap with gold zari lower border (flared for clean stride clearance)
+  const waistWrap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.172, 0.295, 0.70, 16),
+    sareeMat
+  );
+  waistWrap.scale.set(1.06, 1.0, 0.88);
+  waistWrap.position.y = -0.21;
+  waistWrap.castShadow = true;
+  torso.add(waistWrap);
+
+  const skirtHem = new THREE.Mesh(
+    new THREE.TorusGeometry(0.288, 0.018, 6, 20),
+    zariGoldMat
+  );
+  skirtHem.rotation.x = Math.PI / 2;
+  skirtHem.scale.set(1.06, 0.88, 1.0);
+  skirtHem.position.y = -0.55;
+  torso.add(skirtHem);
+
+  const centerPleat = new THREE.Mesh(
+    new THREE.BoxGeometry(0.135, 0.64, 0.032),
+    sareeMat
+  );
+  centerPleat.position.set(0, -0.23, 0.215);
+  torso.add(centerPleat);
+
+  // Modest fitted blouse upper torso & waist belt (kamarbandh)
+  const upperBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.168, 0.132, 0.36, 14),
+    blouseMat
+  );
+  upperBody.scale.set(1.08, 1.0, 0.78);
+  upperBody.position.y = 0.42;
+  upperBody.castShadow = true;
+  torso.add(upperBody);
+
+  const midriff = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.134, 0.164, 0.16, 12),
+    skinMat
+  );
+  midriff.scale.set(1.02, 1.0, 0.78);
+  midriff.position.y = 0.18;
+  torso.add(midriff);
+
+  const kamarbandh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.168, 0.016, 6, 18),
+    zariGoldMat
+  );
+  kamarbandh.rotation.x = Math.PI / 2;
+  kamarbandh.scale.set(1.05, 0.80, 1.0);
+  kamarbandh.position.y = 0.125;
+  torso.add(kamarbandh);
+
+  // Graceful diagonal saree Pallu draped cleanly OVER the blouse from right hip across chest over left shoulder
+  const palluCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.15, 0.14, 0.14),
+    new THREE.Vector3(0.02, 0.38, 0.165),
+    new THREE.Vector3(-0.13, 0.60, 0.06),
+    new THREE.Vector3(-0.14, 0.56, -0.11),
+    new THREE.Vector3(-0.11, 0.16, -0.145),
+  ]);
+  const pallu = new THREE.Mesh(
+    new THREE.TubeGeometry(palluCurve, 22, 0.056, 8, false),
+    sareeMat
+  );
+  pallu.scale.set(1.14, 1.0, 0.92);
+  torso.add(pallu);
+
+  const palluBorder = new THREE.Mesh(
+    new THREE.TubeGeometry(palluCurve, 18, 0.016, 6, false),
+    zariGoldMat
+  );
+  palluBorder.scale.set(1.16, 1.0, 0.94);
+  palluBorder.position.set(-0.02, 0, 0.012);
+  torso.add(palluBorder);
+
+  // Neck, sculpted head, bindi, earrings & jasmine gajra hair bun
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.054, 0.068, 0.12, 10),
+    skinMat
+  );
+  neck.position.y = 0.66;
+  torso.add(neck);
+
+  const necklace = new THREE.Mesh(
+    new THREE.TorusGeometry(0.072, 0.011, 6, 16),
+    zariGoldMat
+  );
+  necklace.rotation.x = Math.PI / 2 - 0.18;
+  necklace.position.set(0, 0.60, 0.025);
+  torso.add(necklace);
+
+  const head = createSculptedHeadMesh(skinMat, false);
+  head.position.y = 0.765;
+  head.scale.setScalar(anat.headScale);
+  torso.add(head);
+
+  const bindi = new THREE.Mesh(new THREE.CircleGeometry(0.011, 10), bindiMat);
+  bindi.position.set(0, 0.062, 0.148);
+  head.add(bindi);
+
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.011, 0.012), lipToneMat);
+  mouth.position.set(0, -0.05, 0.138);
+  head.add(mouth);
+
+  [-1, 1].forEach((side) => {
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.020, 8, 8), scleraWhiteMat);
+    sclera.scale.set(1.18, 0.78, 0.72);
+    sclera.position.set(side * 0.044, 0.018, 0.128);
+    head.add(sclera);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), eyeMat);
+    eye.position.set(side * 0.044, 0.018, 0.137);
+    head.add(eye);
+
+    const jhumka = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.036, 8), zariGoldMat);
+    jhumka.position.set(side * 0.145, -0.022, 0.0);
+    head.add(jhumka);
+  });
+
+  // Dark swept hair + traditional low bun with white jasmine garland (gajra)
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.148, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat
+  );
+  hairCap.position.set(0, 0.042, -0.015);
+  hairCap.rotation.x = -0.18;
+  head.add(hairCap);
+
+  const hairBun = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), hairMat);
+  hairBun.position.set(0, 0.025, -0.155);
+  head.add(hairBun);
+
+  const gajra = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.014, 6, 14), jasmineMat);
+  gajra.position.set(0, 0.025, -0.142);
+  head.add(gajra);
+
+  // Arms with blouse sleeves, seamless joint spheres, outward clearance & golden bangles
+  const makeWomanArm = (xOffset: number) => {
+    const arm = new THREE.Group();
+    arm.position.set(xOffset, 0.54, 0);
+    arm.rotation.z = xOffset < 0 ? -anat.armRestSplayZ : anat.armRestSplayZ;
+
+    const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), blouseMat);
+    arm.add(shoulderBall);
+
+    const sleeve = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.056, 0.048, 0.14, 10),
+      blouseMat
+    );
+    sleeve.position.y = -0.055;
+    arm.add(sleeve);
+
+    const upperArm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.044, 0.038, 0.22, 10),
+      skinMat
+    );
+    upperArm.position.y = -0.17;
+    upperArm.castShadow = true;
+    arm.add(upperArm);
+
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.set(0, -0.26, 0);
+    arm.add(elbowPivot);
+
+    const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), skinMat);
+    elbowPivot.add(elbowBall);
+
+    const forearm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.032, 0.24, 10),
+      skinMat
+    );
+    forearm.position.y = -0.12;
+    forearm.castShadow = true;
+    elbowPivot.add(forearm);
+
+    const bangle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.036, 0.008, 6, 12),
+      zariGoldMat
+    );
+    bangle.rotation.x = Math.PI / 2;
+    bangle.position.y = -0.21;
+    elbowPivot.add(bangle);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), skinMat);
+    hand.position.y = -0.25;
+    elbowPivot.add(hand);
+
+    return { arm, elbowPivot };
+  };
+
+  const leftArmRig = makeWomanArm(-anat.shoulderHalfWidth);
+  const rightArmRig = makeWomanArm(anat.shoulderHalfWidth);
+  torso.add(leftArmRig.arm, rightArmRig.arm);
+
+  // Subtle traditional brass water kalash carried by every alternate saree color
+  if (sareeColor === 0xd4384f || sareeColor === 0x0f766e) {
+    const kalash = new THREE.Mesh(
+      new THREE.SphereGeometry(0.095, 10, 8),
+      zariGoldMat
+    );
+    kalash.scale.set(1.0, 0.88, 1.0);
+    kalash.position.set(0, -0.26, 0.055);
+    rightArmRig.elbowPivot.add(kalash);
+  }
+
+  return {
+    root,
+    leftLeg: leftLegRig.leg,
+    rightLeg: rightLegRig.leg,
+    leftKnee: leftLegRig.kneePivot,
+    rightKnee: rightLegRig.kneePivot,
+    leftAnkle: leftLegRig.anklePivot,
+    rightAnkle: rightLegRig.anklePivot,
+    leftArm: leftArmRig.arm,
+    rightArm: rightArmRig.arm,
+    leftElbow: leftArmRig.elbowPivot,
+    rightElbow: rightArmRig.elbowPivot,
+    torso,
+    headGroup: head,
+    centerPleat,
+    waistWrap,
+    contactShadow,
+  };
+}
+
+function createChildModel(
+  textures: ProceduralTextures,
+  kurtaColor: number
+): CharacterRig {
+  const anat = getNpcAnatomyProfile('CHILD');
+  const root = new THREE.Group();
+  root.userData.npcAnatomy = toKinematicsMetrics(anat);
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    normalMap: textures.royalSkinNormal,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    color: 0xc99668,
+    roughness: 0.48,
+    sheen: 0.24,
+  });
+  const kurtaMat = new THREE.MeshPhysicalMaterial({
+    map: textures.silkGold,
+    normalMap: textures.silkNormal,
+    color: kurtaColor,
+    roughness: 0.68,
+    sheen: 0.55,
+    sheenColor: new THREE.Color(0xfff4d4),
+  });
+  const dhotiMat = new THREE.MeshPhysicalMaterial({
+    map: textures.silkGold,
+    color: 0xf4ead2,
+    roughness: 0.76,
+    sheen: 0.4,
+  });
+  const sashMat = new THREE.MeshStandardMaterial({
+    color: 0xf0b83a,
+    roughness: 0.52,
+    metalness: 0.35,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1310,
+    roughness: 0.66,
+  });
+  const sandalMat = new THREE.MeshStandardMaterial({
+    color: 0x6b3e1f,
+    roughness: 0.76,
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x17120f });
+
+  const scleraWhiteMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf5f0e6,
+    roughness: 0.14,
+    clearcoat: 0.9,
+  });
+
+  const contactShadow = createContactShadowMesh(
+    textures.contactShadow,
+    anat.contactShadowSize,
+    anat.contactShadowSize
+  );
+  root.add(contactShadow);
+
+  const makeChildLeg = (xOffset: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(xOffset, anat.hipY, 0);
+
+    const hipBall = new THREE.Mesh(new THREE.SphereGeometry(0.074, 8, 8), dhotiMat);
+    leg.add(hipBall);
+
+    const thigh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.074, 0.064, anat.thighLen, 8),
+      dhotiMat
+    );
+    thigh.position.y = -anat.thighLen * 0.5;
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -anat.thighLen, 0);
+    leg.add(kneePivot);
+
+    const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), skinMat);
+    kneePivot.add(kneeBall);
+
+    const shin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.052, anat.shinLen - 0.01, 8),
+      skinMat
+    );
+    shin.position.y = -(anat.shinLen - 0.01) * 0.5;
+    shin.castShadow = true;
+    kneePivot.add(shin);
+
+    const anklePivot = new THREE.Group();
+    anklePivot.position.set(0, -anat.shinLen, 0);
+    kneePivot.add(anklePivot);
+
+    const ankleBall = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
+    anklePivot.add(ankleBall);
+
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.032, 0.14), sandalMat);
+    foot.position.set(0, -0.024, 0.026);
+    anklePivot.add(foot);
+
+    return { leg, kneePivot, anklePivot };
+  };
+
+  const leftLegRig = makeChildLeg(-anat.hipHalfWidth);
+  const rightLegRig = makeChildLeg(anat.hipHalfWidth);
+  root.add(leftLegRig.leg, rightLegRig.leg);
+
+  const torso = new THREE.Group();
+  torso.position.y = anat.hipY;
+  root.add(torso);
+
+  const kurta = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.145, 0.175, 0.44, 12),
+    kurtaMat
+  );
+  kurta.scale.set(1.06, 1.0, 0.84);
+  kurta.position.y = 0.18;
+  kurta.castShadow = true;
+  torso.add(kurta);
+
+  const waistWrap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.162, 0.185, 0.14, 12),
+    dhotiMat
+  );
+  waistWrap.scale.set(1.06, 1.0, 0.84);
+  waistWrap.position.y = -0.02;
+  torso.add(waistWrap);
+
+  const belt = new THREE.Mesh(
+    new THREE.TorusGeometry(0.156, 0.015, 6, 16),
+    sashMat
+  );
+  belt.rotation.x = Math.PI / 2;
+  belt.position.y = 0.07;
+  torso.add(belt);
+
+  const centerPleat = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.16, 0.028),
+    sashMat
+  );
+  centerPleat.position.set(0, -0.03, 0.14);
+  torso.add(centerPleat);
+
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.052, 0.06, 0.08, 8),
+    skinMat
+  );
+  neck.position.y = 0.43;
+  torso.add(neck);
+
+  // Youthfully slightly larger charming head proportion with consistent facial depth
+  const head = createSculptedHeadMesh(skinMat, false);
+  head.position.y = 0.54;
+  head.scale.setScalar(anat.headScale);
+  torso.add(head);
+
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.146, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hairCap.position.set(0, 0.045, -0.012);
+  head.add(hairCap);
+
+  const topTuft = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.095, 7), hairMat);
+  topTuft.position.set(0, 0.19, -0.05);
+  topTuft.rotation.x = -0.45;
+  head.add(topTuft);
+
+  [-1, 1].forEach((side) => {
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.020, 8, 8), scleraWhiteMat);
+    sclera.scale.set(1.15, 0.85, 0.72);
+    sclera.position.set(side * 0.046, 0.02, 0.127);
+    head.add(sclera);
+
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), eyeMat);
+    eye.position.set(side * 0.046, 0.02, 0.136);
+    head.add(eye);
+
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.011), hairMat);
+    brow.position.set(side * 0.046, 0.044, 0.134);
+    brow.rotation.z = -side * 0.06;
+    head.add(brow);
+  });
+
+  const smile = new THREE.Mesh(
+    new THREE.BoxGeometry(0.052, 0.012, 0.012),
+    new THREE.MeshBasicMaterial({ color: 0x7c3329 })
+  );
+  smile.position.set(0, -0.048, 0.136);
+  head.add(smile);
+
+  const makeChildArm = (xOffset: number) => {
+    const arm = new THREE.Group();
+    arm.position.set(xOffset, 0.34, 0);
+    arm.rotation.z = xOffset < 0 ? -anat.armRestSplayZ : anat.armRestSplayZ;
+
+    const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), kurtaMat);
+    arm.add(shoulderBall);
+
+    const upperArm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.042, 0.036, 0.18, 8),
+      kurtaMat
+    );
+    upperArm.position.y = -0.09;
+    upperArm.castShadow = true;
+    arm.add(upperArm);
+
+    const elbowPivot = new THREE.Group();
+    elbowPivot.position.set(0, -0.18, 0);
+    arm.add(elbowPivot);
+
+    const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), skinMat);
+    elbowPivot.add(elbowBall);
+
+    const forearm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.030, 0.17, 8),
+      skinMat
+    );
+    forearm.position.y = -0.085;
+    forearm.castShadow = true;
+    elbowPivot.add(forearm);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), skinMat);
+    hand.position.y = -0.175;
+    elbowPivot.add(hand);
+
+    return { arm, elbowPivot };
+  };
+
+  const leftArmRig = makeChildArm(-anat.shoulderHalfWidth);
+  const rightArmRig = makeChildArm(anat.shoulderHalfWidth);
+  torso.add(leftArmRig.arm, rightArmRig.arm);
+
+  return {
+    root,
+    leftLeg: leftLegRig.leg,
+    rightLeg: rightLegRig.leg,
+    leftKnee: leftLegRig.kneePivot,
+    rightKnee: rightLegRig.kneePivot,
+    leftAnkle: leftLegRig.anklePivot,
+    rightAnkle: rightLegRig.anklePivot,
+    leftArm: leftArmRig.arm,
+    rightArm: rightArmRig.arm,
+    leftElbow: leftArmRig.elbowPivot,
+    rightElbow: rightArmRig.elbowPivot,
+    torso,
+    headGroup: head,
+    centerPleat,
+    waistWrap,
+    contactShadow,
+  };
+}
+
 export function createCitizenModel(
   textures: ProceduralTextures,
   clothColor: number,
   role: NpcRole = 'CITIZEN'
 ): CharacterRig {
+  if (role === 'WOMAN') {
+    return createWomanModel(textures, clothColor);
+  }
+  if (role === 'CHILD') {
+    return createChildModel(textures, clothColor);
+  }
+  const anat = getNpcAnatomyProfile(role);
   const root = new THREE.Group();
+  root.userData.npcAnatomy = toKinematicsMetrics(anat);
   const skinMat = new THREE.MeshPhysicalMaterial({
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.18, 0.18),
@@ -2967,13 +3606,17 @@ export function createCitizenModel(
     roughness: 0.48,
   });
 
-  const contactShadow = createContactShadowMesh(textures.contactShadow, 0.62, 0.62);
+  const contactShadow = createContactShadowMesh(
+    textures.contactShadow,
+    anat.contactShadowSize,
+    anat.contactShadowSize
+  );
   root.add(contactShadow);
 
-  // Seamless Lofted Articulated Legs clad in pleated Dhoti + carved wooden Padukas
+  // Seamless Lofted Articulated Legs clad in pleated Dhoti + carved wooden Padukas (flush at y = 0)
   const makeLeg = (xOffset: number) => {
     const leg = new THREE.Group();
-    leg.position.set(xOffset, 0.85, 0);
+    leg.position.set(xOffset, anat.hipY, 0);
 
     const hipBall = new THREE.Mesh(new THREE.SphereGeometry(0.104, 10, 8), dhotiMat);
     leg.add(hipBall);
@@ -3076,8 +3719,8 @@ export function createCitizenModel(
     return { leg, kneePivot, anklePivot };
   };
 
-  const leftLegRig = makeLeg(-0.12);
-  const rightLegRig = makeLeg(0.12);
+  const leftLegRig = makeLeg(-anat.hipHalfWidth);
+  const rightLegRig = makeLeg(anat.hipHalfWidth);
   const leftLeg = leftLegRig.leg;
   const rightLeg = rightLegRig.leg;
   const leftKnee = leftLegRig.kneePivot;
@@ -3087,11 +3730,12 @@ export function createCitizenModel(
   root.add(leftLeg, rightLeg);
 
   const torso = new THREE.Group();
-  torso.position.y = 0.86;
+  torso.position.y = anat.hipY;
   root.add(torso);
 
-  // Bare traditional upper torso so the sacred Janeu & Uttariya Angavastram are clearly visible
+  // Bare traditional upper torso scaled smoothly per class archetype
   const body = new THREE.Mesh(createSculptedTorsoGeometry(0.85), skinMat);
+  body.scale.set(anat.torsoWidthScale, 1.0, anat.torsoDepthScale);
   body.position.y = 0.02;
   body.castShadow = true;
   torso.add(body);
@@ -3101,7 +3745,7 @@ export function createCitizenModel(
     new THREE.CylinderGeometry(0.198, 0.228, 0.24, 16),
     dhotiMat
   );
-  waistWrap.scale.set(1.16, 1.0, 0.82);
+  waistWrap.scale.set(1.16 * anat.torsoWidthScale, 1.0, 0.82 * anat.torsoDepthScale);
   waistWrap.position.y = 0.03;
   torso.add(waistWrap);
 
@@ -3110,7 +3754,7 @@ export function createCitizenModel(
     borderMat
   );
   waistBand.rotation.x = Math.PI / 2;
-  waistBand.scale.set(1.14, 0.82, 1.0);
+  waistBand.scale.set(1.14 * anat.torsoWidthScale, 0.82 * anat.torsoDepthScale, 1.0);
   waistBand.position.y = 0.135;
   torso.add(waistBand);
 
@@ -3118,8 +3762,8 @@ export function createCitizenModel(
     new THREE.CylinderGeometry(0.055, 0.11, 0.48, 8),
     borderMat
   );
-  centerPleat.scale.set(1.0, 1.0, 0.32);
-  centerPleat.position.set(0, -0.14, 0.17);
+  centerPleat.scale.set(1.0, 1.0, 0.30);
+  centerPleat.position.set(0, -0.14, 0.175 * anat.torsoDepthScale);
   centerPleat.rotation.x = -0.05;
   torso.add(centerPleat);
 
@@ -3141,6 +3785,7 @@ export function createCitizenModel(
       new THREE.TubeGeometry(buildJaneuCurve(strandOffset), 34, 0.0055, 6, true),
       janeuWhiteMat
     );
+    strand.scale.set(anat.torsoWidthScale, 1.0, anat.torsoDepthScale);
     strand.userData._lodDetail = true;
     torso.add(strand);
   });
@@ -3151,7 +3796,7 @@ export function createCitizenModel(
     janeuWhiteMat
   );
   janeuKnot.userData._lodDetail = true;
-  janeuKnot.position.set(-0.095, 0.56, 0.16);
+  janeuKnot.position.set(-0.095 * anat.torsoWidthScale, 0.56, 0.16 * anat.torsoDepthScale);
   torso.add(janeuKnot);
 
   // Light Angavastram Shoulder Shawl Draped Over Right Shoulder (leaving Janeu on left-to-right diagonal clear!)
@@ -3166,27 +3811,29 @@ export function createCitizenModel(
       new THREE.TubeGeometry(uttariyaCurve, 20, 0.042, 8, false),
       borderMat
     );
-    uttariya.scale.set(1.25, 1.0, 0.55);
+    uttariya.scale.set(1.20 * anat.torsoWidthScale, 1.0, 0.95 * anat.torsoDepthScale);
     torso.add(uttariya);
   }
 
   if (role === 'SOLDIER' || role === 'COMMANDER') {
     const chestPlate = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.188, 0.165, 0.26, 14, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
+      new THREE.CylinderGeometry(0.192, 0.168, 0.26, 14, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
       goldTrimMat
     );
-    chestPlate.position.set(0, 0.45, 0.055);
+    chestPlate.scale.set(anat.torsoWidthScale, 1.0, anat.torsoDepthScale);
+    chestPlate.position.set(0, 0.45, 0.062 * anat.torsoDepthScale);
     chestPlate.castShadow = true;
     torso.add(chestPlate);
 
-    [-0.19, 0.19].forEach((sx) => {
+    const capX = anat.shoulderHalfWidth - 0.02;
+    [-capX, capX].forEach((sx) => {
       const shoulderCap = new THREE.Mesh(
         new THREE.SphereGeometry(0.082, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
         goldTrimMat
       );
       shoulderCap.userData._lodDetail = true;
-      shoulderCap.position.set(sx, 0.58, 0.01);
-      shoulderCap.rotation.z = sx > 0 ? -0.35 : 0.35;
+      shoulderCap.position.set(sx, 0.59, 0.01);
+      shoulderCap.rotation.z = sx > 0 ? -0.38 : 0.38;
       torso.add(shoulderCap);
     });
   }
@@ -3201,7 +3848,7 @@ export function createCitizenModel(
 
   const head = createSculptedHeadMesh(skinMat, false);
   head.position.y = 0.79;
-  head.scale.setScalar(0.84);
+  head.scale.setScalar(anat.headScale);
   torso.add(head);
 
   // Traditional forehead Tilak, Realistic Sclera+Iris Eyes, Brows & Lips
@@ -3287,10 +3934,11 @@ export function createCitizenModel(
     }
   }
 
-  // Seamless Lofted Citizen Arms (bare arms with wrist bangles)
+  // Seamless Lofted Citizen Arms (bare arms with wrist bangles & clean outward rest clearance)
   const makeArm = (xOffset: number) => {
     const arm = new THREE.Group();
     arm.position.set(xOffset, 0.56, 0);
+    arm.rotation.z = xOffset < 0 ? -anat.armRestSplayZ : anat.armRestSplayZ;
 
     const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), skinMat);
     arm.add(shoulderBall);
@@ -3340,8 +3988,8 @@ export function createCitizenModel(
     return { arm, elbowPivot };
   };
 
-  const leftArmRig = makeArm(-0.215);
-  const rightArmRig = makeArm(0.215);
+  const leftArmRig = makeArm(-anat.shoulderHalfWidth);
+  const rightArmRig = makeArm(anat.shoulderHalfWidth);
   const leftArm = leftArmRig.arm;
   const rightArm = rightArmRig.arm;
   const leftElbow = leftArmRig.elbowPivot;
@@ -3385,6 +4033,9 @@ export function createCitizenModel(
     coil.position.set(0, -0.26, 0.04);
     rightElbow.add(coil);
   }
+
+  // Uniform class height scaling preserves true anatomical proportions without distortion
+  root.scale.setScalar(anat.overallScale);
 
   return {
     root,
@@ -5432,6 +6083,15 @@ export function createDemonModel(
   }
 
   if (variant === 'RABBIT_DEMON') {
+    root.userData.npcAnatomy = {
+      thighLen: 0.44,
+      shinLen: 0.36,
+      soleOffset: 0.08,
+      locomotionHipY: 0.88,
+      armRestSplayZ: 0.10,
+      halfStepScale: 1.0,
+      liftHeightScale: 1.15,
+    };
     const hareFurMat = new THREE.MeshStandardMaterial({
       color: 0x4b4252,
       roughness: 0.78,
@@ -5561,6 +6221,8 @@ export function createDemonModel(
     const makeHindLeg = (x: number) => {
       const hip = new THREE.Group();
       hip.position.set(x, 0.88, 0);
+      const hipBall = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), hareFurMat);
+      hip.add(hipBall);
       const thigh = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.115, 0.32, 6, 10),
         hareFurMat
@@ -5571,6 +6233,8 @@ export function createDemonModel(
       const knee = new THREE.Group();
       knee.position.set(0, -0.44, 0.06);
       hip.add(knee);
+      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 8), hareFurMat);
+      knee.add(kneeBall);
       const shin = new THREE.Mesh(
         new THREE.CylinderGeometry(0.07, 0.055, 0.36, 8),
         hareFurMat
@@ -5580,6 +6244,8 @@ export function createDemonModel(
       const ankle = new THREE.Group();
       ankle.position.set(0, -0.36, -0.04);
       knee.add(ankle);
+      const ankleBall = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 8), hareFurMat);
+      ankle.add(ankleBall);
       const longFoot = new THREE.Mesh(
         new THREE.BoxGeometry(0.12, 0.08, 0.34),
         hareFurMat
@@ -5592,12 +6258,17 @@ export function createDemonModel(
     const makeForeArm = (x: number) => {
       const arm = new THREE.Group();
       arm.position.set(x, 0.54, 0.06);
+      arm.rotation.z = x < 0 ? -0.10 : 0.10;
+      const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), hareFurMat);
+      arm.add(shoulderBall);
       const up = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.28, 8), hareFurMat);
       up.position.y = -0.14;
       arm.add(up);
       const elbow = new THREE.Group();
       elbow.position.y = -0.28;
       arm.add(elbow);
+      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), hareFurMat);
+      elbow.add(elbowBall);
       const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.26, 8), hareFurMat);
       fore.position.y = -0.13;
       elbow.add(fore);
@@ -5800,6 +6471,9 @@ export function createDemonModel(
 
   // Human Demon Variants: BRUTE_HUMAN (Molten Juggernaut) & SORCERER_HUMAN (Cursed Tantrik)
   const isSorcerer = variant === 'SORCERER_HUMAN';
+  const dAnat = getHumanoidDemonAnatomy(variant);
+  root.userData.npcAnatomy = toKinematicsMetrics(dAnat);
+
   const skinMat = new THREE.MeshPhysicalMaterial({
     map: textures.humanSkin,
     normalMap: textures.humanSkinNormal,
@@ -5832,59 +6506,83 @@ export function createDemonModel(
     clearcoat: 0.7,
   });
 
-  const contactShadow = createContactShadowMesh(textures.contactShadow, 0.9 * s, 0.9 * s);
+  const contactShadow = createContactShadowMesh(
+    textures.contactShadow,
+    dAnat.contactShadowSize * s,
+    dAnat.contactShadowSize * s
+  );
   root.add(contactShadow);
 
   const makeHumanLeg = (xOffset: number) => {
     const legPivot = new THREE.Group();
-    legPivot.position.set(xOffset, 0.94, 0);
-    const thigh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.145, 0.115, 0.48, 10),
+    legPivot.position.set(xOffset, dAnat.locomotionHipY, 0);
+
+    const hipBall = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.thighRadiusTop, 10, 8),
       robeMat
     );
-    thigh.position.y = -0.24;
+    legPivot.add(hipBall);
+
+    const thigh = new THREE.Mesh(
+      new THREE.CylinderGeometry(dAnat.thighRadiusTop, dAnat.thighRadiusBottom, dAnat.thighLen, 10),
+      robeMat
+    );
+    thigh.position.y = -dAnat.thighLen * 0.5;
     thigh.castShadow = true;
     legPivot.add(thigh);
 
     const kneePivot = new THREE.Group();
-    kneePivot.position.y = -0.47;
+    kneePivot.position.y = -dAnat.thighLen;
     legPivot.add(kneePivot);
 
-    const shin = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.085, 0.44, 10),
+    const kneeBall = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.shinRadiusTop * 1.04, 10, 8),
       isSorcerer ? robeMat : charredArmorMat
     );
-    shin.position.y = -0.22;
+    kneePivot.add(kneeBall);
+
+    const shin = new THREE.Mesh(
+      new THREE.CylinderGeometry(dAnat.shinRadiusTop, dAnat.shinRadiusBottom, dAnat.shinLen, 10),
+      isSorcerer ? robeMat : charredArmorMat
+    );
+    shin.position.y = -dAnat.shinLen * 0.5;
     shin.castShadow = true;
     kneePivot.add(shin);
 
     const anklePivot = new THREE.Group();
-    anklePivot.position.y = -0.44;
+    anklePivot.position.y = -dAnat.shinLen;
     kneePivot.add(anklePivot);
 
+    const ankleBall = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.shinRadiusBottom * 0.92, 8, 8),
+      darkBasaltMat
+    );
+    anklePivot.add(ankleBall);
+
     const boot = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.1, 0.28),
+      new THREE.BoxGeometry(isSorcerer ? 0.145 : 0.165, 0.1, isSorcerer ? 0.25 : 0.28),
       darkBasaltMat
     );
     boot.position.set(0, -0.02, 0.05);
+    boot.castShadow = true;
     anklePivot.add(boot);
 
     return { legPivot, kneePivot, anklePivot };
   };
 
-  const legL = makeHumanLeg(-0.18);
-  const legR = makeHumanLeg(0.18);
+  const legL = makeHumanLeg(-dAnat.hipHalfWidth);
+  const legR = makeHumanLeg(dAnat.hipHalfWidth);
   root.add(legL.legPivot, legR.legPivot);
 
   const torso = new THREE.Group();
-  torso.position.y = 0.94;
+  torso.position.y = dAnat.locomotionHipY;
   root.add(torso);
 
   const chest = new THREE.Mesh(
     new THREE.CylinderGeometry(
-      isSorcerer ? 0.24 : 0.34,
-      isSorcerer ? 0.2 : 0.24,
-      0.7,
+      dAnat.chestTopRadius,
+      dAnat.chestBottomRadius,
+      dAnat.chestHeight,
       12
     ),
     isSorcerer ? robeMat : skinMat
@@ -5895,40 +6593,47 @@ export function createDemonModel(
 
   // Tattered Skirt Coat
   const skirt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, isSorcerer ? 0.42 : 0.34, 0.52, 12, 1, true),
+    new THREE.CylinderGeometry(
+      dAnat.chestBottomRadius,
+      isSorcerer ? 0.42 : 0.34,
+      0.54,
+      12,
+      1,
+      true
+    ),
     robeMat
   );
   skirt.material.side = THREE.DoubleSide;
-  skirt.position.y = -0.14;
+  skirt.position.y = -0.15;
   torso.add(skirt);
 
   if (!isSorcerer) {
-    // Spiked Pauldrons, Molten Chest Fissure Veins & Skull-Buckled War Belt for Brute
-    [-0.36, 0.36].forEach((px) => {
+    // Spiked Pauldrons, Molten Chest Fissure Veins & War Belt framed clear of shoulder joints
+    [-0.39, 0.39].forEach((px) => {
       const pauldron = new THREE.Mesh(
-        new THREE.SphereGeometry(0.185, 10, 8),
+        new THREE.SphereGeometry(0.175, 10, 8),
         charredArmorMat
       );
-      pauldron.position.set(px, 0.65, 0);
+      pauldron.position.set(px, 0.675, 0);
       torso.add(pauldron);
-      const spk = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 5), ivoryBoneMat);
+      const spk = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.27, 5), ivoryBoneMat);
       spk.userData._lodDetail = true;
-      spk.position.set(px * 1.2, 0.80, 0);
+      spk.position.set(px * 1.18, 0.83, 0);
       spk.rotation.z = px > 0 ? -0.45 : 0.45;
       torso.add(spk);
     });
     const magmaScar = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.OctahedronGeometry(0.125, 0),
       glowMat
     );
     magmaScar.userData._lodDetail = true;
-    magmaScar.position.set(0, 0.42, 0.28);
+    magmaScar.position.set(0, 0.42, 0.29);
     torso.add(magmaScar);
 
     [-1, 1].forEach((vx) => {
       const magmaVein = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.26, 0.03), glowMat);
       magmaVein.userData._lodDetail = true;
-      magmaVein.position.set(vx * 0.13, 0.46, 0.25);
+      magmaVein.position.set(vx * 0.13, 0.46, 0.255);
       magmaVein.rotation.z = vx * 0.48;
       torso.add(magmaVein);
     });
@@ -5942,22 +6647,30 @@ export function createDemonModel(
     // Skeletal Bone Necklace & Cursed Shoulder Mantle for Sorcerer
     for (let b = -2; b <= 2; b++) {
       const boneBead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.045, 7, 7),
+        new THREE.SphereGeometry(0.042, 7, 7),
         ivoryBoneMat
       );
       boneBead.userData._lodDetail = true;
-      boneBead.position.set(b * 0.08, 0.62 - Math.abs(b) * 0.02, 0.22);
+      boneBead.position.set(b * 0.075, 0.62 - Math.abs(b) * 0.02, 0.22);
       torso.add(boneBead);
     }
-    const ritualCollar = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.042, 6, 14), charredArmorMat);
+    const ritualCollar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 14), charredArmorMat);
     ritualCollar.userData._lodDetail = true;
     ritualCollar.rotation.x = Math.PI / 2;
-    ritualCollar.position.set(0, 0.66, 0);
+    ritualCollar.position.set(0, 0.68, 0);
     torso.add(ritualCollar);
   }
 
+  // Sturdy Neck Bridge preventing floating head gap
+  const demonNeck = new THREE.Mesh(
+    new THREE.CylinderGeometry(dAnat.neckRadiusTop, dAnat.neckRadiusBottom, dAnat.neckHeight, 10),
+    skinMat
+  );
+  demonNeck.position.set(0, 0.74, 0);
+  torso.add(demonNeck);
+
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.86, 0);
+  headGroup.position.set(0, dAnat.headY, 0);
   torso.add(headGroup);
 
   const head = new THREE.Mesh(
@@ -6002,39 +6715,73 @@ export function createDemonModel(
 
   const makeHumanArm = (x: number) => {
     const arm = new THREE.Group();
-    arm.position.set(x, 0.62, 0);
-    const upper = new THREE.Mesh(
-      new THREE.CylinderGeometry(isSorcerer ? 0.075 : 0.11, isSorcerer ? 0.065 : 0.095, 0.34, 10),
+    arm.position.set(x, dAnat.shoulderY, 0);
+    arm.rotation.z = x < 0 ? -dAnat.armRestSplayZ : dAnat.armRestSplayZ;
+
+    const shoulderBall = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.upperArmTopRadius * 1.06, 10, 8),
       skinMat
     );
-    upper.position.y = -0.17;
+    arm.add(shoulderBall);
+
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        dAnat.upperArmTopRadius,
+        dAnat.upperArmBottomRadius,
+        dAnat.upperArmLen,
+        10
+      ),
+      skinMat
+    );
+    upper.position.y = -dAnat.upperArmLen * 0.5;
     upper.castShadow = true;
     arm.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.y = -0.34;
+    elbow.position.y = -dAnat.upperArmLen;
     arm.add(elbow);
 
-    const fore = new THREE.Mesh(
-      new THREE.CylinderGeometry(isSorcerer ? 0.065 : 0.095, isSorcerer ? 0.05 : 0.075, 0.32, 10),
+    const elbowBall = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.forearmTopRadius * 1.02, 9, 8),
       isSorcerer ? robeMat : charredArmorMat
     );
-    fore.position.y = -0.16;
+    elbow.add(elbowBall);
+
+    const fore = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        dAnat.forearmTopRadius,
+        dAnat.forearmBottomRadius,
+        dAnat.forearmLen,
+        10
+      ),
+      isSorcerer ? robeMat : charredArmorMat
+    );
+    fore.position.y = -dAnat.forearmLen * 0.5;
+    fore.castShadow = true;
     elbow.add(fore);
+
+    // Gauntlet / Fist anchoring weapons cleanly at the wrist
+    const hand = new THREE.Mesh(
+      new THREE.SphereGeometry(dAnat.forearmBottomRadius * 1.15, 9, 8),
+      isSorcerer ? skinMat : charredArmorMat
+    );
+    hand.position.y = -dAnat.forearmLen;
+    elbow.add(hand);
+
     return { arm, elbow };
   };
 
-  const armL = makeHumanArm(isSorcerer ? -0.28 : -0.38);
-  const armR = makeHumanArm(isSorcerer ? 0.28 : 0.38);
+  const armL = makeHumanArm(-dAnat.shoulderHalfWidth);
+  const armR = makeHumanArm(dAnat.shoulderHalfWidth);
   torso.add(armL.arm, armR.arm);
 
   if (isSorcerer) {
-    // Horned Bone Necromancer Staff + Floating Curse Orb attached to Right Elbow
+    // Horned Bone Necromancer Staff + Floating Curse Orb anchored cleanly to Right Fist
     const staff = new THREE.Mesh(
       new THREE.CylinderGeometry(0.032, 0.028, 1.95, 8),
       darkBasaltMat
     );
-    staff.position.set(0, -0.32, 0.22);
+    staff.position.set(0, -dAnat.forearmLen, 0.22);
     staff.rotation.x = Math.PI / 2;
     armR.elbow.add(staff);
 
@@ -6042,15 +6789,15 @@ export function createDemonModel(
       new THREE.OctahedronGeometry(0.14, 1),
       glowMat
     );
-    curseOrb.position.set(0, -0.32, 1.24);
+    curseOrb.position.set(0, -dAnat.forearmLen, 1.24);
     armR.elbow.add(curseOrb);
   } else {
-    // Massive Spiked Infernal Gada War-Club & Iron Buckler
+    // Massive Spiked Infernal Gada War-Club & Iron Buckler anchored cleanly to Fists
     const clubShaft = new THREE.Mesh(
       new THREE.CylinderGeometry(0.042, 0.036, 0.85, 8),
       charredArmorMat
     );
-    clubShaft.position.set(0, -0.32, 0.28);
+    clubShaft.position.set(0, -dAnat.forearmLen, 0.28);
     clubShaft.rotation.x = Math.PI / 2;
     armR.elbow.add(clubShaft);
 
@@ -6058,15 +6805,15 @@ export function createDemonModel(
       new THREE.DodecahedronGeometry(0.24, 0),
       charredArmorMat
     );
-    clubHead.position.set(0, -0.32, 0.72);
+    clubHead.position.set(0, -dAnat.forearmLen, 0.72);
     armR.elbow.add(clubHead);
 
     const shield = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.34, 0.34, 0.07, 10),
+      new THREE.CylinderGeometry(0.32, 0.32, 0.07, 10),
       charredArmorMat
     );
     shield.rotation.z = Math.PI / 2;
-    shield.position.set(-0.08, -0.22, 0.08);
+    shield.position.set(-0.085, -dAnat.forearmLen * 0.72, 0.08);
     armL.elbow.add(shield);
   }
 
@@ -8916,12 +9663,12 @@ export function createMonumentalStepwellModel(
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  waterMat.customProgramCacheKey = () => 'stepwell-water-v1';
+  waterMat.customProgramCacheKey = () => 'stepwell-water-v2';
   waterMat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
       `
-      float fresSW = pow(1.0 - max(0.0, dot(normalize(vViewPosition), normalize(vNormal))), 3.2);
+      float fresSW = pow(1.0 - max(0.0, dot(normalize(vViewPosition), normalize(normal))), 3.2);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.56, 0.84, 0.96), fresSW * 0.48);
       gl_FragColor.a = clamp(gl_FragColor.a + fresSW * 0.16, 0.65, 0.94);
       #include <dithering_fragment>
@@ -10699,10 +11446,238 @@ export function createBharatModel(textures: ProceduralTextures): CharacterRig {
   return rig;
 }
 
+/**
+ * King Sugriva (Kishkindha Pati · Surya-Putra)
+ * Sculpted with massive broad heroic chest, long thick sweeping Vanara tail,
+ * huge layered golden-amber & royal crimson feathered wings (animated via userData.sugrivaWings),
+ * and oversized powerful muscular forearms with giant clawed gauntleted paws/fists.
+ */
+export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
+  const rig = createHanumanModel(textures);
+  rig.root.name = 'KingSugriva';
+
+  const goldMat = new THREE.MeshPhysicalMaterial({
+    map: textures.armorMetal,
+    normalMap: textures.armorNormal,
+    roughnessMap: textures.armorRoughness,
+    metalnessMap: textures.armorMetalness,
+    color: 0xf5c242,
+    roughness: 0.24,
+    metalness: 0.92,
+    clearcoat: 0.45,
+  });
+  const wingAmberMat = new THREE.MeshStandardMaterial({
+    map: textures.silkGold,
+    color: 0xf59e0b,
+    roughness: 0.56,
+    metalness: 0.22,
+    side: THREE.DoubleSide,
+  });
+  const wingCrimsonMat = new THREE.MeshStandardMaterial({
+    map: textures.silkGold,
+    color: 0xb91c1c,
+    roughness: 0.62,
+    metalness: 0.14,
+    side: THREE.DoubleSide,
+  });
+  const furGoldMat = new THREE.MeshStandardMaterial({
+    color: 0x8b4a1e,
+    roughness: 0.78,
+  });
+  const clawIvoryMat = new THREE.MeshStandardMaterial({
+    color: 0xf3e8ce,
+    roughness: 0.34,
+    metalness: 0.18,
+  });
+
+  // 1. Massive broad heroic chest & sculpted Surya solar chestplate
+  rig.torso.scale.set(1.26, 1.06, 1.24);
+  const chestPlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.2, 0.32, 12),
+    goldMat
+  );
+  chestPlate.scale.set(1.18, 1.0, 0.78);
+  chestPlate.position.set(0, 0.32, 0.08);
+  chestPlate.castShadow = true;
+  rig.torso.add(chestPlate);
+
+  const sunEmblem = new THREE.Mesh(
+    new THREE.TorusGeometry(0.085, 0.018, 7, 16),
+    goldMat
+  );
+  sunEmblem.position.set(0, 0.34, 0.23);
+  rig.torso.add(sunEmblem);
+
+  // Broad royal shoulder pauldrons anchoring the mighty wings and arms
+  [-1, 1].forEach((side) => {
+    const pauldron = new THREE.Mesh(
+      new THREE.SphereGeometry(0.145, 10, 8),
+      goldMat
+    );
+    pauldron.scale.set(1.15, 0.82, 1.08);
+    pauldron.position.set(side * 0.26, 0.44, 0.0);
+    pauldron.castShadow = true;
+    rig.torso.add(pauldron);
+  });
+
+  // 2. Huge majestic layered golden-amber & royal crimson wings (spanning ~4.1m!)
+  const wingsGroup = new THREE.Group();
+  wingsGroup.position.set(0, 0.38, -0.14);
+  rig.torso.add(wingsGroup);
+
+  const makeWing = (side: -1 | 1): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.12, 0, 0);
+
+    // Muscular golden wing bone arch
+    const boneCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(side * 0.48, 0.54, -0.12),
+      new THREE.Vector3(side * 1.18, 0.78, -0.24),
+      new THREE.Vector3(side * 1.78, 0.42, -0.16),
+    ]);
+    const bone = new THREE.Mesh(
+      new THREE.TubeGeometry(boneCurve, 12, 0.048, 7, false),
+      goldMat
+    );
+    bone.castShadow = true;
+    pivot.add(bone);
+
+    // 11 layered sculpted primary & secondary wing feathers fanning wide
+    const featherCount = 11;
+    for (let i = 0; i < featherCount; i++) {
+      const t = i / (featherCount - 1);
+      const pt = boneCurve.getPoint(0.12 + t * 0.86);
+      const fLen = (0.72 + Math.sin(t * Math.PI) * 0.88 + t * 0.28);
+      const fW = 0.21 + (1 - t) * 0.06;
+      const feather = new THREE.Mesh(
+        new THREE.BoxGeometry(fW, fLen, 0.028),
+        i % 3 === 0 ? wingCrimsonMat : wingAmberMat
+      );
+      feather.position.set(
+        pt.x + side * (0.04 + t * 0.16),
+        pt.y - fLen * 0.48,
+        pt.z - 0.03 - (i % 2) * 0.015
+      );
+      feather.rotation.z = side * (0.28 + t * 0.62);
+      feather.rotation.y = side * (-0.12 - t * 0.08);
+      feather.castShadow = true;
+      pivot.add(feather);
+    }
+    return pivot;
+  };
+
+  const leftWing = makeWing(-1);
+  const rightWing = makeWing(1);
+  wingsGroup.add(leftWing, rightWing);
+  rig.root.userData.sugrivaWings = { left: leftWing, right: rightWing };
+
+  // 3. Long thick sweeping articulated Vanara tail
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, -0.02, -0.18);
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, -0.12, -0.45),
+    new THREE.Vector3(0.08, 0.18, -0.88),
+    new THREE.Vector3(-0.04, 0.62, -1.04),
+    new THREE.Vector3(0.02, 0.94, -0.82),
+  ]);
+  const tailMesh = new THREE.Mesh(
+    new THREE.TubeGeometry(tailCurve, 18, 0.078, 8, false),
+    furGoldMat
+  );
+  tailMesh.castShadow = true;
+  tailPivot.add(tailMesh);
+
+  const tailTip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.115, 8, 7),
+    wingAmberMat
+  );
+  tailTip.scale.set(0.95, 1.35, 0.95);
+  tailTip.position.set(0.02, 0.96, -0.8);
+  tailPivot.add(tailTip);
+
+  rig.torso.add(tailPivot);
+  rig.root.userData.sugrivaTail = tailPivot;
+
+  // 4. Giant powerful muscular forearms & oversized clawed paws/fists
+  const attachMightyClawedPaw = (elbowPivot: THREE.Group, side: -1 | 1) => {
+    const forearmBracer = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.118, 0.28, 10),
+      goldMat
+    );
+    forearmBracer.position.set(0, -0.16, 0.01);
+    forearmBracer.castShadow = true;
+    elbowPivot.add(forearmBracer);
+
+    const pawGroup = new THREE.Group();
+    pawGroup.position.set(0, -0.34, 0.025);
+
+    const palm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.2, 0.17),
+      furGoldMat
+    );
+    palm.castShadow = true;
+    pawGroup.add(palm);
+
+    const knuckleGuard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.075, 0.065),
+      goldMat
+    );
+    knuckleGuard.position.set(0, 0.04, 0.075);
+    pawGroup.add(knuckleGuard);
+
+    // 4 bold gleaming curved claws fanning out from the giant paw
+    for (let c = 0; c < 4; c++) {
+      const fx = -0.088 + c * 0.058;
+      const claw = new THREE.Mesh(
+        new THREE.ConeGeometry(0.026, 0.165, 6),
+        clawIvoryMat
+      );
+      claw.rotation.x = Math.PI * 0.82;
+      claw.position.set(fx, -0.135, 0.065);
+      claw.castShadow = true;
+      pawGroup.add(claw);
+    }
+
+    // Thick opposing thumb claw
+    const thumbClaw = new THREE.Mesh(
+      new THREE.ConeGeometry(0.028, 0.13, 6),
+      clawIvoryMat
+    );
+    thumbClaw.rotation.z = side * -0.75;
+    thumbClaw.rotation.x = Math.PI * 0.7;
+    thumbClaw.position.set(side * -0.135, -0.04, 0.065);
+    pawGroup.add(thumbClaw);
+
+    elbowPivot.add(pawGroup);
+  };
+
+  attachMightyClawedPaw(rig.leftElbow, -1);
+  attachMightyClawedPaw(rig.rightElbow, 1);
+
+  // Subtle winged royal golden crest flanking his crown
+  [-1, 1].forEach((side) => {
+    const crownWing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.07, 0.025),
+      goldMat
+    );
+    crownWing.position.set(side * 0.17, 0.2, -0.02);
+    crownWing.rotation.z = side * 0.55;
+    rig.headGroup?.add(crownWing);
+  });
+
+  rig.root.scale.setScalar(1.22);
+  return rig;
+}
+
 export function createHeroModel(heroId: string, textures: ProceduralTextures): CharacterRig {
   const upper = (heroId || 'RAM').toUpperCase();
   if (upper === 'HANUMAN' || upper === 'ANGAD') {
     return createHanumanModel(textures);
+  }
+  if (upper === 'SUGRIVA') {
+    return createSugrivaModel(textures);
   }
   if (upper === 'LAKSHMAN' || upper === 'SHATRUGHNA') {
     return createLakshmanModel(textures);

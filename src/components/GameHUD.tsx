@@ -2,10 +2,12 @@ import React from 'react';
 import {
   AlertTriangle,
   Camera,
+  Check,
   Eye,
   EyeOff,
   Flame,
   Gauge,
+  Move,
   Pause,
   Sparkles,
   Star,
@@ -19,7 +21,7 @@ import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
 import type { LanSessionSnapshot } from '../engine/LanMultiplayerClient';
 import { AstraId, AstraInventoryEntry, WorldHudSnapshot } from '../types/world';
-import { ControlLayoutMap } from '../utils/controlLayout';
+import { ControlId, ControlLayoutMap } from '../utils/controlLayout';
 import { AstraIconBadge } from './AstraIcons';
 import { DivyastraRadialWheel } from './DivyastraRadialWheel';
 import { MinimapRadar } from './MinimapRadar';
@@ -39,6 +41,9 @@ interface GameHUDProps {
   controlLayout: ControlLayoutMap;
   viewport: { w: number; h: number };
   stageRef?: React.RefObject<HTMLDivElement | null>;
+  moveControlsActive?: boolean;
+  onToggleMoveControls?: () => void;
+  onMoveControl?: (id: ControlId, nx: number, ny: number) => void;
   onToggleMute: () => void;
   onPause: () => void;
   onJoystickMove: (x: number, y: number) => void;
@@ -58,6 +63,7 @@ interface GameHUDProps {
   onToggleStealth: () => void;
   onToggleAutoDrive: () => void;
   onToggleCameraPerspective: () => void;
+  onOpenMap?: () => void;
 }
 
 const STAR_LEVELS = [1, 2, 3, 4, 5] as const;
@@ -75,6 +81,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   controlLayout,
   viewport,
   stageRef,
+  moveControlsActive = false,
+  onToggleMoveControls,
+  onMoveControl,
   onToggleMute,
   onPause,
   onJoystickMove,
@@ -94,6 +103,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onToggleStealth,
   onToggleAutoDrive,
   onToggleCameraPerspective,
+  onOpenMap,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const pranaPct = Math.max(0, Math.min(100, (hud.prana / hud.maxPrana) * 100));
@@ -186,6 +196,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             playerZ={hud.playerZ}
             playerYaw={hud.playerYaw}
             blips={hud.blips}
+            onOpenMap={onOpenMap}
           />
 
           <div className="w-[156px] sm:w-[186px] flex flex-col gap-1">
@@ -499,6 +510,27 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               )}
             </button>
 
+            {onToggleMoveControls && (
+              <button
+                type="button"
+                onClick={onToggleMoveControls}
+                title={moveControlsActive ? 'Lock Fire Button Position' : 'Move Fire Button'}
+                aria-label={moveControlsActive ? 'Lock button positions' : 'Move Fire Button'}
+                className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  moveControlsActive
+                    ? 'border-emerald-300/80 bg-emerald-600/75 text-[#F7F1E3]'
+                    : 'border-amber-200/15 bg-[#0D1016]/60 text-[#EFE9DC] hover:border-amber-300/50'
+                }`}
+              >
+                {moveControlsActive ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-100 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Move className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                )}
+                <span>{moveControlsActive ? 'Lock' : 'Move'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onPause}
@@ -609,6 +641,82 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         </div>
       </div>
 
+      {/* Center Precision Aiming Crosshair Reticle */}
+      {!hud.onThrone && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
+        >
+          <div className="relative flex h-7 w-7 items-center justify-center">
+            <span
+              className={`absolute top-0 h-2 w-[1.5px] rounded-full transition-colors ${
+                hud.aimTarget?.locked ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]' : 'bg-amber-200/80'
+              }`}
+            />
+            <span
+              className={`absolute bottom-0 h-2 w-[1.5px] rounded-full transition-colors ${
+                hud.aimTarget?.locked ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]' : 'bg-amber-200/80'
+              }`}
+            />
+            <span
+              className={`absolute left-0 h-[1.5px] w-2 rounded-full transition-colors ${
+                hud.aimTarget?.locked ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]' : 'bg-amber-200/80'
+              }`}
+            />
+            <span
+              className={`absolute right-0 h-[1.5px] w-2 rounded-full transition-colors ${
+                hud.aimTarget?.locked ? 'bg-rose-400 shadow-[0_0_6px_rgba(251,113,133,0.9)]' : 'bg-amber-200/80'
+              }`}
+            />
+            <span
+              className={`h-1.5 w-1.5 rounded-full transition-all ${
+                hud.aimTarget?.locked
+                  ? 'bg-rose-400 scale-125 ring-2 ring-amber-300/80'
+                  : 'bg-[#FFF7E2]/90'
+              }`}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Dynamic Screen-Projected Enemy Target Lock-On Bracket */}
+      {hud.aimTarget?.locked && !hud.onThrone && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: `${hud.aimTarget.screenX}%`,
+            top: `${hud.aimTarget.screenY}%`,
+          }}
+        >
+          <div className="relative h-11 w-11">
+            <span className="absolute left-0 top-0 h-3 w-3 border-l-2 border-t-2 border-rose-400" />
+            <span className="absolute right-0 top-0 h-3 w-3 border-r-2 border-t-2 border-rose-400" />
+            <span className="absolute left-0 bottom-0 h-3 w-3 border-l-2 border-b-2 border-rose-400" />
+            <span className="absolute right-0 bottom-0 h-3 w-3 border-r-2 border-b-2 border-rose-400" />
+          </div>
+          <div className="absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded border border-rose-400/70 bg-[#1B090E]/82 px-1.5 py-0.5 text-center shadow">
+            <div className="flex items-center justify-center gap-1 font-mono-tabular text-[8.5px] font-semibold text-rose-100">
+              <span>{hud.aimTarget.label}</span>
+              <span className="text-amber-300">{hud.aimTarget.distanceM}m</span>
+            </div>
+            <div className="mt-0.5 h-1 w-20 overflow-hidden rounded-sm bg-[#2D1017]">
+              <div
+                className="h-full bg-rose-400 transition-all duration-75"
+                style={{ width: `${hud.aimTarget.hpPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-blocking Drag Banner when Repositioning the Fire Button */}
+      {moveControlsActive && (
+        <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-30 rounded-md border border-amber-300/80 bg-[#16130B]/90 px-3 py-1 text-[10px] font-semibold text-amber-200 shadow-lg">
+          Drag the Bow / Fire button anywhere — tap Lock when done
+        </div>
+      )}
+
       {/* Underwater Breath Bar for Varunastra Sunken Shrine Dive (centered cleanly between thumb clusters) */}
       {breathPct !== null && (
         <div className="pointer-events-none absolute bottom-[68px] left-1/2 -translate-x-1/2 z-20 w-[180px] rounded-md border border-sky-300/45 bg-[#0B1420]/85 px-2.5 py-1.5 space-y-1">
@@ -628,6 +736,22 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               }`}
               style={{ width: `${breathPct}%` }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Hindi NPC Dialogue Caption Pill */}
+      {hud.npcCaption && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute bottom-[58px] left-1/2 -translate-x-1/2 z-20 max-w-[68%] rounded-md border border-amber-300/45 bg-[#0D1016]/82 px-3 py-1.5 text-center shadow-lg"
+        >
+          <div className="text-[9px] font-semibold tracking-wide text-amber-300">
+            {hud.npcCaption.speakerLabel}
+          </div>
+          <div className="text-[12px] font-medium leading-snug text-[#FAF3E3]">
+            “{hud.npcCaption.hindiText}”
           </div>
         </div>
       )}
@@ -677,6 +801,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         controlLayout={controlLayout}
         viewport={viewport}
         stageRef={stageRef}
+        moveControlsActive={moveControlsActive}
+        onMoveControl={onMoveControl}
         onFireStart={onFireStart}
         onFireEnd={onFireEnd}
         onAstra={onAstra}

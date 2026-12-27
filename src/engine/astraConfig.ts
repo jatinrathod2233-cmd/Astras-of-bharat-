@@ -99,11 +99,11 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     primaryHex: 0xff6b1a,
     secondaryHex: 0xffc64b,
     cssAccent: '#FF7A1A',
-    oneLineStory: 'Born of Agni Dev’s eternal flame, scorching ashlands and searing all foes in fire.',
+    oneLineStory: 'Born of Agni Dev’s bright flame, lighting up the path with bold solar fire.',
     journalStory:
-      'Forged in the sacred hearth of Agni, this blazing arrow detonates into a solar fireball, leaving scorched earth and burning wicked Rakshasas.',
+      'Forged in the sacred hearth of Agni, this blazing arrow bursts into a warm solar fireball that pushes back hostile forces.',
     journalHint:
-      'Seek the ruined Fire Temple beside the Eastern Demon Village volcanoes. Shoot the four ancient fire bowls in glowing rune order while dodging lava bursts.',
+      'Visit the ruined Fire Temple beside the eastern volcanoes. Light the four fire bowls in glowing rune order while sidestepping the sparks.',
   },
   VARUNASTRA: {
     id: 'VARUNASTRA',
@@ -131,11 +131,11 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     primaryHex: 0x22b8ff,
     secondaryHex: 0xb2f0ff,
     cssAccent: '#38BDF8',
-    oneLineStory: 'Commanding the surging Sarayu tides, hurling back armies and quenching cursed flames.',
+    oneLineStory: 'Commands the fresh Sarayu tides, pushing rivals back and cooling wild flames.',
     journalStory:
-      'Blessed by Varuna, Lord of Celestial Waters, this arrow unleashes an expanding ocean wave that slams enemies backward and extinguishes blazing hazards.',
+      'Blessed by Varuna, Lord of Celestial Waters, this arrow sends out a clear ocean wave that moves opponents back and clears fire hazards.',
     journalHint:
-      'Dive deep into the 20-foot Sarayu River channel south of the northern bridge. Activate the three glowing pearl switches before your breath expires to open the sunken shrine.',
+      'Dive into the Sarayu River channel south of the northern bridge. Tap the three glowing pearl switches before surfacing to open the sunken shrine.',
   },
   VAYAVYASTRA: {
     id: 'VAYAVYASTRA',
@@ -163,11 +163,11 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     primaryHex: 0x7bffb8,
     secondaryHex: 0xeafff4,
     cssAccent: '#6EE7B7',
-    oneLineStory: 'Harnessing Vayu’s howling gale to gather scattered foes into an airborne cyclone.',
+    oneLineStory: 'Channels Vayu’s brisk gale to sweep nearby rivals up into a swirling breeze.',
     journalStory:
-      'Invoking Vayu, Lord of the Winds, this arrow erupts into a roaring whirlwind that drags enemies inward and hoists them helplessly skyward.',
+      'Invoking Vayu, Lord of the Winds, this arrow opens a bright whirlwind that pulls nearby rivals together and lifts them off their feet.',
     journalHint:
-      'Climb the floating Celestial Wind Spire northwest of Panchavati using shimmering updraft pillars before the sky-seal timer expires.',
+      'Climb the floating Wind Spire northwest of Panchavati using the glowing updraft pillars before the timer wraps up.',
   },
   NAGASTRA: {
     id: 'NAGASTRA',
@@ -195,11 +195,11 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     primaryHex: 0x35e86e,
     secondaryHex: 0xa6ff96,
     cssAccent: '#4ADE80',
-    oneLineStory: 'Splitting into living emerald cobras that hunt and bind foes in unbreakable coils.',
+    oneLineStory: 'Splits into swift emerald serpents that track and briefly hold rivals in place.',
     journalStory:
-      'Woven from the might of Patala’s serpent kings, this arrow splits in flight into glowing cobras that seek out foes, inject venom, and bind them in place.',
+      'Shaped by the ancient serpent sages, this arrow divides mid-flight into glowing green serpents that seek out targets and slow them down.',
     journalHint:
-      'Seek the Serpent Temple in southern Panchavati. Its dark stone gate parts only under the cover of night—defeat Takshaka’s guardian within.',
+      'Visit the Serpent Temple in southern Panchavati. Its stone gate opens after sunset—clear the guardian test inside.',
   },
   BRAHMASTRA: {
     id: 'BRAHMASTRA',
@@ -227,10 +227,10 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     primaryHex: 0xffd27a,
     secondaryHex: 0xff5fa2,
     cssAccent: '#FBBF24',
-    oneLineStory: 'The supreme cosmic lotus of Brahma, summoned through mantra and thunder to shatter all darkness.',
+    oneLineStory: 'The radiant lotus of Brahma, called through mantra and light to restore balance.',
     journalStory:
-      'The ultimate celestial weapon of creation and annihilation. Summoned through sacred namaskar and thunderous lightning from dark cyclone clouds, its golden beam carves a smoldering crater through any army.',
-    journalHint: 'The hardest trial in the world.',
+      'A famed celestial weapon summoned with steady focus and bright thunder. Its golden beam quickly settles even the toughest encounters.',
+    journalHint: 'The crowning trial at Ayodhya’s central sanctum.',
   },
 };
 

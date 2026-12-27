@@ -2,6 +2,7 @@ import React from 'react';
 import {
   CheckCircle2,
   Crown,
+  Feather,
   Shield,
   Sparkles,
   Swords,
@@ -27,6 +28,8 @@ function renderHeroGlyph(heroId: PlayableHeroId, accentHex: string) {
       return <Swords className="h-5 w-5" style={{ color: accentHex }} aria-hidden="true" />;
     case 'BHARAT':
       return <Shield className="h-5 w-5" style={{ color: accentHex }} aria-hidden="true" />;
+    case 'SUGRIVA':
+      return <Feather className="h-5 w-5" style={{ color: accentHex }} aria-hidden="true" />;
   }
 }
 

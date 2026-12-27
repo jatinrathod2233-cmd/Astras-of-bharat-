@@ -1,5 +1,9 @@
 import { AstraId } from '../types/world';
 import { BRAHMASTRA_MANTRA_CONFIG } from '../engine/astraConfig';
+import {
+  NPC_VOICE_PERSONAS,
+  type NpcVoiceLine,
+} from '../shared/npcVoices';
 
 // Procedural Web Audio API sound effects (zero external files)
 
@@ -31,8 +35,16 @@ class SoundEngine {
   private brahmaVoiceInflight: Partial<Record<'summon' | 'release', Promise<AudioBuffer | null>>> = {};
   private brahmaVoiceRetryAt: Partial<Record<'summon' | 'release', number>> = {};
   private activeBrahmaVoiceSrc: AudioBufferSourceNode | null = null;
+  private npcVoiceRaw = new Map<string, ArrayBuffer>();
+  private npcVoiceBuffers = new Map<string, AudioBuffer>();
+  private npcVoiceInflight = new Map<string, Promise<AudioBuffer | null>>();
+  private npcVoiceRetryAt = new Map<string, number>();
+  private activeNpcVoiceSrc: AudioBufferSourceNode | null = null;
+  private npcVoiceActiveUntilMs = 0;
+  private brahmaVoiceActiveUntilMs = 0;
   private lastHorseCallMs = 0;
   private lastElephantCallMs = 0;
+  private lastBirdCallMs = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -90,6 +102,7 @@ class SoundEngine {
       window.localStorage.setItem('astras_muted', String(this.muted));
       if (this.muted) {
         this.stopActiveBrahmaVoice();
+        this.stopActiveNpcVoice();
         if ('speechSynthesis' in window) {
           try {
             window.speechSynthesis.cancel();
@@ -103,6 +116,7 @@ class SoundEngine {
   }
 
   private stopActiveBrahmaVoice(): void {
+    this.brahmaVoiceActiveUntilMs = 0;
     if (this.activeBrahmaVoiceSrc) {
       try {
         this.activeBrahmaVoiceSrc.stop();
@@ -111,6 +125,19 @@ class SoundEngine {
       }
       this.activeBrahmaVoiceSrc.disconnect();
       this.activeBrahmaVoiceSrc = null;
+    }
+  }
+
+  public stopActiveNpcVoice(): void {
+    this.npcVoiceActiveUntilMs = 0;
+    if (this.activeNpcVoiceSrc) {
+      try {
+        this.activeNpcVoiceSrc.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.activeNpcVoiceSrc.disconnect();
+      this.activeNpcVoiceSrc = null;
     }
   }
 
@@ -624,6 +651,8 @@ class SoundEngine {
    */
   public playBrahmaMantraChant(): void {
     if (this.muted || typeof window === 'undefined') return;
+    this.stopActiveNpcVoice();
+    this.brahmaVoiceActiveUntilMs = Date.now() + 4500;
     const ctx = this.getContext();
     if (ctx) {
       this.playConchShankhAndOmDrone(ctx);
@@ -683,6 +712,8 @@ class SoundEngine {
    */
   public playBrahmaReleaseVoice(): void {
     if (this.muted || typeof window === 'undefined') return;
+    this.stopActiveNpcVoice();
+    this.brahmaVoiceActiveUntilMs = Date.now() + 3600;
     const ctx = this.getContext();
     const cached = ctx ? this.brahmaVoiceBuffers.release : undefined;
     if (ctx && cached) {
@@ -799,6 +830,235 @@ class SoundEngine {
     } catch {
       // Shankh + Vedic drone already plays if SpeechSynthesis is blocked
     }
+  }
+
+  private async fetchNpcVoiceRaw(lineId: string): Promise<ArrayBuffer | null> {
+    const cached = this.npcVoiceRaw.get(lineId);
+    if (cached) return cached;
+    const retryAt = this.npcVoiceRetryAt.get(lineId) ?? 0;
+    if (Date.now() < retryAt) return null;
+    if (typeof fetch !== 'function') return null;
+
+    try {
+      const res = await fetch(`/api/audio/npc/${encodeURIComponent(lineId)}`);
+      if (!res.ok) {
+        this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
+        return null;
+      }
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength < 64) {
+        this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
+        return null;
+      }
+      this.npcVoiceRaw.set(lineId, arr);
+      return arr;
+    } catch {
+      this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
+      return null;
+    }
+  }
+
+  private loadNpcVoiceBuffer(
+    lineId: string,
+    ctx: AudioContext
+  ): Promise<AudioBuffer | null> {
+    const cached = this.npcVoiceBuffers.get(lineId);
+    if (cached) return Promise.resolve(cached);
+    const existing = this.npcVoiceInflight.get(lineId);
+    if (existing) return existing;
+
+    const promise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const raw = await this.fetchNpcVoiceRaw(lineId);
+        if (!raw) return null;
+        const decoded = await ctx.decodeAudioData(raw.slice(0));
+        this.npcVoiceBuffers.set(lineId, decoded);
+        return decoded;
+      } catch {
+        this.npcVoiceRetryAt.set(lineId, Date.now() + 60_000);
+        return null;
+      } finally {
+        this.npcVoiceInflight.delete(lineId);
+      }
+    })();
+
+    this.npcVoiceInflight.set(lineId, promise);
+    return promise;
+  }
+
+  private pickNpcFallbackHindiVoice(
+    voices: SpeechSynthesisVoice[],
+    gender: 'female' | 'child' | 'male'
+  ): SpeechSynthesisVoice | undefined {
+    const hiVoices = voices.filter((v) => /^hi(-|_|$)/i.test(v.lang));
+    const pool =
+      hiVoices.length > 0
+        ? hiVoices
+        : voices.filter((v) => /en-IN|mr-IN|gu-IN|sa-IN/i.test(v.lang));
+    if (pool.length === 0) return voices[0];
+
+    if (gender === 'female' || gender === 'child') {
+      const fem = pool.find((v) =>
+        /female|swara|heera|kalpana|lekha|veena|neerja|priya|aditi|kavya|google.*हिन्दी/i.test(
+          v.name
+        )
+      );
+      return fem ?? pool[0];
+    }
+
+    const male = pool.find((v) =>
+      /male|madhur|hemant|prabhat|rishi|dev|surya|arjun/i.test(v.name)
+    );
+    return male ?? pool[0];
+  }
+
+  private speakNpcHindiFallback(
+    line: NpcVoiceLine,
+    volume: number,
+    onCaptionStart?: () => void
+  ): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.muted || Date.now() < this.brahmaVoiceActiveUntilMs) return;
+
+    const persona = NPC_VOICE_PERSONAS[line.role];
+    this.npcVoiceActiveUntilMs = Date.now() + 3400;
+    onCaptionStart?.();
+
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const speakNow = (voices: SpeechSynthesisVoice[]) => {
+        if (this.muted || Date.now() < this.brahmaVoiceActiveUntilMs) return;
+        const utter = new SpeechSynthesisUtterance(line.hindiText);
+        utter.lang = 'hi-IN';
+        utter.pitch = persona.fallbackPitch;
+        utter.rate = persona.fallbackRate;
+        utter.volume = Math.max(0.2, Math.min(1.0, volume * 0.92));
+        if (voices.length > 0) {
+          const chosen = this.pickNpcFallbackHindiVoice(
+            voices,
+            persona.fallbackGender
+          );
+          if (chosen) {
+            utter.voice = chosen;
+            utter.lang = /^hi/i.test(chosen.lang) ? chosen.lang : 'hi-IN';
+          }
+        }
+        utter.onend = () => {
+          this.npcVoiceActiveUntilMs = 0;
+        };
+        synth.speak(utter);
+      };
+
+      const initialVoices = synth.getVoices();
+      if (initialVoices && initialVoices.length > 0) {
+        speakNow(initialVoices);
+        return;
+      }
+
+      let handled = false;
+      const onVoices = () => {
+        if (handled) return;
+        handled = true;
+        synth.removeEventListener?.('voiceschanged', onVoices);
+        speakNow(synth.getVoices());
+      };
+      synth.addEventListener?.('voiceschanged', onVoices);
+      window.setTimeout(() => {
+        if (!handled) {
+          handled = true;
+          synth.removeEventListener?.('voiceschanged', onVoices);
+          speakNow(synth.getVoices());
+        }
+      }, 180);
+    } catch {
+      this.npcVoiceActiveUntilMs = 0;
+    }
+  }
+
+  private playNpcVoiceBuffer(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    volume: number
+  ): void {
+    this.stopActiveNpcVoice();
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0.18, Math.min(1.0, volume * 0.9));
+
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'highpass';
+    airFilter.frequency.value = 110;
+
+    src.connect(airFilter);
+    airFilter.connect(gain);
+    gain.connect(out);
+
+    this.activeNpcVoiceSrc = src;
+    this.npcVoiceActiveUntilMs = Date.now() + Math.ceil(buffer.duration * 1000) + 180;
+    src.onended = () => {
+      if (this.activeNpcVoiceSrc === src) {
+        this.activeNpcVoiceSrc = null;
+        this.npcVoiceActiveUntilMs = 0;
+      }
+    };
+    src.start(now);
+  }
+
+  /**
+   * Speaks any Ayodhya NPC line in natural Hindi via cached server Gemini TTS,
+   * seamlessly falling back to role-tuned browser hi-IN SpeechSynthesis.
+   */
+  public playNpcHindiVoice(
+    line: NpcVoiceLine,
+    volume = 0.95,
+    forceInterrupt = false,
+    onCaptionStart?: () => void
+  ): boolean {
+    if (typeof window === 'undefined') return false;
+    const nowMs = Date.now();
+    if (nowMs < this.brahmaVoiceActiveUntilMs) return false;
+    if (!forceInterrupt && nowMs < this.npcVoiceActiveUntilMs) return false;
+
+    if (this.muted) {
+      // Still show subtle Devanagari caption when muted so manual talk stays responsive
+      if (forceInterrupt) {
+        onCaptionStart?.();
+      }
+      return false;
+    }
+
+    const ctx = this.getContext();
+    const cached = ctx ? this.npcVoiceBuffers.get(line.id) : undefined;
+    if (ctx && cached) {
+      this.playNpcVoiceBuffer(ctx, cached, volume);
+      onCaptionStart?.();
+      return true;
+    }
+
+    if (ctx) {
+      // Optimistically reserve channel briefly so overlapping auto-greets don't stack
+      this.npcVoiceActiveUntilMs = nowMs + 2800;
+      onCaptionStart?.();
+      void this.loadNpcVoiceBuffer(line.id, ctx).then((decoded) => {
+        if (this.muted || Date.now() < this.brahmaVoiceActiveUntilMs) return;
+        if (decoded) {
+          this.playNpcVoiceBuffer(ctx, decoded, volume);
+        } else {
+          this.speakNpcHindiFallback(line, volume);
+        }
+      });
+      return true;
+    }
+
+    this.speakNpcHindiFallback(line, volume, onCaptionStart);
+    return true;
   }
 
   /**
@@ -1226,6 +1486,114 @@ class SoundEngine {
     lp.connect(earthGain);
     earthGain.connect(out);
     earth.start(now, Math.random() * 0.6, 0.19);
+  }
+
+  public playBirdChirp(volume = 0.6): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastBirdCallMs < 2400) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastBirdCallMs = nowMs;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const vol = Math.max(0.02, Math.min(0.9, volume)) * 0.045;
+    const notes = [2450, 3180, 2720, 3550];
+    notes.forEach((f, idx) => {
+      const t0 = now + idx * 0.085;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.18, t0 + 0.055);
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.075);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.082);
+    });
+  }
+
+  public playDoveCoo(volume = 0.55): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastBirdCallMs < 2800) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastBirdCallMs = nowMs;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const vol = Math.max(0.02, Math.min(0.9, volume)) * 0.06;
+    [0, 0.34, 0.72].forEach((offset, idx) => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const base = idx === 1 ? 515 : 465;
+      osc.frequency.setValueAtTime(base * 0.92, t0);
+      osc.frequency.exponentialRampToValueAtTime(base, t0 + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.85, t0 + 0.28);
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.3);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.32);
+    });
+  }
+
+  public playPeacockCall(volume = 0.55): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastBirdCallMs < 3500) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastBirdCallMs = nowMs;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const vol = Math.max(0.02, Math.min(0.9, volume)) * 0.055;
+    const osc = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(1420, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.72);
+    bp.type = 'bandpass';
+    bp.frequency.value = 1350;
+    bp.Q.value = 3.6;
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.76);
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.8);
+  }
+
+  public playEagleCry(volume = 0.45): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastBirdCallMs < 3500) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastBirdCallMs = nowMs;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const vol = Math.max(0.02, Math.min(0.85, volume)) * 0.04;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(2200, now);
+    osc.frequency.exponentialRampToValueAtTime(2650, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(1580, now + 0.65);
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.68);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.72);
   }
 }
 
