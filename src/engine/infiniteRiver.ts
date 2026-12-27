@@ -8,7 +8,8 @@ import {
 
 const HEADWATER_Z = -218;
 const CORE_SOUTH_Z = 446; // Overlaps Core terrain (maxZ 460) by 14m for a completely invisible stitch
-const MIN_WATER_SPAN_Z = 5400;
+const MAX_RIVER_SOUTH_Z = 2210; // Ends cleanly in a glacial basin right in front of the 3 km Southern Himalayas
+const MIN_WATER_SPAN_Z = MAX_RIVER_SOUTH_Z;
 
 export interface InfiniteRiverSystem {
   group: THREE.Group;
@@ -48,8 +49,8 @@ export function buildInfiniteRiverSystem(
   group.add(extendedBedMesh);
 
   const cGrass = new THREE.Color(0x62ab46);
-  const cSand = new THREE.Color(0xdba96b);
-  const cStreamBed = new THREE.Color(0x476978);
+  const cSand = new THREE.Color(0xe2ba7a);
+  const cStreamBed = new THREE.Color(0x5a91a2);
   const cTmp = new THREE.Color();
   const nTmp = new THREE.Vector3();
 
@@ -88,9 +89,12 @@ export function buildInfiniteRiverSystem(
       const wz = zSamples[r];
       const rc = riverCenterX(wz);
       const rw = riverHalfWidth(wz);
-      // Rounded sacred plunge pool tucked neatly inside the mountain fountain cliff base
+      // Rounded sacred plunge pool tucked neatly inside the north fountain cliff base,
+      // and widened glacial delta basin tapering softly before the Southern Himalayas
       const headTaper = smoothstep(HEADWATER_Z, HEADWATER_Z + 14, wz);
-      const halfSpan = (rw + 2.6) * (0.58 + 0.42 * headTaper);
+      const southTaper = 1 - smoothstep(MAX_RIVER_SOUTH_Z - 36, MAX_RIVER_SOUTH_Z, wz);
+      const southPoolWiden = smoothstep(MAX_RIVER_SOUTH_Z - 140, MAX_RIVER_SOUTH_Z - 36, wz) * 14.0;
+      const halfSpan = ((rw + 2.6) + southPoolWiden) * (0.58 + 0.42 * headTaper) * Math.max(0.18, southTaper);
       const vCoord = wz / 28.0;
 
       for (let c = 0; c < cols; c++) {
@@ -261,9 +265,9 @@ export function buildInfiniteRiverSystem(
     waterMesh,
     extendedBedMesh,
     update(focusZ: number) {
-      const targetEndZ = Math.max(MIN_WATER_SPAN_Z, Math.ceil((focusZ + 5600) / 1000) * 1000);
-      if (targetEndZ > currentEndZ + 400) {
-        rebuildSpline(targetEndZ);
+      void focusZ;
+      if (currentEndZ !== MAX_RIVER_SOUTH_Z) {
+        rebuildSpline(MAX_RIVER_SOUTH_Z);
       }
     },
   };

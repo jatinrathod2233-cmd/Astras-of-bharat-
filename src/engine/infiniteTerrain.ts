@@ -154,47 +154,60 @@ function distOutsideCore(wx: number, wz: number): number {
 function sampleInfiniteHeight(wx: number, wz: number, isOuterRing: boolean): number {
   let y = groundHeightAt(wx, wz);
 
+  // Smooth mask where the dedicated high-detail Southern Himalayan range mesh lives (x in [-1950..2050], z in [2200..4150])
+  const shInX = smoothstep(-2080, -1860, wx) * (1 - smoothstep(1960, 2180, wx));
+  const shInZ = smoothstep(2080, 2240, wz) * (1 - smoothstep(4060, 4280, wz));
+  const shMask = shInX * shInZ;
+
   // Subtle expansive hills far beyond Ayodhya/Demon Village so distant horizons feel alive
   const outsideDist = distOutsideCore(wx, wz);
   if (outsideDist > 40) {
     const farBlend = smoothstep(40, 420, outsideDist);
     // Keep the river corridor flat along its outer valley floor
-    const rDist = wz >= -220 ? Math.abs(wx - riverCenterX(wz)) : 9999;
+    const rDist = wz >= -220 && wz <= 2230 ? Math.abs(wx - riverCenterX(wz)) : 9999;
     const riverValleyMask = smoothstep(riverHalfWidth(wz) + 28, riverHalfWidth(wz) + 180, rDist);
     const rolling =
       (Math.sin(wx * 0.0048) * Math.cos(wz * 0.0044) * 14.0 +
         Math.sin(wx * 0.0023 - wz * 0.0027) * 18.0 +
         Math.cos(wx * 0.009 + wz * 0.007) * 5.0) *
       farBlend *
-      riverValleyMask;
-    // Northern Himalayan continuation beyond z = -1040
+      riverValleyMask *
+      (1 - shMask);
+    // Northern Himalayan continuation strictly beyond z = -1040 (never raises Core border!)
     const northRidge =
-      wz < -980
-        ? smoothstep(-980, -1420, wz) *
+      wz < -1060
+        ? smoothstep(-1060, -1520, wz) *
           (1 - smoothstep(1400, 3200, Math.abs(wx))) *
           (42 + Math.abs(Math.sin(wx * 0.0065 + wz * 0.0052)) * 88)
         : 0;
     y += Math.max(-0.4, rolling) + northRidge;
   }
 
-  // Lower coarse tiles strictly inside the carved river corridor south of the Core
+  // Lower coarse tiles strictly inside the carved river corridor south of the Core (stops before Southern Himalayas)
   // so the high-resolution InfiniteRiverSystem bed & water ribbon NEVER get buried.
-  if (wz > 420) {
+  if (wz > 420 && wz < 2225) {
     const rc = riverCenterX(wz);
     const rw = riverHalfWidth(wz);
     const rDist = Math.abs(wx - rc);
     const clearHalfW = rw + (isOuterRing ? 82 : 44);
-    if (rDist < clearHalfW) {
-      const riverDip = 1 - smoothstep(rw + 10, clearHalfW, rDist);
+    const southEndFade = 1 - smoothstep(2140, 2220, wz);
+    if (rDist < clearHalfW && southEndFade > 0.01) {
+      const riverDip = (1 - smoothstep(rw + 10, clearHalfW, rDist)) * southEndFade;
       const safeFloorY = -6.85;
       y = y * (1 - riverDip) + safeFloorY * riverDip;
     }
   }
 
-  // Tuck smoothly underneath the high-detail static Core terrain rectangle (zero Z-fighting)
+  // Tuck smoothly underneath the high-detail static Core terrain rectangle (zero Z-fighting & zero coarse poke)
   if (outsideDist < CORE_BLEND_MARGIN) {
     const tuckAmt = 1 - smoothstep(-CORE_BLEND_MARGIN * 0.45, CORE_BLEND_MARGIN * 0.3, outsideDist);
-    y -= (isOuterRing ? CORE_TUCK_DEPTH + 4.5 : CORE_TUCK_DEPTH) * tuckAmt;
+    y -= (isOuterRing ? CORE_TUCK_DEPTH + 10.0 : CORE_TUCK_DEPTH + 1.5) * tuckAmt;
+    if (outsideDist < -2) {
+      y -= isOuterRing ? 14.0 : 12.0;
+    }
+  } else if (shMask > 0.01) {
+    // Tuck streaming tiles cleanly beneath the dedicated high-resolution Southern Himalaya mesh
+    y -= (isOuterRing ? 14.0 : 8.5) * shMask;
   } else if (isOuterRing) {
     // Tuck outer continental ring gently beneath the inner 5x5 mid-ring
     y -= 2.4;
@@ -264,7 +277,7 @@ export function buildInfiniteTerrainStreamer(
       norm.setXYZ(i, nTmp.x, nTmp.y, nTmp.z);
 
       // Biome color blending matching Core terrain: ONLY the fixed Demon Village is volcanic
-      const rDist = wz >= -208 ? Math.abs(wx - riverCenterX(wz)) : 9999;
+      const rDist = wz >= -208 && wz <= 2215 ? Math.abs(wx - riverCenterX(wz)) : 9999;
       const demonBlend = getDemonZoneBlend(wx, wz);
       if (rDist < riverHalfWidth(wz) + 22) {
         cTmp.copy(cSand);
@@ -278,6 +291,9 @@ export function buildInfiniteTerrainStreamer(
         if (wy > 105) {
           cTmp.lerp(cSnow, smoothstep(105, 165, wy) * smoothstep(0.55, 0.85, nTmp.y));
         }
+      } else if (wz > 2080 && wx > -2100 && wx < 2200 && wy > 14) {
+        const snowBlend = smoothstep(14, 72, wy) * smoothstep(2080, 2280, wz);
+        cTmp.copy(cGrass).lerp(cSnow, snowBlend);
       } else {
         // Subtle sunlit meadow variation across all normal lands (including east beyond Demon Village)
         const meadowShift = (Math.sin(wx * 0.008) * Math.cos(wz * 0.009) * 0.5 + 0.5) * 0.26;
@@ -292,6 +308,39 @@ export function buildInfiniteTerrainStreamer(
       const sunVis = 0.85 + 0.15 * THREE.MathUtils.clamp(nTmp.y, 0, 1);
       bakedLight[i * 2] = skyAo;
       bakedLight[i * 2 + 1] = sunVis;
+    }
+
+    // Remove coarse streaming triangles inside CORE_TERRAIN_RECT BEFORE adding tile skirts
+    // so ZERO low-resolution terrain mesh slab ever cuts across the palace, houses, river, waterfalls, or mountains.
+    const rawIdx = geo.getIndex();
+    if (rawIdx) {
+      const kept: number[] = [];
+      const pad = isOuterRing ? 20 : 2;
+      const inCoreInterior = (vi: number) => {
+        const vx = centerX + pos.getX(vi);
+        const vz = centerZ + pos.getZ(vi);
+        return (
+          vx > CORE_TERRAIN_RECT.minX + pad &&
+          vx < CORE_TERRAIN_RECT.maxX - pad &&
+          vz > CORE_TERRAIN_RECT.minZ + pad &&
+          vz < CORE_TERRAIN_RECT.maxZ - pad
+        );
+      };
+      for (let ti = 0; ti < rawIdx.count; ti += 3) {
+        const a = rawIdx.getX(ti);
+        const b = rawIdx.getX(ti + 1);
+        const c = rawIdx.getX(ti + 2);
+        const aIn = inCoreInterior(a);
+        const bIn = inCoreInterior(b);
+        const cIn = inCoreInterior(c);
+        // Outer ring (240m step) drops ANY triangle touching Core interior (midRing covers the border seam tightly).
+        // Mid ring (50m step) drops every triangle completely inside Core interior.
+        if (isOuterRing ? (aIn || bIn || cIn) : (aIn && bIn && cIn)) {
+          continue;
+        }
+        kept.push(a, b, c);
+      }
+      geo.setIndex(kept);
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

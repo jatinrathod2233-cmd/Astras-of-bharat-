@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Publicly joinable multiplayer room metadata for Astras of Bharata online sessions. Contains zero user PII (no emails).",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Immutable room document ID (matches the room path ID, 6-char uppercase code or safe slug)."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Short 6-character uppercase join code shared between friends."
+        },
+        "roomName": {
+          "type": "string",
+          "description": "Display name of the room (1-28 chars)."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the room creator/host."
+        },
+        "maxPlayers": {
+          "type": "number",
+          "description": "Maximum allowed concurrent players (2 to 6)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "Whether the room accepts new players."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last room status change."
+        }
+      },
+      "required": [
+        "roomId",
+        "roomCode",
+        "roomName",
+        "hostUid",
+        "maxPlayers",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnlinePlayer": {
+      "title": "OnlinePlayer",
+      "description": "Real-time avatar transform and identity of a player inside an online room. Keyed by request.auth.uid. Contains zero PII (no emails).",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "Matches document ID and owner Firebase Auth UID."
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Parent online room ID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Sanitized in-game warrior display name (1-20 chars)."
+        },
+        "heroId": {
+          "type": "string",
+          "enum": ["RAM", "LAKSHMAN", "HANUMAN", "BHARAT", "SHATRUGHNA", "ANGAD", "SUGRIVA"],
+          "description": "Selected playable hero preset."
+        },
+        "accentHex": {
+          "type": "string",
+          "description": "Hex aura/nameplate accent color (#RRGGBB)."
+        },
+        "x": { "type": "number", "description": "World X coordinate (-10000 to 10000)." },
+        "y": { "type": "number", "description": "World Y elevation (-50 to 3500)." },
+        "z": { "type": "number", "description": "World Z coordinate (-10000 to 10000)." },
+        "yaw": { "type": "number", "description": "Facing yaw angle in radians." },
+        "vx": { "type": "number", "description": "Horizontal X velocity in m/s." },
+        "vz": { "type": "number", "description": "Horizontal Z velocity in m/s." },
+        "horizSpeed": { "type": "number", "description": "Ground speed in m/s." },
+        "grounded": { "type": "boolean", "description": "Whether the player is on the ground." },
+        "sprint": { "type": "boolean", "description": "Whether the player is sprinting." },
+        "aiming": { "type": "boolean", "description": "Whether the player is aiming a weapon." },
+        "mountKind": {
+          "type": "string",
+          "enum": ["NONE", "RATHA", "HORSE", "ELEPHANT"],
+          "description": "Active mount type if riding."
+        },
+        "hp": { "type": "number", "description": "Current health points (0 to 5000)." },
+        "maxHp": { "type": "number", "description": "Maximum health points (1 to 5000)." },
+        "selectedAstra": { "type": "string", "description": "Equipped Astra ID or empty string." },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest transform sync."
+        }
+      },
+      "required": [
+        "playerId",
+        "uid",
+        "roomId",
+        "name",
+        "heroId",
+        "accentHex",
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "vx",
+        "vz",
+        "horizSpeed",
+        "grounded",
+        "sprint",
+        "aiming",
+        "mountKind",
+        "hp",
+        "maxHp",
+        "selectedAstra",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/onlineRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Open multiplayer game rooms created by authenticated Google users."
+    },
+    "/onlineRooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/OnlinePlayer" },
+      "description": "Per-player live transform & hero state synced at ~2 Hz inside a room."
+    }
+  }
+}

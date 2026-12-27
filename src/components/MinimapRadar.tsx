@@ -14,6 +14,7 @@ import {
   riverHalfWidth,
   SABHA_HALL_POS,
   STEPWELL_POS,
+  SOUTH_HIMALAYA_PEAKS,
   TRAINING_GROUND_POS,
   WATERFALL_SKY_ISLANDS,
 } from '../engine/worldData';
@@ -343,6 +344,23 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
         ctx.fill();
         ctx.stroke();
       }
+      // Southern Himalayan Snow Peaks (crisp white-ice mountain triangles)
+      for (const pk of SOUTH_HIMALAYA_PEAKS) {
+        if (!pk.isMain) continue;
+        if (Math.abs(pk.x - playerX) > worldHalfSpan + 120 || Math.abs(pk.z - playerZ) > worldHalfSpan + 120) continue;
+        const [px, py] = projectRaw(pk.x, pk.z);
+        const ps = 5.4;
+        ctx.fillStyle = '#F0F9FF';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(px, py - ps);
+        ctx.lineTo(px + ps, py + ps * 0.75);
+        ctx.lineTo(px - ps, py + ps * 0.75);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
 
       // 6. Subtle range rings & hairlines
       ctx.strokeStyle = 'rgba(247, 232, 188, 0.14)';
@@ -513,15 +531,23 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
         onTouchEnd={halt}
         onWheel={handleWheel}
       >
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={(e) => {
             e.stopPropagation();
             onOpenMap?.();
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenMap?.();
+            }
+          }}
           title="Open World Atlas (scroll wheel to zoom)"
           aria-label="Open full-screen world map"
-          className="group relative block h-[78px] w-[78px] sm:h-[88px] sm:w-[88px] overflow-hidden rounded-full border border-amber-300/65 bg-[#0D1016] hover:border-amber-200 focus:outline-none cursor-pointer transition-transform duration-150 hover:scale-[1.03] shadow-lg"
+          className="group relative block h-[104px] w-[104px] sm:h-[118px] sm:w-[118px] overflow-hidden rounded-full border border-amber-300/70 bg-[#0D1016] hover:border-amber-200 focus:outline-none cursor-pointer transition-transform duration-150 hover:scale-[1.02] shadow-lg"
         >
           <canvas
             ref={canvasRef}
@@ -529,40 +555,46 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
             height={RADAR_SIZE}
             className="block h-full w-full"
           />
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#070B12]/80 text-[8px] font-semibold tracking-wider text-amber-200 opacity-0 group-hover:opacity-100 transition-opacity py-0.5">
-            Atlas
-          </span>
-        </button>
 
-        {/* Compact brass +/- zoom buttons hugging the lower-right rim */}
-        <div className="absolute -bottom-1 -right-2 flex items-center gap-0.5 rounded-full border border-amber-300/55 bg-[#0D1016]/95 px-1 py-0.5 shadow-md">
-          <button
-            type="button"
-            onClick={handleZoomOut}
+          {/* Compact +/- zoom controls seated strictly INSIDE the circular mini-map bezel */}
+          <div
+            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 rounded-full border border-amber-300/55 bg-[#090D14]/88 px-1 py-0.5 shadow-md backdrop-blur-[2px]"
+            onClick={halt}
             onPointerDown={halt}
+            onPointerUp={halt}
             onMouseDown={halt}
-            disabled={zoomIdx >= ZOOM_LEVELS.length - 1}
-            aria-label="Zoom out mini-map"
-            title="Zoom out mini-map"
-            className="flex h-4 w-4 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/20 disabled:opacity-35 cursor-pointer"
+            onMouseUp={halt}
+            onTouchStart={halt}
+            onTouchEnd={halt}
           >
-            <Minus className="h-2.5 w-2.5" aria-hidden="true" />
-          </button>
-          <span className="px-0.5 font-mono-tabular text-[8px] font-semibold text-amber-100/90 leading-none">
-            {rangeLabel}
-          </span>
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            onPointerDown={halt}
-            onMouseDown={halt}
-            disabled={zoomIdx <= 0}
-            aria-label="Zoom in mini-map"
-            title="Zoom in mini-map"
-            className="flex h-4 w-4 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/20 disabled:opacity-35 cursor-pointer"
-          >
-            <Plus className="h-2.5 w-2.5" aria-hidden="true" />
-          </button>
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              onPointerDown={halt}
+              onMouseDown={halt}
+              disabled={zoomIdx >= ZOOM_LEVELS.length - 1}
+              aria-label="Zoom out mini-map"
+              title="Zoom out"
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
+            >
+              <Minus className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
+            <span className="min-w-[26px] text-center font-mono-tabular text-[7.5px] font-semibold text-amber-100/95 leading-none">
+              {rangeLabel}
+            </span>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              onPointerDown={halt}
+              onMouseDown={halt}
+              disabled={zoomIdx <= 0}
+              aria-label="Zoom in mini-map"
+              title="Zoom in"
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
+            >
+              <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
     );

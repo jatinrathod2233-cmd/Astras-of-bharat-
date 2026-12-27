@@ -21,6 +21,11 @@ import {
   LanMultiplayerClient,
   LanSessionSnapshot,
 } from './engine/LanMultiplayerClient';
+import {
+  OnlineMultiplayerClient,
+  type OnlineSessionSnapshot,
+} from './engine/onlineMultiplayer';
+import { OnlineMultiplayerModal } from './components/OnlineMultiplayerModal';
 import { RamayanaWorldEngine } from './engine/RamayanaWorldEngine';
 import { AstraInventoryUI } from './components/AstraInventoryUI';
 import { BooksModal } from './components/BooksModal';
@@ -29,6 +34,8 @@ import { HanumanSiddhiHUD } from './components/HanumanSiddhiHUD';
 import { MissionGuidanceHUD } from './components/MissionGuidanceHUD';
 import { LanguageSelector } from './components/LanguageSelector';
 import { WorldMapOverlay, type WorldMapLandmark } from './components/WorldMapOverlay';
+import { BazaarShopModal } from './components/BazaarShopModal';
+import { Coins, Store } from 'lucide-react';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import {
   loadSelectedBookId,
@@ -239,11 +246,18 @@ function AppInner() {
   if (!lanClientRef.current) {
     lanClientRef.current = new LanMultiplayerClient();
   }
+  const onlineClientRef = useRef<OnlineMultiplayerClient | null>(null);
+  if (!onlineClientRef.current) {
+    onlineClientRef.current = new OnlineMultiplayerClient();
+  }
 
   const [mode, setMode] = useState<PlayMode>('TITLE');
   const [hud, setHud] = useState<WorldHudSnapshot>(INITIAL_HUD);
   const [lanSession, setLanSession] = useState<LanSessionSnapshot>(() =>
     lanClientRef.current!.getSnapshot()
+  );
+  const [onlineSession, setOnlineSession] = useState<OnlineSessionSnapshot>(() =>
+    onlineClientRef.current!.getSnapshot()
   );
   const [lanProfile, setLanProfile] = useState<LanLocalProfile>(() => loadLanProfile());
   const lanProfileRef = useRef<LanLocalProfile>(lanProfile);
@@ -251,6 +265,9 @@ function AppInner() {
   const [lanModalOpen, setLanModalOpen] = useState(false);
   const lanModalOpenRef = useRef(false);
   lanModalOpenRef.current = lanModalOpen;
+  const [onlineModalOpen, setOnlineModalOpen] = useState(false);
+  const onlineModalOpenRef = useRef(false);
+  onlineModalOpenRef.current = onlineModalOpen;
   const [heroSwitcherOpen, setHeroSwitcherOpen] = useState(false);
   const heroSwitcherOpenRef = useRef(false);
   heroSwitcherOpenRef.current = heroSwitcherOpen;
@@ -265,6 +282,7 @@ function AppInner() {
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const worldMapOpenRef = useRef(false);
   worldMapOpenRef.current = worldMapOpen;
+  const [bazaarShopOpen, setBazaarShopOpen] = useState(false);
   const [villageViewActive, setVillageViewActive] = useState(false);
   const [villageViewLabel, setVillageViewLabel] = useState('Ayodhya Village');
   const [selectedBookId, setSelectedBookId] = useState<RamayanaBookId>(() =>
@@ -405,6 +423,7 @@ function AppInner() {
       resetAllInputs();
     } else {
       setLanModalOpen(false);
+      setOnlineModalOpen(false);
     }
     if (mode !== 'PAUSED') {
       setCustomizingControls(false);
@@ -462,6 +481,21 @@ function AppInner() {
     };
   }, []);
 
+  // Subscribe to Firebase Online Multiplayer client state
+  useEffect(() => {
+    const client = onlineClientRef.current;
+    if (!client) return;
+    const unsub = client.subscribe((snap) => setOnlineSession(snap));
+    const onUnload = () => {
+      void client.leaveRoom();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      unsub();
+    };
+  }, []);
+
   // Initialize Three.js Open World once
   useEffect(() => {
     const container = mountRef.current;
@@ -491,6 +525,13 @@ function AppInner() {
         lanProfileRef.current.heroId
       );
     }
+    if (onlineClientRef.current) {
+      engine.setOnlineMultiplayerClient(
+        onlineClientRef.current,
+        lanProfileRef.current.playerName,
+        lanProfileRef.current.heroId
+      );
+    }
     (window as unknown as { __ramayanaEngine?: RamayanaWorldEngine }).__ramayanaEngine = engine;
 
     return () => {
@@ -499,6 +540,7 @@ function AppInner() {
         astraToastTimerRef.current = null;
       }
       (window as unknown as { __ramayanaEngine?: RamayanaWorldEngine }).__ramayanaEngine = undefined;
+      engine.setOnlineMultiplayerClient(null);
       engine.setMultiplayerClient(null);
       engine.dispose();
       engineRef.current = null;
@@ -515,6 +557,13 @@ function AppInner() {
     if (engineRef.current && lanClientRef.current) {
       engineRef.current.setMultiplayerClient(
         lanClientRef.current,
+        lanProfile.playerName,
+        lanProfile.heroId
+      );
+    }
+    if (engineRef.current && onlineClientRef.current) {
+      engineRef.current.setOnlineMultiplayerClient(
+        onlineClientRef.current,
         lanProfile.playerName,
         lanProfile.heroId
       );
@@ -1039,6 +1088,45 @@ function AppInner() {
           </div>
         )}
 
+        {/* Compact Gold Mudra Balance & Bazaar Shop Proximity Button */}
+        {mode === 'PLAYING' && !worldMapOpen && (
+          <div className="pointer-events-auto fixed top-3 right-36 sm:right-44 z-30 flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-full border border-amber-300/45 bg-[#0D111A]/85 px-2.5 py-1 shadow-md backdrop-blur-[2px]">
+              <Coins className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <span className="font-mono-tabular text-[11px] font-bold text-amber-200">
+                {hud.goldMudras ?? 120}
+              </span>
+            </div>
+            {hud.nearBazaarShopId && hud.nearBazaarShopTitle && !bazaarShopOpen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setBazaarShopOpen(true);
+                }}
+                className="flex items-center gap-1.5 rounded-full border border-amber-300/65 bg-amber-400 px-3 py-1 text-[11px] font-bold text-[#14110A] shadow-lg hover:bg-amber-300 cursor-pointer"
+              >
+                <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                {hud.nearBazaarShopTitle} Shop
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Ayodhya Bazaar Gold Mudra Buy / Sell / Eat Modal */}
+        {mode === 'PLAYING' && (
+          <BazaarShopModal
+            open={bazaarShopOpen}
+            shopId={hud.nearBazaarShopId ?? null}
+            goldMudras={hud.goldMudras ?? 120}
+            inventory={hud.bazaarInventory ?? {}}
+            onClose={() => setBazaarShopOpen(false)}
+            onBuyItem={(item) => engineRef.current?.buyBazaarItem(item)}
+            onSellItem={(item) => engineRef.current?.sellBazaarItem(item)}
+            onEatItem={(item) => engineRef.current?.eatBazaarItem(item)}
+          />
+        )}
+
         {/* Proximity Touch Pickup Prompt, Confirmation Toast & Isolated Astra Bag */}
         {mode === 'PLAYING' && (
           <AstraInventoryUI
@@ -1143,6 +1231,7 @@ function AppInner() {
           hud={hud}
           showPerfStats={showPerfStats}
           lanSession={lanSession}
+          onlineSession={onlineSession}
           onStartGame={handleStartGame}
           onResume={handleResume}
           onRevive={handleRevive}
@@ -1152,6 +1241,7 @@ function AppInner() {
           onTogglePerfStats={handleTogglePerfStats}
           onOpenControlCustomizer={() => setCustomizingControls(true)}
           onOpenLanMultiplayer={() => setLanModalOpen(true)}
+          onOpenOnlineMultiplayer={() => setOnlineModalOpen(true)}
           onOpenHeroSwitcher={() => setHeroSwitcherOpen(true)}
           selectedBookId={selectedBookId}
           onOpenBooksModal={() => setBooksModalOpen(true)}
@@ -1221,6 +1311,25 @@ function AppInner() {
             onEnterMatch={() => {
               setLanModalOpen(false);
               handleStartGame();
+            }}
+          />
+        )}
+
+        {/* Firebase Online Multiplayer Modal (2–6 Players) */}
+        {onlineModalOpen && onlineClientRef.current && (
+          <OnlineMultiplayerModal
+            onlineClient={onlineClientRef.current}
+            session={onlineSession}
+            profile={lanProfile}
+            onUpdateProfile={setLanProfile}
+            onClose={() => setOnlineModalOpen(false)}
+            onEnterWorld={() => {
+              setOnlineModalOpen(false);
+              if (mode === 'PAUSED') {
+                handleResume();
+              } else {
+                handleStartGame();
+              }
             }}
           />
         )}

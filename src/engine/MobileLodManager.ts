@@ -363,18 +363,28 @@ export function wrapBridgeWithLod(
 
   const farGroup = new THREE.Group();
   const deck = new THREE.Mesh(cache.unitBoxGeo, cache.pavilionWallMat);
-  deck.scale.set(halfSpan * 2, 0.75, 12.6);
-  deck.position.set(0, 1.35, 0);
+  deck.scale.set(halfSpan * 2, 0.65, 12.6);
+  deck.position.set(0, 0.65, 0);
   farGroup.add(deck);
 
   for (let s = -1; s <= 1; s += 2) {
     const rail = new THREE.Mesh(cache.unitBoxGeo, cache.templeTrimMat);
-    rail.scale.set(halfSpan * 2, 0.9, 0.6);
-    rail.position.set(0, 2.15, s * 5.9);
+    rail.scale.set(halfSpan * 2, 0.85, 0.65);
+    rail.position.set(0, 1.45, s * 5.9);
     farGroup.add(rail);
   }
+  if (bz === -56) {
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sz = -1; sz <= 1; sz += 2) {
+        const pillar = new THREE.Mesh(cache.unitBoxGeo, cache.templeTrimMat);
+        pillar.scale.set(0.95, 4.6, 0.95);
+        pillar.position.set(sx * (halfSpan - 0.35), 2.3, sz * 6.05);
+        farGroup.add(pillar);
+      }
+    }
+  }
 
-  lod.addLevel(farGroup, 95);
+  lod.addLevel(farGroup, 190);
   return lod;
 }
 

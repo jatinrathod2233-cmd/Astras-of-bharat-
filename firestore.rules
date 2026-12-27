@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Master Gate: Default deny everything unless explicitly granted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Core Auth & Utility Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string
+        && code.size() >= 4
+        && code.size() <= 8
+        && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidHeroId(h) {
+      return h in ['RAM', 'LAKSHMAN', 'HANUMAN', 'BHARAT', 'SHATRUGHNA', 'ANGAD', 'SUGRIVA'];
+    }
+
+    function isValidMountKind(m) {
+      return m in ['NONE', 'RATHA', 'HORSE', 'ELEPHANT'];
+    }
+
+    function isValidRoomStatus(s) {
+      return s in ['OPEN', 'CLOSED'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isFiniteInRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // ---------------------------------------------------------
+    // Entity Schema Validators (called on BOTH create & update)
+    // ---------------------------------------------------------
+    function isValidOnlineRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'roomCode', 'roomName', 'hostUid',
+          'maxPlayers', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'roomCode', 'roomName', 'hostUid',
+          'maxPlayers', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && isValidRoomCode(data.roomCode)
+        && data.roomName is string && data.roomName.size() >= 1 && data.roomName.size() <= 28
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && (data.maxPlayers is int) && data.maxPlayers >= 2 && data.maxPlayers <= 6
+        && isValidRoomStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePlayer(data, roomId, playerId) {
+      return data.keys().hasAll([
+          'playerId', 'uid', 'roomId', 'name', 'heroId', 'accentHex',
+          'x', 'y', 'z', 'yaw', 'vx', 'vz', 'horizSpeed',
+          'grounded', 'sprint', 'aiming', 'mountKind',
+          'hp', 'maxHp', 'selectedAstra', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId', 'uid', 'roomId', 'name', 'heroId', 'accentHex',
+          'x', 'y', 'z', 'yaw', 'vx', 'vz', 'horizSpeed',
+          'grounded', 'sprint', 'aiming', 'mountKind',
+          'hp', 'maxHp', 'selectedAstra', 'updatedAt'
+        ])
+        && data.playerId == playerId
+        && data.uid == playerId
+        && data.roomId == roomId
+        && isValidId(data.playerId)
+        && isValidId(data.roomId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 20
+        && isValidHeroId(data.heroId)
+        && isValidHexColor(data.accentHex)
+        && isFiniteInRange(data.x, -10000, 10000)
+        && isFiniteInRange(data.y, -50, 3500)
+        && isFiniteInRange(data.z, -10000, 10000)
+        && isFiniteInRange(data.yaw, -100, 100)
+        && isFiniteInRange(data.vx, -200, 200)
+        && isFiniteInRange(data.vz, -200, 200)
+        && isFiniteInRange(data.horizSpeed, 0, 250)
+        && data.grounded is bool
+        && data.sprint is bool
+        && data.aiming is bool
+        && isValidMountKind(data.mountKind)
+        && isFiniteInRange(data.hp, 0, 5000)
+        && isFiniteInRange(data.maxHp, 1, 5000)
+        && data.hp <= data.maxHp
+        && data.selectedAstra is string && data.selectedAstra.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/onlineRooms/$(roomId);
+    }
+
+    function roomExists(roomId) {
+      return isValidId(roomId) && exists(roomPath(roomId));
+    }
+
+    function roomIsOpen(roomId) {
+      return roomExists(roomId) && get(roomPath(roomId)).data.status == 'OPEN';
+    }
+
+    // ---------------------------------------------------------
+    // /onlineRooms/{roomId}
+    // ---------------------------------------------------------
+    match /onlineRooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn()
+        && (resource.data.status == 'OPEN' || resource.data.hostUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidOnlineRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'OPEN'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && existing().hostUid == request.auth.uid
+        && isValidOnlineRoom(incoming(), roomId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().hostUid == existing().hostUid
+        && incoming().roomId == existing().roomId
+        && incoming().roomCode == existing().roomCode
+        && incoming().roomName == existing().roomName
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && existing().hostUid == request.auth.uid;
+
+      // ---------------------------------------------------------
+      // /onlineRooms/{roomId}/players/{playerId}
+      // ---------------------------------------------------------
+      match /players/{playerId} {
+        allow get: if isSignedIn()
+          && roomExists(roomId)
+          && isValidId(playerId);
+
+        allow list: if isSignedIn()
+          && roomExists(roomId)
+          && resource.data.roomId == roomId;
+
+        allow create: if isVerifiedUser()
+          && roomIsOpen(roomId)
+          && playerId == request.auth.uid
+          && isValidOnlinePlayer(incoming(), roomId, playerId)
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser()
+          && roomIsOpen(roomId)
+          && playerId == request.auth.uid
+          && existing().uid == request.auth.uid
+          && isValidOnlinePlayer(incoming(), roomId, playerId)
+          && incoming().playerId == existing().playerId
+          && incoming().uid == existing().uid
+          && incoming().roomId == existing().roomId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'heroId', 'accentHex',
+            'x', 'y', 'z', 'yaw', 'vx', 'vz', 'horizSpeed',
+            'grounded', 'sprint', 'aiming', 'mountKind',
+            'hp', 'maxHp', 'selectedAstra', 'updatedAt'
+          ])
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && playerId == request.auth.uid
+          && existing().uid == request.auth.uid;
+      }
+    }
+  }
+}

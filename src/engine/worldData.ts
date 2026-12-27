@@ -131,14 +131,136 @@ export const WORLD_BOUNDS = {
   minX: -2400,
   maxX: 5200,
   minZ: -2600,
-  maxZ: 3400,
+  maxZ: 4600,
 };
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// COLOSSAL SOUTHERN HIMALAYAN RANGE (~3 km South of Ayodhya: z ∈ [2200..4180])
+// Includes 2 giant climbable main peaks:
+//   - Dakshin Kailash: 1,000 m (1.0 km)
+//   - Maha-Himavan:    2,300 m (2.3 km)
+// Integrated directly into groundHeightAt(x, z) so hero, NPCs, snow trees, snow
+// animals, and terrain meshes share one exact heightfield (zero sinking/clipping).
+// ═══════════════════════════════════════════════════════════════════════════════
+export const SOUTH_HIMALAYA_START_Z = 2210;
+export const SOUTH_HIMALAYA_CENTER_Z = 3100;
+
+export interface SouthHimalayaPeakSpec {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  height: number;
+  rx: number;
+  rz: number;
+  sharpness: number;
+  isMain?: boolean;
+}
+
+export const SOUTH_HIMALAYA_PEAKS: SouthHimalayaPeakSpec[] = [
+  // Main Peak 1: exact 1.0 km (1,000 m) broad climbable snow peak
+  {
+    id: 'DAKSHIN_KAILASH',
+    name: 'Dakshin Kailash (1 km)',
+    x: -560,
+    z: 3040,
+    height: 1000,
+    rx: 860,
+    rz: 780,
+    sharpness: 1.24,
+    isMain: true,
+  },
+  // Main Peak 2: exact 2.3 km (2,300 m) colossal climbable super-peak
+  {
+    id: 'MAHA_HIMAVAN',
+    name: 'Maha-Himavan (2.3 km)',
+    x: 660,
+    z: 3180,
+    height: 2300,
+    rx: 1260,
+    rz: 1120,
+    sharpness: 1.32,
+    isMain: true,
+  },
+  // Flanking snow peaks forming a dramatic Himalayan amphitheatre
+  { id: 'SHWETA_SHIKHAR', name: 'Shweta Shikhar', x: -1380, z: 3260, height: 690, rx: 680, rz: 620, sharpness: 1.28 },
+  { id: 'HIMA_DWEEP', name: 'Hima Dweep', x: -1020, z: 2660, height: 420, rx: 520, rz: 460, sharpness: 1.18 },
+  { id: 'CHANDRA_DWAR', name: 'Chandra Dwar', x: 10, z: 2740, height: 280, rx: 580, rz: 540, sharpness: 1.15 },
+  { id: 'VAJRA_PARVAT', name: 'Vajra Parvat', x: 1420, z: 2980, height: 640, rx: 660, rz: 600, sharpness: 1.28 },
+  { id: 'MEGH_KUTA', name: 'Megh Kuta', x: 1040, z: 3740, height: 590, rx: 720, rz: 640, sharpness: 1.24 },
+];
+
+export function southHimalayaHeightAt(x: number, z: number): number {
+  if (z <= 2140 || z >= 4340 || x <= -2090 || x >= 2190) return 0;
+
+  const entryFade = smoothstep(2140, 2360, z);
+  const backFade = 1 - smoothstep(4060, 4340, z);
+  const leftFade = smoothstep(-2090, -1820, x);
+  const rightFade = 1 - smoothstep(1920, 2190, x);
+  const env = entryFade * backFade * leftFade * rightFade;
+  if (env <= 0.0001) return 0;
+
+  // Base undulating snowy plateau apron connecting all peaks smoothly
+  const plateau =
+    (36 +
+      Math.sin(x * 0.0052) * Math.cos(z * 0.0048) * 18 +
+      Math.cos(x * 0.011 - z * 0.009) * 8) *
+    env;
+
+  let peakMax = plateau;
+  for (let i = 0; i < SOUTH_HIMALAYA_PEAKS.length; i++) {
+    const p = SOUTH_HIMALAYA_PEAKS[i];
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const nx = dx / p.rx;
+    const nz = dz / p.rz;
+    const q = nx * nx + nz * nz;
+    if (q >= 1.0) continue;
+
+    // Smooth radial bell ensuring exact target apex height at (p.x, p.z) and climbable slopes
+    const t = 1 - q;
+    const baseCone = p.height * Math.pow(t, p.sharpness);
+
+    // Subtle ridged alpine character weighted strictly to mid-slopes (zero jitter right at apex)
+    const apexCalm = smoothstep(0.0, 0.08, q);
+    const slopeMask = Math.pow(t, 0.85) * apexCalm;
+    const r1 = 1 - Math.abs(Math.sin(x * 0.0105 + z * 0.0085 + i * 1.1));
+    const r2 = 1 - Math.abs(Math.cos(x * 0.022 - z * 0.019 + i * 2.3));
+    const ridgeDelta = (r1 * r1 * 0.65 + r2 * 0.35 - 0.38) * Math.min(48, p.height * 0.052) * slopeMask;
+
+    const val = Math.max(0, baseCone + ridgeDelta);
+    if (val > peakMax) {
+      // Smooth maximum so intersecting shoulders blend naturally without sharp V-seams
+      const k = 32;
+      const hBlend = Math.max(k - Math.abs(peakMax - val), 0) / k;
+      peakMax = Math.max(peakMax, val) + hBlend * hBlend * k * 0.25;
+    } else if (peakMax - val < 32) {
+      const k = 32;
+      const hBlend = Math.max(k - Math.abs(peakMax - val), 0) / k;
+      peakMax = peakMax + hBlend * hBlend * k * 0.25;
+    }
+  }
+
+  return peakMax * env;
+}
+
+/**
+ * 0.0 in Ayodhya/plains -> 1.0 deep inside the stormy Southern Himalayas.
+ * Triggers howling blizzard snowfall, dark storm sky, jagged lightning, and booming thunder.
+ */
+export function getSouthHimalayaStormFactor(x: number, z: number): number {
+  const zIn = smoothstep(2050, 2650, z);
+  const zOut = 1 - smoothstep(4200, 4600, z);
+  const xIn = smoothstep(-2250, -1650, x);
+  const xOut = 1 - smoothstep(1750, 2350, x);
+  return zIn * zOut * xIn * xOut;
+}
 
 // Spatial layout of Lord Ram's Seven-Story Royal Palace Complex (all strictly non-overlapping on West Ayodhya plains)
 export const SABHA_HALL_POS = { x: 0, z: -76 };
 export const THRONE_POS = { x: 0, z: -82 };
 export const PALACE_CORE_POS = { x: 0, z: -112 };
-export const SERVANT_QUARTERS_POS = { x: 26, z: -104 };
+export const SERVANT_QUARTERS_POS = { x: 23.8, z: -95.5 };
 export const TRAINING_GROUND_POS = { x: -35, z: -75 };
 export const HATHI_STABLE_POS = { x: -36, z: -108 };
 export const ASHVA_STABLE_POS = { x: -14, z: -140 };
@@ -457,7 +579,7 @@ export function palaceFloorHeightAt(x: number, z: number, refY: number): number 
   return bestFloor;
 }
 
-export function groundHeightAt(x: number, z: number): number {
+export function groundHeightAt(x: number, z: number, carveUnderBridges = false): number {
   // 0. Monumental Stepwell (Surya-Kund) deep terraced excavation at (-30, -28)
   const swDx = Math.abs(x - STEPWELL_POS.x);
   const swDz = Math.abs(z - STEPWELL_POS.z);
@@ -474,9 +596,9 @@ export function groundHeightAt(x: number, z: number): number {
   // Smooth circular sanctuary pad around the colossal Mahadev shrine at (0, 0)
   const centerSanctuaryMask = smoothstep(13.5, 24.0, distFromCenter);
 
-  // Ayodhya Palace & Royal Precinct flatness (x in [-64..38], z in [-162..70])
-  const palacePrecinctX = smoothstep(58, 78, Math.abs(x + 12));
-  const palacePrecinctZ = smoothstep(122, 146, Math.abs(z + 52));
+  // Ayodhya Palace & Royal Precinct flatness (expanded cleanly so no mound rises beside the palace walls)
+  const palacePrecinctX = smoothstep(78, 102, Math.abs(x + 12));
+  const palacePrecinctZ = smoothstep(138, 162, Math.abs(z + 58));
   const inPalaceComplexMask = Math.max(palacePrecinctX, palacePrecinctZ);
 
   // Main 2.5 km Royal Highway corridor flatness (wide gradual meadow shoulders — zero harsh walls)
@@ -573,40 +695,58 @@ export function groundHeightAt(x: number, z: number): number {
   // Colossal 7-Range Mountain Ecosystem behind the 7-story palace (z < -158)
   const mountainY = mountainHeightContributionAt(x, z);
 
+  // Colossal Southern Himalayan Range (~3 km South: exact 1 km & 2.3 km climbable snow peaks)
+  const southHimalayaY = southHimalayaHeightAt(x, z);
+
   // Gentle organic elevation along dry riverbanks strictly ABOVE waterline (-0.62m)
   const rCenter = riverCenterX(z);
   const rHalfW = riverHalfWidth(z);
   const riverDist = Math.abs(x - rCenter);
-  const riverNorthFade = smoothstep(-214, -186, z);
+  const riverNorthFade = smoothstep(-232, -218, z);
+  const southRiverFade = 1 - smoothstep(2135, 2215, z);
+  const riverActiveFade = riverNorthFade * southRiverFade;
+  // Keep both riverbanks completely flat & flush near Ayodhya/Palace/plunge pool (zero berm slope clipping NPCs)
+  const nearPalaceRiverMask = smoothstep(-140, 140, Math.abs(z + 80));
   const bankBerm =
-    smoothstep(rHalfW + 0.6, rHalfW + 5.5, riverDist) *
-    (1 - smoothstep(rHalfW + 5.5, rHalfW + 16.0, riverDist)) *
-    (0.44 + 0.24 * Math.sin(z * 0.08 + x * 0.05)) *
+    smoothstep(rHalfW + 1.5, rHalfW + 7.5, riverDist) *
+    (1 - smoothstep(rHalfW + 7.5, rHalfW + 18.0, riverDist)) *
+    (0.42 + 0.2 * Math.sin(z * 0.08 + x * 0.05)) *
     roadFlatness *
-    riverNorthFade;
+    riverActiveFade *
+    nearPalaceRiverMask;
 
-  const baseTerrainY = Math.max(-0.04, gentleWave * hillMask + bankBerm + volcanicLift + mountainY);
+  const baseTerrainY = Math.max(
+    -0.04,
+    gentleWave * hillMask * (southHimalayaY > 0.5 ? 0 : 1) +
+      bankBerm +
+      volcanicLift +
+      mountainY +
+      southHimalayaY
+  );
 
-  // High-Fidelity Sarayu River Channel excavated strictly inside riverHalfWidth south of mountain headwaters (z >= -214)
+  // High-Fidelity Sarayu River Channel excavated cleanly from fountain plunge pool (-224m) down to Southern Himalayas (2215m)
   const bankMargin = rHalfW + 4.4;
-  if (riverDist < bankMargin && z >= -214) {
+  if (riverDist < bankMargin && z >= -232 && z <= 2218 && southRiverFade > 0.001) {
     let minBridgeDz = Infinity;
     for (let i = 0; i < BRIDGE_Z_LIST.length; i++) {
       minBridgeDz = Math.min(minBridgeDz, Math.abs(z - BRIDGE_Z_LIST[i]));
     }
 
     if (
+      !carveUnderBridges &&
       minBridgeDz <= BRIDGE_HALF_WIDTH &&
       Math.abs(x - RIVER_CENTER_X) <= BRIDGE_HALF_SPAN
     ) {
       return bridgeArchHeight(x);
     }
 
-    const bridgeSideBlend = smoothstep(
-      BRIDGE_HALF_WIDTH,
-      BRIDGE_HALF_WIDTH + 9.0,
-      minBridgeDz
-    );
+    const bridgeSideBlend = carveUnderBridges
+      ? 1.0
+      : smoothstep(
+          BRIDGE_HALF_WIDTH,
+          BRIDGE_HALF_WIDTH + 9.0,
+          minBridgeDz
+        );
     const approachFlat =
       Math.abs(x - RIVER_CENTER_X) <= BRIDGE_HALF_SPAN
         ? Math.max(0.0, baseTerrainY)
@@ -627,7 +767,7 @@ export function groundHeightAt(x: number, z: number): number {
     }
 
     const riverBlend = approachFlat * (1 - bridgeSideBlend) + channelProfileY * bridgeSideBlend;
-    return baseTerrainY * (1 - riverNorthFade) + riverBlend * riverNorthFade;
+    return baseTerrainY * (1 - riverActiveFade) + riverBlend * riverActiveFade;
   }
 
   return baseTerrainY;
@@ -1463,6 +1603,17 @@ export function getDistrictName(x: number, z: number): {
       label: dvDist <= DEMON_VILLAGE_RADIUS ? 'Demon Village' : 'Demon Village Border',
     };
   }
+  if (z > 2180 && x > -2100 && x < 2200) {
+    const d1 = Math.hypot(x - -560, z - 3040);
+    const d2 = Math.hypot(x - 660, z - 3180);
+    if (d2 < 920 && d2 <= d1) {
+      return { id: 'PANCHAVATI_GROVE', label: 'Maha-Himavan (2.3 km Peak)' };
+    }
+    if (d1 < 740) {
+      return { id: 'PANCHAVATI_GROVE', label: 'Dakshin Kailash (1 km Peak)' };
+    }
+    return { id: 'PANCHAVATI_GROVE', label: 'Southern Himalayas (Snow Storm)' };
+  }
   if (z < -172 && x > -610 && x < 610) {
     let bestRange = MOUNTAIN_RANGES[0];
     let bestDist = Infinity;
@@ -1509,9 +1660,9 @@ export const BUILDING_LOCATIONS = [
   { type: 'TEMPLE' as const, x: 13.8, z: -18.0, scale: 0.85, rot: 0 },
   // Bazaar Pavilions & City Mansions
   { type: 'PAVILION' as const, x: -22, z: 22, scale: 1.1, rot: 0 },
-  { type: 'PAVILION' as const, x: 22, z: 22, scale: 1.1, rot: Math.PI },
+  { type: 'PAVILION' as const, x: 20.2, z: 22, scale: 1.1, rot: Math.PI },
   { type: 'PAVILION' as const, x: -24, z: 46, scale: 1.0, rot: Math.PI / 2 },
-  { type: 'PAVILION' as const, x: 22, z: 46, scale: 1.0, rot: -Math.PI / 2 },
+  { type: 'PAVILION' as const, x: 19.2, z: 46, scale: 1.0, rot: -Math.PI / 2 },
   { type: 'PAVILION' as const, x: -62, z: 18, scale: 1.0, rot: Math.PI / 2 },
 ];
 
@@ -1585,7 +1736,7 @@ export const MOUNTAIN_RANGES: MountainRangeSpec[] = [
     peakHeight: 132,
     lobes: [
       { cx: -158, cz: -268, rx: 122, rz: 94, height: 132, rotY: 0.25, sharpness: 1.32 },
-      { cx: -88, cz: -242, rx: 92, rz: 76, height: 86, rotY: -0.3, sharpness: 1.22 },
+      { cx: -156, cz: -302, rx: 92, rz: 76, height: 92, rotY: -0.3, sharpness: 1.22 },
       { cx: -225, cz: -315, rx: 112, rz: 92, height: 124, rotY: 0.45, sharpness: 1.25 },
     ],
   },
@@ -1597,7 +1748,7 @@ export const MOUNTAIN_RANGES: MountainRangeSpec[] = [
     peakHeight: 146,
     lobes: [
       { cx: 198, cz: -282, rx: 126, rz: 96, height: 146, rotY: -0.28, sharpness: 1.34 },
-      { cx: 126, cz: -248, rx: 92, rz: 74, height: 94, rotY: 0.35, sharpness: 1.22 },
+      { cx: 196, cz: -308, rx: 92, rz: 74, height: 102, rotY: 0.35, sharpness: 1.22 },
       { cx: 255, cz: -342, rx: 118, rz: 98, height: 142, rotY: -0.4, sharpness: 1.28 },
     ],
   },
@@ -2131,22 +2282,68 @@ function mountainHeightContributionAt(x: number, z: number): number {
     }
   }
 
-  // Carve flat walkable cave entrance & interior cavern floor pads
+  // Carve flat walkable cave entrance, interior cavern floor pads & open front entrance aprons
   for (let i = 0; i < MOUNTAIN_CAVES.length; i++) {
     const c = MOUNTAIN_CAVES[i];
     const d = Math.hypot(x - c.x, z - c.z);
-    if (d < c.radius + 6.5) {
-      const cw = 1 - smoothstep(c.radius * 0.8, c.radius + 6.5, d);
+    if (d < c.radius + 7.5) {
+      const cw = 1 - smoothstep(c.radius * 0.82, c.radius + 7.5, d);
       h = h * (1 - cw) + c.y * cw;
+    }
+    // Open courtyard apron projecting outward along the cave mouth direction (local +Z rotated by yaw)
+    const fx = c.x + Math.sin(c.yaw) * (c.radius + 3.5);
+    const fz = c.z + Math.cos(c.yaw) * (c.radius + 3.5);
+    const fd = Math.hypot(x - fx, z - fz);
+    const apronOuter = c.radius + 11.5;
+    if (fd < apronOuter) {
+      const aw = 1 - smoothstep(c.radius * 0.65, apronOuter, fd);
+      h = h * (1 - aw) + Math.min(h, c.y + 0.15) * aw;
+    }
+    // Also clear directly south (+Z) of cave mouths so mountain slopes never block visual entry
+    const sd = Math.hypot(x - c.x, z - (c.z + c.radius + 4.0));
+    if (sd < c.radius + 8.0) {
+      const sw = 1 - smoothstep(c.radius * 0.55, c.radius + 8.0, sd);
+      h = h * (1 - sw) + Math.min(h, c.y + 0.25) * sw;
     }
   }
 
-  // Gently carve shallow rocky stream channels along flowing alpine brooks
+  // Fully carve clean rocky stream channels along flowing alpine brooks (zero buried ridges)
   const st = mountainStreamProximity(x, z);
-  if (st.dist < st.halfWidth + 2.8) {
-    const sw = 1 - smoothstep(st.halfWidth * 0.5, st.halfWidth + 2.8, st.dist);
-    const bedDepth = st.dist < st.halfWidth * 0.65 ? 0.65 : 0.3;
-    h = Math.max(0.02, h * (1 - sw * 0.72) + (st.streamY - bedDepth) * (sw * 0.72));
+  if (st.dist < st.halfWidth + 5.2) {
+    const sw = 1 - smoothstep(st.halfWidth * 0.58, st.halfWidth + 5.2, st.dist);
+    const bedDepth = st.dist < st.halfWidth * 0.7 ? 0.65 : 0.25;
+    const carvedTarget = Math.max(0.02, st.streamY - bedDepth);
+    h = Math.max(0.02, h * (1 - sw) + Math.min(h, carvedTarget) * sw);
+  }
+
+  // Final authoritative carve-out AFTER trails/gardens/caves/streams:
+  // 1. Wide flat zero-elevation buffer around the entire Palace precinct & backyard (zero Palace-side mounds)
+  if (z > -232 && Math.abs(x + 12) < 138) {
+    const pX = 1 - smoothstep(94, 138, Math.abs(x + 12));
+    const pZ = smoothstep(-228, -196, z);
+    h *= 1 - pX * pZ;
+  }
+
+  // 2. Clean flat amphitheatre cutout around the Sacred Himalayan Mountain Fountain (x=42.8, z=-212)
+  // so ZERO extra mountain terrain stabs into the waterfall cliff, arch, catch basin, or jets
+  if (z > -272 && z < -176 && Math.abs(x - 42.8) < 68) {
+    const fX = 1 - smoothstep(38, 68, Math.abs(x - 42.8));
+    const fZ = smoothstep(-272, -248, z) * (1 - smoothstep(-188, -176, z));
+    h *= 1 - fX * fZ;
+  }
+
+  // 3. Wide flat dual-bank Sarayu River corridor & plunge pool basin (tapers behind z < -218 so GARDEN_R2 stays intact)
+  if (z > -256) {
+    const rDist = Math.abs(x - riverCenterX(z));
+    const rHalf = riverHalfWidth(z);
+    const northGardenSafe = 1 - smoothstep(-220, -246, z);
+    const flatSpan = 64 * northGardenSafe + 28 * (1 - northGardenSafe);
+    const outerSpan = 118 * northGardenSafe + 54 * (1 - northGardenSafe);
+    if (rDist < rHalf + outerSpan) {
+      const rX = 1 - smoothstep(rHalf + flatSpan, rHalf + outerSpan, rDist);
+      const rZ = smoothstep(-254, -220, z);
+      h *= 1 - rX * rZ;
+    }
   }
 
   return h;

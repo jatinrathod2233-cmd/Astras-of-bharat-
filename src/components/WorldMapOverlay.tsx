@@ -153,6 +153,26 @@ export const WORLD_MAP_LANDMARKS: WorldMapLandmark[] = [
     isVillage: true,
     showIn: ['REALM', 'EASTERN'],
   },
+  {
+    id: 'DAKSHIN_KAILASH',
+    label: 'Dakshin Kailash (1 km)',
+    subtitle: 'South Himalaya snow summit',
+    x: -560,
+    z: 3040,
+    color: '#BAE6FD',
+    icon: 'MOUNTAIN',
+    showIn: ['SOUTH_HIMALAYA'],
+  },
+  {
+    id: 'MAHA_HIMAVAN',
+    label: 'Maha-Himavan (2.3 km)',
+    subtitle: 'Highest storm-bound peak',
+    x: 660,
+    z: 3180,
+    color: '#FDBA74',
+    icon: 'MOUNTAIN',
+    showIn: ['SOUTH_HIMALAYA'],
+  },
 ];
 
 // Clean custom vector emblem glyphs for cartographic landmark markers
@@ -454,6 +474,7 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
                   ['REALM', 'Full Realm'],
                   ['AYODHYA', 'Ayodhya'],
                   ['EASTERN', 'East Outpost'],
+                  ['SOUTH_HIMALAYA', 'South Himalaya'],
                 ] as const
               ).map(([id, label]) => (
                 <button

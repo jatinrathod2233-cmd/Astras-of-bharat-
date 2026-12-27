@@ -303,7 +303,7 @@ function createSculptedTorsoGeometry(broadness: number): THREE.LatheGeometry {
   return geo;
 }
 
-function createDetailedHand(
+export function createDetailedHand(
   isLeft: boolean,
   skinMat: THREE.Material
 ): THREE.Group {
@@ -3134,21 +3134,62 @@ function createWomanModel(
     head.add(jhumka);
   });
 
-  // Dark swept hair + traditional low bun with white jasmine garland (gajra)
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.148, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+  // Full lush dark hairstyle seated cleanly OUTSIDE sculpted cranium (fixes bald female NPC clipping)
+  const hairCrown = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
     hairMat
   );
-  hairCap.position.set(0, 0.042, -0.015);
-  hairCap.rotation.x = -0.18;
-  head.add(hairCap);
+  hairCrown.scale.set(0.95, 1.07, 1.13);
+  hairCrown.position.set(0, 0.032, -0.014);
+  hairCrown.rotation.x = -0.14;
+  head.add(hairCrown);
 
-  const hairBun = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), hairMat);
-  hairBun.position.set(0, 0.025, -0.155);
+  // Back skull hair cover so scalp never shows from behind or sides
+  const hairBack = new THREE.Mesh(
+    new THREE.SphereGeometry(0.146, 12, 10),
+    hairMat
+  );
+  hairBack.scale.set(0.94, 0.98, 0.92);
+  hairBack.position.set(0, -0.005, -0.048);
+  head.add(hairBack);
+
+  // Soft center-parted temple tresses framing the forehead & cheeks cleanly above the eyes
+  [-1, 1].forEach((side) => {
+    const partingWave = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 10, 8),
+      hairMat
+    );
+    partingWave.scale.set(1.08, 0.68, 1.12);
+    partingWave.position.set(side * 0.068, 0.118, 0.066);
+    partingWave.rotation.z = side * -0.28;
+    head.add(partingWave);
+
+    const sideLock = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.034, 0.12, 4, 8),
+      hairMat
+    );
+    sideLock.position.set(side * 0.122, -0.01, -0.004);
+    sideLock.rotation.z = side * 0.08;
+    head.add(sideLock);
+  });
+
+  // Flowing dark hair cascade down the back of the neck
+  const backCascade = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.082, 0.19, 6, 10),
+    hairMat
+  );
+  backCascade.scale.set(1.08, 1.0, 0.56);
+  backCascade.position.set(0, -0.11, -0.142);
+  backCascade.rotation.x = 0.12;
+  head.add(backCascade);
+
+  // Traditional low braided bun (juda) wrapped with bright white jasmine garland (gajra)
+  const hairBun = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), hairMat);
+  hairBun.position.set(0, 0.006, -0.172);
   head.add(hairBun);
 
-  const gajra = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.014, 6, 14), jasmineMat);
-  gajra.position.set(0, 0.025, -0.142);
+  const gajra = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.017, 7, 16), jasmineMat);
+  gajra.position.set(0, 0.006, -0.156);
   head.add(gajra);
 
   // Arms with blouse sleeves, seamless joint spheres, outward clearance & golden bangles
@@ -3198,8 +3239,9 @@ function createWomanModel(
     bangle.position.y = -0.21;
     elbowPivot.add(bangle);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), skinMat);
-    hand.position.y = -0.25;
+    const hand = createDetailedHand(xOffset < 0, skinMat);
+    hand.scale.setScalar(0.84);
+    hand.position.y = -0.228;
     elbowPivot.add(hand);
 
     return { arm, elbowPivot };
@@ -3394,11 +3436,21 @@ function createChildModel(
   torso.add(head);
 
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.146, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.158, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
     hairMat
   );
-  hairCap.position.set(0, 0.045, -0.012);
+  hairCap.scale.set(0.95, 1.06, 1.12);
+  hairCap.position.set(0, 0.034, -0.015);
+  hairCap.rotation.x = -0.12;
   head.add(hairCap);
+
+  const childHairBack = new THREE.Mesh(
+    new THREE.SphereGeometry(0.142, 10, 8),
+    hairMat
+  );
+  childHairBack.scale.set(0.94, 0.96, 0.9);
+  childHairBack.position.set(0, -0.005, -0.044);
+  head.add(childHairBack);
 
   const topTuft = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.095, 7), hairMat);
   topTuft.position.set(0, 0.19, -0.05);
@@ -3459,8 +3511,9 @@ function createChildModel(
     forearm.castShadow = true;
     elbowPivot.add(forearm);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), skinMat);
-    hand.position.y = -0.175;
+    const hand = createDetailedHand(xOffset < 0, skinMat);
+    hand.scale.setScalar(0.72);
+    hand.position.y = -0.158;
     elbowPivot.add(hand);
 
     return { arm, elbowPivot };
@@ -3981,8 +4034,9 @@ export function createCitizenModel(
     forearm.castShadow = true;
     elbowPivot.add(forearm);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skinMat);
-    hand.position.y = -0.26;
+    const hand = createDetailedHand(xOffset < 0, skinMat);
+    hand.scale.setScalar(0.98);
+    hand.position.y = -0.238;
     elbowPivot.add(hand);
 
     return { arm, elbowPivot };

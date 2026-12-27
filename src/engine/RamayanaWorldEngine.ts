@@ -83,6 +83,10 @@ import {
   LanVehicleSyncState,
   LanWorldSnapshot,
 } from '../shared/lanMultiplayer';
+import {
+  ONLINE_SYNC_INTERVAL_MS,
+  type OnlineMultiplayerClient,
+} from './onlineMultiplayer';
 import { LanMultiplayerClient } from './LanMultiplayerClient';
 import { DynamicAssetScaler } from './DynamicAssetScaler';
 import {
@@ -256,6 +260,16 @@ import {
   buildSkyWaterfallIslandsSystem,
   type SkyWaterfallIslandsSystem,
 } from './skyWaterfallIslands';
+import {
+  buildSouthHimalayaSystem,
+  type SouthHimalayaSystem,
+} from './southHimalayaSystem';
+import {
+  buildBazaarShopsAndSagesSystem,
+  type BazaarItemDef,
+  type BazaarShopDef,
+  type BazaarShopsAndSagesSystem,
+} from './bazaarShopsAndSages';
 import {
   buildTrainingWeaponsWorld,
   createTrainingWeaponMesh,
@@ -1227,6 +1241,13 @@ export class RamayanaWorldEngine {
   private wildlifeSystem: WildlifeSystem | null = null;
   private banyanSystem: BanyanAndPrimatesSystem | null = null;
   private skyWaterfallIslands: SkyWaterfallIslandsSystem | null = null;
+  private southHimalaya: SouthHimalayaSystem | null = null;
+  private southStormFactor = 0;
+  private southLightningFlash = 0;
+  private bazaarSages: BazaarShopsAndSagesSystem | null = null;
+  private nearBazaarShop: BazaarShopDef | null = null;
+  private goldMudras = 120;
+  private bazaarInventory: Record<string, number> = { kesar_jalebi: 2, kesar_mango: 2 };
   private sugrivaCompanionRig: CharacterRig | null = null;
   private energy = 100;
   private maxEnergy = 100;
@@ -1381,6 +1402,9 @@ export class RamayanaWorldEngine {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
   private lanClient: LanMultiplayerClient | null = null;
+  private onlineClient: OnlineMultiplayerClient | null = null;
+  private onlineUnsubRemote: (() => void) | null = null;
+  private onlineSyncAccum = 0;
   private remotePlayers = new Map<string, RemotePlayerEntity>();
   private lanSyncAccum = 0;
   private lanSnapSeq = 0;
@@ -3693,19 +3717,21 @@ export class RamayanaWorldEngine {
     };
 
     const cGrass = new THREE.Color(0x62ab46);
-    const cSand = new THREE.Color(0xdba96b);
+    const cSand = new THREE.Color(0xe2ba7a);
     const cVulcanAsh = new THREE.Color(0x26212e);
     const cVulcanChar = new THREE.Color(0x191520);
     const cMagmaSeam = new THREE.Color(0x882812);
     const cDrySteppe = new THREE.Color(0xa29c54);
     const cTrailPath = new THREE.Color(0xc9a574);
     const cGardenMoss = new THREE.Color(0x4cb04c);
-    const cStreamBed = new THREE.Color(0x476978);
+    const cStreamBed = new THREE.Color(0x5b95a4);
+    const cStreamRiffle = new THREE.Color(0x89c4c9);
     const cAlpineForest = new THREE.Color(0x3a7a38);
     const cGranite = new THREE.Color(0x736f6d);
     const cSnow = new THREE.Color(0xeef6fc);
     const cTmp = new THREE.Color();
     const cMtnCol = new THREE.Color();
+    const cRiverTmp = new THREE.Color();
 
     const buildChunkedTerrainZone = (
       zoneCenterX: number,
@@ -3748,7 +3774,7 @@ export class RamayanaWorldEngine {
             const lz = pos.getZ(i);
             const wx = cCenterX + lx;
             const wz = cCenterZ + lz;
-            const wy = groundHeightAt(wx, wz);
+            const wy = groundHeightAt(wx, wz, true);
             pos.setY(i, wy);
             if (wy < minY) minY = wy;
             if (wy > maxY) maxY = wy;
@@ -3759,10 +3785,10 @@ export class RamayanaWorldEngine {
             uv.setXY(i, uGlobal, vGlobal);
 
             // Analytical central-difference terrain normal -> zero normal seams across chunk edges
-            const hL = groundHeightAt(wx - stepX, wz);
-            const hR = groundHeightAt(wx + stepX, wz);
-            const hD = groundHeightAt(wx, wz - stepZ);
-            const hU = groundHeightAt(wx, wz + stepZ);
+            const hL = groundHeightAt(wx - stepX, wz, true);
+            const hR = groundHeightAt(wx + stepX, wz, true);
+            const hD = groundHeightAt(wx, wz - stepZ, true);
+            const hU = groundHeightAt(wx, wz + stepZ, true);
             _v1.set((hL - hR) / (2 * stepX), 1.0, (hD - hU) / (2 * stepZ)).normalize();
             norm.setXYZ(i, _v1.x, _v1.y, _v1.z);
 
@@ -3770,8 +3796,20 @@ export class RamayanaWorldEngine {
             const rw = riverHalfWidth(wz);
             const riverDist = Math.abs(wx - rc);
             let col = cGrass;
-            if (wz >= -208 && riverDist < rw + 6.8) {
-              col = cSand;
+            if (wz >= -224 && riverDist < rw + 6.8) {
+              if (riverDist < rw * 0.88) {
+                const channelT = 1 - THREE.MathUtils.smoothstep(riverDist, rw * 0.16, rw * 0.88);
+                const riffleWave =
+                  0.5 +
+                  0.5 *
+                    Math.sin(wz * 0.18 + Math.sin(wx * 0.31) * 1.4) *
+                    Math.cos((wx - rc) * 0.24);
+                cRiverTmp.copy(cSand).lerp(cStreamBed, channelT);
+                cRiverTmp.lerp(cStreamRiffle, channelT * riffleWave * 0.58);
+                col = cRiverTmp;
+              } else {
+                col = cSand;
+              }
             } else if (Math.hypot(wx, wz) < 18.5 || Math.hypot(wx - STEPWELL_POS.x, wz - STEPWELL_POS.z) < 12) {
               col = cSand;
             }
@@ -3840,29 +3878,29 @@ export class RamayanaWorldEngine {
 
             // Baked sky-visibility Ambient Occlusion (4-direction horizon slope concavity)
             const avgNeigh =
-              (groundHeightAt(wx + aoSampleDist, wz) +
-                groundHeightAt(wx - aoSampleDist, wz) +
-                groundHeightAt(wx, wz + aoSampleDist) +
-                groundHeightAt(wx, wz - aoSampleDist)) *
+              (groundHeightAt(wx + aoSampleDist, wz, true) +
+                groundHeightAt(wx - aoSampleDist, wz, true) +
+                groundHeightAt(wx, wz + aoSampleDist, true) +
+                groundHeightAt(wx, wz - aoSampleDist, true)) *
               0.25;
             const concavity = (avgNeigh - wy) / aoSampleDist;
-            const riverBasinAo = wz >= -208 && riverDist < rw + 3.5 ? 0.12 : 0.0;
+            const riverBasinAo = wz >= -224 && riverDist < rw + 3.5 ? 0.02 : 0.0;
             const skyAo = THREE.MathUtils.clamp(
               1.0 - Math.max(0, concavity) * 1.15 - riverBasinAo,
-              0.38,
+              0.42,
               1.0
             );
 
             // Baked directional golden-hour mountain/valley soft self-shadowing
-            const hSun1 = groundHeightAt(wx + sunStep1 * 0.72, wz - sunStep1 * 0.42);
-            const hSun2 = groundHeightAt(wx + sunStep2 * 0.72, wz - sunStep2 * 0.42);
+            const hSun1 = groundHeightAt(wx + sunStep1 * 0.72, wz - sunStep1 * 0.42, true);
+            const hSun2 = groundHeightAt(wx + sunStep2 * 0.72, wz - sunStep2 * 0.42, true);
             const slopeRay = Math.max(
               (hSun1 - wy) / sunStep1,
               (hSun2 - wy) / sunStep2
             );
             const sunVis = THREE.MathUtils.clamp(
               1.0 - Math.max(0, slopeRay - 0.16) * 1.25,
-              0.22,
+              0.26,
               1.0
             );
 
@@ -4084,18 +4122,18 @@ export class RamayanaWorldEngine {
     const waterMat = new THREE.MeshPhysicalMaterial({
       map: textures.water,
       normalMap: textures.waterNormal,
-      normalScale: new THREE.Vector2(1.12, 1.12),
-      color: 0x269cb8,
-      roughness: 0.05,
-      metalness: 0.10,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      color: 0x4cc7d8,
+      roughness: 0.08,
+      metalness: 0.04,
       ior: 1.333,
-      reflectivity: 0.96,
-      specularIntensity: 1.0,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.75,
+      reflectivity: 0.72,
+      specularIntensity: 0.85,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.15,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.40,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -4149,10 +4187,10 @@ export class RamayanaWorldEngine {
           vec3 reflDir = reflect(-waterViewDir, wNorm);
           float sunSpec = pow(max(0.0, dot(reflDir, normalize(uSunDir))), 112.0) * (0.25 + 0.95 * uDaylight);
 
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyReflCol, schlickFresnel * 0.58);
-          gl_FragColor.rgb += vec3(0.45, 0.88, 1.0) * causticGlint * 0.38;
-          gl_FragColor.rgb += vec3(1.0, 0.94, 0.76) * (sunSpec * 1.05 + glitter * 0.42);
-          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.26, 0.0, 0.96);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyReflCol, schlickFresnel * 0.34);
+          gl_FragColor.rgb += vec3(0.45, 0.88, 1.0) * causticGlint * 0.30;
+          gl_FragColor.rgb += vec3(1.0, 0.94, 0.76) * (sunSpec * 0.88 + glitter * 0.34);
+          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.18, 0.0, 0.68);
           #include <dithering_fragment>
           `
         );
@@ -4204,7 +4242,66 @@ export class RamayanaWorldEngine {
     }
     archRailGeo.computeVertexNormals();
 
+    const bridgeTrimMat = new THREE.MeshStandardMaterial({
+      map: textures.sandstone,
+      normalMap: textures.sandstoneNormal,
+      color: 0xf4dfb4,
+      roughness: 0.62,
+    });
+    const bridgeFasciaMat = new THREE.MeshStandardMaterial({
+      map: textures.sandstone,
+      normalMap: textures.sandstoneNormal,
+      color: 0xc28e54,
+      roughness: 0.78,
+    });
+    const bridgeGoldMat = new THREE.MeshStandardMaterial({
+      map: textures.armorMetal,
+      normalMap: textures.armorNormal,
+      color: 0xf4c24e,
+      roughness: 0.24,
+      metalness: 0.86,
+    });
+    const bridgeLanternMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4a0,
+      emissive: 0xffb84a,
+      emissiveIntensity: 1.5,
+      roughness: 0.25,
+    });
+
+    const archCapGeo = new THREE.BoxGeometry(
+      BRIDGE_HALF_SPAN * 2 + 0.4,
+      0.16,
+      0.86,
+      40,
+      1,
+      1
+    );
+    const capPos = archCapGeo.attributes.position;
+    for (let i = 0; i < capPos.count; i++) {
+      const worldX = RIVER_CENTER_X + capPos.getX(i);
+      const archY = bridgeArchHeight(worldX);
+      capPos.setY(i, capPos.getY(i) + archY + railHalfH * 2 + 0.04);
+    }
+    archCapGeo.computeVertexNormals();
+
+    const archFasciaGeo = new THREE.BoxGeometry(
+      BRIDGE_HALF_SPAN * 2,
+      0.34,
+      0.32,
+      40,
+      1,
+      1
+    );
+    const fasPos = archFasciaGeo.attributes.position;
+    for (let i = 0; i < fasPos.count; i++) {
+      const worldX = RIVER_CENTER_X + fasPos.getX(i);
+      const archY = bridgeArchHeight(worldX);
+      fasPos.setY(i, fasPos.getY(i) + archY - deckHalfH * 1.18);
+    }
+    archFasciaGeo.computeVertexNormals();
+
     BRIDGE_Z_LIST.forEach((bz) => {
+      const isFirstBridge = bz === -56;
       const bridgeGroup = new THREE.Group();
       bridgeGroup.position.set(RIVER_CENTER_X, 0, bz);
 
@@ -4220,6 +4317,16 @@ export class RamayanaWorldEngine {
         rail.receiveShadow = true;
         bridgeGroup.add(rail);
 
+        const cap = new THREE.Mesh(archCapGeo, bridgeTrimMat);
+        cap.position.set(0, 0, offsetZ);
+        cap.castShadow = true;
+        cap.receiveShadow = true;
+        bridgeGroup.add(cap);
+
+        const fascia = new THREE.Mesh(archFasciaGeo, bridgeFasciaMat);
+        fascia.position.set(0, 0, offsetZ > 0 ? 6.24 : -6.24);
+        bridgeGroup.add(fascia);
+
         this.colliders.push({
           x: RIVER_CENTER_X,
           z: bz + offsetZ,
@@ -4230,6 +4337,7 @@ export class RamayanaWorldEngine {
           baseY: 0,
         });
       });
+
       // Carved sandstone support piers extending down to the 20-ft deep river bed (-6.85m) with solid CylinderColliders
       [-7.5, 0, 7.5].forEach((pierOffX) => {
         const pierX = RIVER_CENTER_X + pierOffX;
@@ -4248,6 +4356,60 @@ export class RamayanaWorldEngine {
           });
         });
       });
+
+      // Make the first bridge right downstream from the mountain stream (z = -56) unmistakably distinct
+      if (isFirstBridge) {
+        const endOffsetsX = [-BRIDGE_HALF_SPAN + 0.35, BRIDGE_HALF_SPAN - 0.35];
+        endOffsetsX.forEach((ox) => {
+          // Flush sandstone approach apron anchoring bridge cleanly to both flat banks
+          const apron = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 13.0), bridgeTrimMat);
+          apron.position.set(ox + (ox < 0 ? -1.8 : 1.8), -0.02, 0);
+          apron.receiveShadow = true;
+          bridgeGroup.add(apron);
+
+          [-6.05, 6.05].forEach((oz) => {
+            const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.85, 1.35), bridgeTrimMat);
+            plinth.position.set(ox, 0.42, oz);
+            plinth.castShadow = true;
+            plinth.receiveShadow = true;
+            bridgeGroup.add(plinth);
+
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 3.3, 10), bridgeMat);
+            shaft.position.set(ox, 2.48, oz);
+            shaft.castShadow = true;
+            bridgeGroup.add(shaft);
+
+            const capital = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.34, 1.12), bridgeGoldMat);
+            capital.position.set(ox, 4.24, oz);
+            bridgeGroup.add(capital);
+
+            const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), bridgeLanternMat);
+            lantern.position.set(ox, 4.78, oz);
+            bridgeGroup.add(lantern);
+
+            const finial = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.56, 8), bridgeGoldMat);
+            finial.position.set(ox, 5.26, oz);
+            bridgeGroup.add(finial);
+
+            this.circleColliders.push({
+              x: RIVER_CENTER_X + ox,
+              z: bz + oz,
+              radius: 0.72,
+              height: 5.5,
+              baseY: 0,
+            });
+          });
+        });
+
+        // Subtle mid-span side medallions marking the clear crest of the first arched crossing
+        [-6.36, 6.36].forEach((oz) => {
+          const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.16, 12), bridgeGoldMat);
+          emblem.rotation.x = Math.PI / 2;
+          emblem.position.set(0, bridgeArchHeight(RIVER_CENTER_X) - 0.16, oz);
+          bridgeGroup.add(emblem);
+        });
+      }
+
       const bridgeLod = this.trackScaledLod(
         wrapBridgeWithLod(
           bridgeGroup,
@@ -4825,8 +4987,9 @@ export class RamayanaWorldEngine {
     });
 
     // Build two sculpted rocky cascade cliffs pouring from East Bank into the Sarayu River
+    // (clear of both the z=-212 Mountain Fountain plunge pool and the z=-56 first bridge)
     const cascadeSites: Array<{ z: number; height: number; width: number }> = [
-      { z: -182, height: 15.5, width: 7.0 },
+      { z: -132, height: 15.5, width: 7.0 },
       { z: 168, height: 13.5, width: 6.4 },
     ];
 
@@ -4998,101 +5161,7 @@ export class RamayanaWorldEngine {
   private buildColossalSevenRangeEcosystem(): void {
     const textures = this.textures!;
 
-    // 1. Snow-Capped Faceted Alpine Spire Crags Crowned Above the 7 Interconnected Ranges (off-trail high ridges)
-    const cragMat = new THREE.MeshStandardMaterial({
-      map: textures.rockCliff,
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.88,
-      metalness: 0.04,
-    });
-    const spireDefs: Array<[number, number, number, number]> = [
-      [-342, -392, 54, 92],
-      [-280, -455, 64, 118],
-      [345, -412, 56, 98],
-      [298, -502, 68, 126],
-      [-105, -425, 52, 86],
-      [96, -422, 54, 92],
-      [-245, -738, 74, 142],
-      [-148, -748, 66, 128],
-      [8, -805, 86, 178],
-      [115, -782, 78, 152],
-      [228, -736, 72, 134],
-      [-35, -885, 92, 186],
-    ];
-    spireDefs.forEach(([sx, sz, sr, sh], idx) => {
-      const overlapsGarden = MOUNTAIN_GARDENS.some(
-        (g) => Math.hypot(sx - g.x, sz - g.z) < sr + g.radius + 8
-      );
-      const overlapsCave = MOUNTAIN_CAVES.some(
-        (c) => Math.hypot(sx - c.x, sz - c.z) < sr + c.radius + 8
-      );
-      if (
-        mountainTrailProximity(sx, sz).dist < 14 ||
-        mountainStreamProximity(sx, sz).dist < 10 ||
-        overlapsGarden ||
-        overlapsCave
-      ) {
-        return;
-      }
-      // Embed cleanly below the lowest terrain height around the spire perimeter so no edge ever floats
-      const baseH = groundHeightAt(sx, sz);
-      let minEdgeH = baseH;
-      for (let i = 0; i < 12; i++) {
-        const ang = (i / 12) * Math.PI * 2;
-        const cosA = Math.cos(ang);
-        const sinA = Math.sin(ang);
-        const hInner = groundHeightAt(sx + cosA * sr * 0.85, sz + sinA * sr * 0.85);
-        const hOuter = groundHeightAt(sx + cosA * sr, sz + sinA * sr);
-        if (hInner < minEdgeH) minEdgeH = hInner;
-        if (hOuter < minEdgeH) minEdgeH = hOuter;
-      }
-      const embeddedBaseY = Math.min(baseH, minEdgeH) - 10;
-      const adjH = sh + Math.max(0, baseH - embeddedBaseY);
-      const spire = createBlackMountainModel(
-        sx,
-        sz,
-        sr,
-        adjH,
-        idx * 1.73 + 0.5,
-        textures,
-        embeddedBaseY
-      );
-      spire.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const pos = mesh.geometry.attributes.position;
-        if (pos) {
-          if (!mesh.geometry.attributes.normal) {
-            mesh.geometry.computeVertexNormals();
-          }
-          const norm = mesh.geometry.attributes.normal;
-          const cols = new Float32Array(pos.count * 3);
-          for (let vi = 0; vi < pos.count; vi++) {
-            const vy = pos.getY(vi);
-            const ny = norm ? norm.getY(vi) : 0.7;
-            const t = THREE.MathUtils.clamp(vy / Math.max(1, adjH), 0, 1);
-            const snow =
-              THREE.MathUtils.smoothstep(t, 0.38, 0.76) *
-              THREE.MathUtils.smoothstep(ny, 0.42, 0.78);
-            cols[vi * 3] = THREE.MathUtils.lerp(0.42, 0.93, snow);
-            cols[vi * 3 + 1] = THREE.MathUtils.lerp(0.41, 0.96, snow);
-            cols[vi * 3 + 2] = THREE.MathUtils.lerp(0.40, 0.99, snow);
-          }
-          mesh.geometry.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-        }
-        mesh.material = cragMat;
-      });
-      spire.position.y = embeddedBaseY;
-      this.scene.add(spire);
-      this.lockStaticHierarchy(spire);
-      this.occlusionManager.registerFromObject(spire, {
-        alwaysKeepWithinDist: 4500,
-        skipFogCull: true,
-      });
-    });
-
-    // 2. Seven Accessible Walk-In Mountain Caves across Ranges 1..7
+    // 1. Seven Accessible Walk-In Mountain Caves across Ranges 1..7
     MOUNTAIN_CAVES.forEach((cave) => {
       const built = createMountainCaveModel(textures, cave);
       this.scene.add(built.group);
@@ -5164,17 +5233,20 @@ export class RamayanaWorldEngine {
           const sy = groundHeightAt(sx, sz) + 0.18;
           sampled.push({ x: sx, y: sy, z: sz });
         }
-        // Check steep plunge to place foaming cascade sheet
-        const dy = a.y - b.y;
-        if (dy > 14 && segLen > 2) {
+        // Check steep plunge using actual terrain height so cascade sheets never bury or float
+        const ga = groundHeightAt(a.x, a.z, true);
+        const gb = groundHeightAt(b.x, b.z, true);
+        const dy = ga - gb;
+        if (dy > 14 && segLen > 2 && Math.max(ga, gb) > 2.5) {
           const midX = (a.x + b.x) * 0.5;
           const midZ = (a.z + b.z) * 0.5;
+          const midGroundY = groundHeightAt(midX, midZ, true);
           const sheetW = stream.halfWidth * 1.9;
-          const sheetH = Math.hypot(dy, segLen) * 0.85;
+          const sheetH = Math.hypot(dy, segLen) * 0.88;
           const wfGeo = new THREE.PlaneGeometry(sheetW, sheetH, 4, 8);
           const wfMesh = new THREE.Mesh(wfGeo, wfMat);
-          wfMesh.position.set(midX, (a.y + b.y) * 0.5 + 0.8, midZ);
-          wfMesh.lookAt(b.x, b.y + 0.8, b.z);
+          wfMesh.position.set(midX, Math.max((ga + gb) * 0.5, midGroundY) + 1.05, midZ);
+          wfMesh.lookAt(b.x, gb + 0.9, b.z);
           wfMesh.rotateX(-Math.PI * 0.28);
           this.scene.add(wfMesh);
           this.lockStaticHierarchy(wfMesh);
@@ -5347,13 +5419,23 @@ export class RamayanaWorldEngine {
     );
     this.scene.add(this.skyWaterfallIslands.group);
 
-    // Visible King Sugriva companion standing proudly near Ayodhya Courtyard (hidden while playing as Sugriva)
-    const sugrivaX = -9.5;
-    const sugrivaZ = 16.5;
-    const sugrivaY = this.surfaceHeightAt(sugrivaX, sugrivaZ, 0.5);
+    // Colossal Southern Himalayan Range (~3 km South: exact 1 km & 2.3 km climbable snow peaks,
+    // dense snow conifers, animated snow wildlife, blizzard snow, lightning bolts & thunder)
+    this.southHimalaya = buildSouthHimalayaSystem(
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.southHimalaya.group);
+
+    // Ayodhya Bazaar Jalebi Wala, Mithai Wala, and Fruits Wala stalls + 10 divine meditating Himalayan Rishimuni sages
+    this.bazaarSages = buildBazaarShopsAndSagesSystem();
+    this.scene.add(this.bazaarSages.group);
+    for (let i = 0; i < this.bazaarSages.circleColliders.length; i++) {
+      this.circleColliders.push(this.bazaarSages.circleColliders[i]);
+    }
+
+    // Visible King Sugriva soaring high above Ayodhya whenever another hero is selected
     this.sugrivaCompanionRig = createSugrivaModel(textures);
-    this.sugrivaCompanionRig.root.position.set(sugrivaX, sugrivaY, sugrivaZ);
-    this.sugrivaCompanionRig.root.rotation.y = Math.PI * 0.22;
+    this.sugrivaCompanionRig.root.position.set(0, 74, -40);
     this.sugrivaCompanionRig.root.visible = this.activeHeroId !== 'SUGRIVA';
     this.scene.add(this.sugrivaCompanionRig.root);
   }
@@ -6723,8 +6805,10 @@ export class RamayanaWorldEngine {
         oz = anchor.z + (nextRand() - 0.5) * 9.5;
       } else {
         oz = -202 + nextRand() * 482;
-        const nearBridge = BRIDGE_Z_LIST.some((bz) => Math.abs(oz - bz) < 9.5);
-        if (nearBridge) oz += 12;
+        const nearBridge = BRIDGE_Z_LIST.find((bz) => Math.abs(oz - bz) < 15.0);
+        if (nearBridge !== undefined) {
+          oz = nearBridge + (oz >= nearBridge ? 15.5 : -15.5);
+        }
         ox = riverCenterX(oz) - (riverHalfWidth(oz) + 1.8 + nextRand() * 4.2);
       }
       let oy = groundHeightAt(ox, oz);
@@ -6824,8 +6908,9 @@ export class RamayanaWorldEngine {
     const rockSectors = new Map<number, RockPlacement[]>();
     for (let i = 0; i < bankRockCount; i++) {
       let rz = -202 + (i / bankRockCount) * 462 + (nextRand() - 0.5) * 4.5;
-      if (BRIDGE_Z_LIST.some((bz) => Math.abs(rz - bz) < 9.2)) {
-        rz += 11.5;
+      const nearBridge = BRIDGE_Z_LIST.find((bz) => Math.abs(rz - bz) < 15.0);
+      if (nearBridge !== undefined) {
+        rz = nearBridge + (rz >= nearBridge ? 15.5 : -15.5);
       }
       const side = i % 2 === 0 ? -1 : 1;
       let rx = riverCenterX(rz) + side * (riverHalfWidth(rz) + 1.45 + nextRand() * 2.4);
@@ -7615,7 +7700,7 @@ export class RamayanaWorldEngine {
       // Ayodhya Village lanes
       [-16, 24, false], [16, 28, false], [-12, 36, false], [13, 42, false],
       // Sarayu River Ghats (walking by the steps & water edge)
-      [23, -18, true], [24, 6, true], [23, 28, true], [24, 48, true],
+      [21, -18, true], [24, 6, true], [23, 28, true], [24, 48, true],
     ];
     womanSpots.forEach(([wx, wz, canSwim], idx) => {
       spawnTradNpc('WOMAN', wx, wz, sareeColors[idx % sareeColors.length], null, canSwim);
@@ -8521,9 +8606,47 @@ export class RamayanaWorldEngine {
     });
   }
 
+  public setOnlineMultiplayerClient(
+    client: OnlineMultiplayerClient | null,
+    localPlayerName = 'Lord Ram',
+    localHeroId = 'RAM'
+  ): void {
+    if (this.onlineUnsubRemote) {
+      this.onlineUnsubRemote();
+      this.onlineUnsubRemote = null;
+    }
+    this.onlineClient = client;
+    this.lanLocalPlayerName = localPlayerName;
+    this.lanLocalHeroId = localHeroId;
+    if (!client) {
+      if (!this.lanClient?.isMultiplayerActive()) {
+        this.clearRemotePlayers();
+      }
+      return;
+    }
+    this.onlineUnsubRemote = client.subscribeRemotePlayers((players, localUid) => {
+      if (this.lanClient?.isMultiplayerActive()) return;
+      const activeIds = new Set<string>();
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (localUid && p.id === localUid) continue;
+        activeIds.add(p.id);
+        this.upsertRemotePlayerState(p);
+      }
+      for (const id of Array.from(this.remotePlayers.keys())) {
+        if (!activeIds.has(id)) {
+          this.removeRemotePlayer(id);
+        }
+      }
+    });
+  }
+
   private getLocalPlayerSyncId(): string {
     if (this.lanClient?.isMultiplayerActive()) {
       return this.lanClient.getLocalPlayerId() || 'local';
+    }
+    if (this.onlineClient?.isActive()) {
+      return this.onlineClient.getLocalPlayerId() || 'local';
     }
     return 'local';
   }
@@ -9164,7 +9287,9 @@ export class RamayanaWorldEngine {
 
   private upsertRemotePlayerState(st: LanPlayerState): void {
     if (!this.worldReady || !this.textures) return;
-    const localId = this.lanClient?.getLocalPlayerId();
+    const localId = this.onlineClient?.isActive()
+      ? this.onlineClient.getLocalPlayerId()
+      : this.lanClient?.getLocalPlayerId();
     if (localId && st.id === localId) return;
 
     let rp = this.remotePlayers.get(st.id);
@@ -9496,8 +9621,14 @@ export class RamayanaWorldEngine {
   }
 
   private updateRemotePlayers(dt: number, elapsed: number): void {
-    const netLeadSec = this.lanClient ? this.lanClient.getNetworkMetrics().oneWayLatencySec : 0.02;
-    const alpha = 1 - Math.exp(-15 * dt);
+    const netLeadSec = this.lanClient?.isMultiplayerActive()
+      ? this.lanClient.getNetworkMetrics().oneWayLatencySec
+      : this.onlineClient?.isActive()
+      ? 0.22
+      : 0.02;
+    const alpha = this.onlineClient?.isActive() && !this.lanClient?.isMultiplayerActive()
+      ? 1 - Math.exp(-8 * dt)
+      : 1 - Math.exp(-15 * dt);
     this.remotePlayers.forEach((rp) => {
       if (rp.mountedVehicleId && rp.seatIndex !== null) {
         const ref = this.findVehicleById(rp.mountedVehicleId);
@@ -15059,7 +15190,31 @@ export class RamayanaWorldEngine {
       this.skyWaterfallIslands.update(elapsed, this.playerX, this.playerZ);
     }
 
-    // Animate giant wings & sweeping tail for playable or guardian King Sugriva
+    if (this.southHimalaya) {
+      const shState = this.southHimalaya.update(
+        dt,
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ,
+        this.camera,
+        (vol) => {
+          if (this.brahmaSummonPhase !== 'IDLE') return;
+          soundEngine.playThunderCrack(vol);
+        }
+      );
+      this.southStormFactor = shState.stormFactor;
+      this.southLightningFlash = shState.lightningFlash;
+      soundEngine.setBlizzardWind(shState.stormFactor);
+    }
+
+    if (this.bazaarSages) {
+      const bs = this.bazaarSages.update(elapsed, this.playerX, this.playerY, this.playerZ);
+      this.nearBazaarShop = bs.nearShop;
+      soundEngine.setMantraChant(bs.mantraIntensity);
+    }
+
+    // Animate giant wings & sweeping tail for playable or soaring idle King Sugriva
     const animateSugrivaParts = (rig: CharacterRig | null, isAirborne: boolean, phaseOff: number) => {
       if (!rig || !rig.root.visible) return;
       const wings = rig.root.userData.sugrivaWings as { left: THREE.Group; right: THREE.Group } | undefined;
@@ -15081,7 +15236,20 @@ export class RamayanaWorldEngine {
     if (this.activeHeroId === 'SUGRIVA') {
       animateSugrivaParts(this.ramRig, !this.grounded, 0);
     }
-    animateSugrivaParts(this.sugrivaCompanionRig, false, 1.8);
+    // When Sugriva is not selected, he flies VERY HIGH overhead soaring gracefully above Ayodhya
+    if (this.sugrivaCompanionRig && this.sugrivaCompanionRig.root.visible) {
+      const orbitAng = elapsed * 0.22;
+      const orbitR = 96;
+      const sx = Math.cos(orbitAng) * orbitR;
+      const sz = -46 + Math.sin(orbitAng) * (orbitR * 0.78);
+      const sy = 76 + Math.sin(elapsed * 0.65) * 11;
+      this.sugrivaCompanionRig.root.position.set(sx, sy, sz);
+      // Tangent heading + slight graceful banking into the sky turn
+      const dx = -Math.sin(orbitAng) * orbitR;
+      const dz = Math.cos(orbitAng) * (orbitR * 0.78);
+      this.sugrivaCompanionRig.root.rotation.set(0.18, Math.atan2(dx, dz), -0.22);
+      animateSugrivaParts(this.sugrivaCompanionRig, true, 1.8);
+    }
 
     if (this.trainingWeaponsWorld) {
       this.trainingWeaponsWorld.update(elapsed, this.ownedTrainingWeapons);
@@ -17575,6 +17743,33 @@ export class RamayanaWorldEngine {
           this.lanClient.sendWorldSnapshot(this.buildHostWorldSnapshot());
         }
       }
+    } else if (this.onlineClient?.isActive()) {
+      this.onlineSyncAccum += dt;
+      if (this.onlineSyncAccum >= ONLINE_SYNC_INTERVAL_MS / 1000) {
+        this.onlineSyncAccum = 0;
+        const hero = getHeroPreset(this.lanLocalHeroId);
+        const localMount = this.getLocalMountedVehicle();
+        const safeDt = Math.max(0.001, dt);
+        this.onlineClient.publishLocalState({
+          name: this.lanLocalPlayerName,
+          heroId: hero.id,
+          accentHex: hero.accentHex,
+          x: this.playerX,
+          y: this.playerY,
+          z: this.playerZ,
+          yaw: this.playerYaw,
+          vx: (this.playerX - prevX) / safeDt,
+          vz: (this.playerZ - prevZ) / safeDt,
+          horizSpeed: this.playerHorizSpeed,
+          grounded: this.grounded,
+          sprint: this.input.sprint,
+          aiming: this.input.fireHeld || this.bowDrawHoldTimer > 0,
+          mountKind: localMount ? localMount.kind : 'NONE',
+          hp: this.hp,
+          maxHp: this.maxHp,
+          selectedAstra: this.astraQuest?.selectedAstra ?? null,
+        });
+      }
     }
 
     const fog = this.scene.fog as THREE.Fog | null;
@@ -18696,6 +18891,32 @@ export class RamayanaWorldEngine {
       this.keyLight.intensity *= 1 - darkBlend * 0.32;
       this.hemiLight.intensity *= 1 - darkBlend * 0.25;
     }
+
+    // 4. Southern Himalayan Blizzard Storm Overcast Sky & Electric Lightning Flash
+    if (this.southStormFactor > 0.01 || this.southLightningFlash > 0.01) {
+      const st = this.southStormFactor;
+      const fl = this.southLightningFlash;
+      if (st > 0.01) {
+        if (this.skyUniforms) {
+          this.skyUniforms.uHorizonColor.value.lerp(_colSkyHNight, st * 0.48);
+          this.skyUniforms.uMidColor.value.lerp(_colSkyMNight, st * 0.56);
+          this.skyUniforms.uZenithColor.value.lerp(_colSkyZNight, st * 0.62);
+        }
+        if (bg) bg.lerp(_colNightMist, st * 0.52);
+        this.keyLight.intensity *= 1 - st * 0.35;
+        this.hemiLight.intensity *= 1 - st * 0.15;
+      }
+      if (fl > 0.01) {
+        const flashColor = this.keyLight.color;
+        if (this.skyUniforms) {
+          this.skyUniforms.uHorizonColor.value.lerp(flashColor.setHex(0xdff4ff), fl * 0.45);
+          this.skyUniforms.uMidColor.value.lerp(flashColor.setHex(0xcbe8ff), fl * 0.35);
+        }
+        if (bg) bg.lerp(flashColor.setHex(0xcceaff), fl * 0.42);
+        this.hemiLight.intensity += fl * 2.2;
+        this.keyLight.intensity += fl * 2.8;
+      }
+    }
   }
 
   private executeHeroSpecialAbility(): void {
@@ -19307,7 +19528,43 @@ export class RamayanaWorldEngine {
       heroAbilityCooldown: heroAbCd,
       heroAbilityMaxCooldown: this.heroAbilityMaxCooldown,
       cameraPerspective: camPersp,
+      goldMudras: this.goldMudras,
+      bazaarInventory: { ...this.bazaarInventory },
+      nearBazaarShopId: this.nearBazaarShop ? this.nearBazaarShop.id : null,
+      nearBazaarShopTitle: this.nearBazaarShop ? this.nearBazaarShop.title : null,
     });
+  }
+
+  public buyBazaarItem(item: BazaarItemDef): boolean {
+    if (this.goldMudras < item.buyPrice) return false;
+    this.goldMudras -= item.buyPrice;
+    this.bazaarInventory[item.id] = (this.bazaarInventory[item.id] ?? 0) + 1;
+    soundEngine.playCoinClink();
+    this.emitHud();
+    return true;
+  }
+
+  public sellBazaarItem(item: BazaarItemDef): boolean {
+    const qty = this.bazaarInventory[item.id] ?? 0;
+    if (qty <= 0) return false;
+    this.bazaarInventory[item.id] = qty - 1;
+    this.goldMudras += item.sellPrice;
+    soundEngine.playCoinClink();
+    this.emitHud();
+    return true;
+  }
+
+  public eatBazaarItem(item: BazaarItemDef): boolean {
+    const qty = this.bazaarInventory[item.id] ?? 0;
+    if (qty <= 0) return false;
+    this.bazaarInventory[item.id] = qty - 1;
+    this.hp = Math.min(this.maxHp, this.hp + item.hpRestore);
+    this.energy = Math.min(this.maxEnergy, this.energy + item.energyRestore);
+    this.staminaBoostTimer = Math.max(this.staminaBoostTimer, item.staminaBoostSec);
+    this.energyExhausted = false;
+    soundEngine.playMissionChime();
+    this.emitHud();
+    return true;
   }
 
   private findNearestTalkableNpc(maxDist: number): CitizenEntity | null {

@@ -213,6 +213,10 @@ export interface WorldHudSnapshot {
   hanumanSiddhi: HanumanSiddhiHudState;
   missionGuide: MissionGuideHudState | null;
   showStoryIntro: boolean;
+  goldMudras?: number;
+  bazaarInventory?: Record<string, number>;
+  nearBazaarShopId?: 'JALEBI' | 'MITHAI' | 'FRUITS' | null;
+  nearBazaarShopTitle?: string | null;
 }
 
 export interface MissionGuideHudState {

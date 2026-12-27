@@ -83,10 +83,10 @@ export function buildMountainFountain(
     [0, 31, -28, 22, 16, 14, false],
     [-13, 27, -25, 11, 14, 10, false],
     [13, 27, -25, 11, 14, 10, false],
-    // Mid-terrace catch-basin ledge shelf protruding forward over the plunge pool
-    [0, 8.2, -9.5, 16, 5.2, 8.2, true],
-    [-11, 6.2, -7, 6.8, 5.8, 7.2, false],
-    [11, 6.2, -7, 6.8, 5.8, 7.2, false],
+    // Mid-terrace catch-basin ledge shelf tucked cleanly beneath the turquoise basin
+    [0, 7.2, -10.8, 15.2, 4.6, 6.8, true],
+    [-11, 5.8, -8.5, 6.5, 5.2, 6.5, false],
+    [11, 5.8, -8.5, 6.5, 5.2, 6.5, false],
     // Flanking boulders framing the rounded plunge pool
     [-18, terrainBaseY + 2.2, 6, 5.5, 3.8, 5.2, true],
     [18, terrainBaseY + 2.2, 6, 5.5, 3.8, 5.2, true],
@@ -138,13 +138,13 @@ export function buildMountainFountain(
   spout.position.set(0, 25.0, -12.6);
   group.add(spout);
 
-  // 3. Elevated Mid-Terrace Turquoise Catch Basin (y = 12.8m)
-  const midBasinY = 12.8;
+  // 3. Elevated Mid-Terrace Turquoise Catch Basin (y = 12.9m — cleanly above supporting rock ledge)
+  const midBasinY = 12.9;
   const midBasin = new THREE.Mesh(
     new THREE.CylinderGeometry(10.8, 10.2, 0.9, 20),
     waterMat
   );
-  midBasin.position.set(0, midBasinY, -8.8);
+  midBasin.position.set(0, midBasinY, -8.4);
   group.add(midBasin);
 
   // Rounded Sarayu Headwater Plunge Pool seamlessly matching river water level
@@ -191,12 +191,12 @@ export function buildMountainFountain(
   const rightJet = buildJetSheet(2.2, 21.8, midBasinY - 0.2, -12.6, 3.8);
   rightJet.position.x = 7.8;
 
-  // Grand Main Twin-Curtain Roaring Waterfall plunging from Mid-Terrace -> Sarayu Plunge Pool
-  buildJetSheet(13.8, midBasinY + 0.15, poolY - 0.3, -4.6, 4.8);
-  const sideFallL = buildJetSheet(5.4, midBasinY - 0.6, poolY - 0.3, -3.5, 4.2);
+  // Grand Main Twin-Curtain Roaring Waterfall plunging clearly in front of Mid-Terrace -> Sarayu Plunge Pool
+  buildJetSheet(13.8, midBasinY + 0.15, poolY - 0.3, -2.8, 5.2);
+  const sideFallL = buildJetSheet(5.4, midBasinY - 0.5, poolY - 0.3, -2.0, 4.4);
   sideFallL.position.x = -9.4;
   sideFallL.rotation.y = 0.22;
-  const sideFallR = buildJetSheet(5.4, midBasinY - 0.6, poolY - 0.3, -3.5, 4.2);
+  const sideFallR = buildJetSheet(5.4, midBasinY - 0.5, poolY - 0.3, -2.0, 4.4);
   sideFallR.position.x = 9.4;
   sideFallR.rotation.y = -0.22;
 

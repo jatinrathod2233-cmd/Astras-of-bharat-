@@ -20,6 +20,7 @@ import {
   riverHalfWidth,
   SABHA_HALL_POS,
   SERVANT_QUARTERS_POS,
+  SOUTH_HIMALAYA_PEAKS,
   STEPWELL_POS,
   TRAINING_GROUND_POS,
 } from './worldData';
@@ -31,7 +32,7 @@ export interface MapViewportBounds {
   maxZ: number;
 }
 
-export type AtlasViewMode = 'REALM' | 'AYODHYA' | 'EASTERN';
+export type AtlasViewMode = 'REALM' | 'AYODHYA' | 'EASTERN' | 'SOUTH_HIMALAYA';
 
 export const ATLAS_VIEW_BOUNDS: Record<AtlasViewMode, MapViewportBounds> = {
   REALM: {
@@ -51,6 +52,12 @@ export const ATLAS_VIEW_BOUNDS: Record<AtlasViewMode, MapViewportBounds> = {
     maxX: 2880,
     minZ: -320,
     maxZ: 320,
+  },
+  SOUTH_HIMALAYA: {
+    minX: -2000,
+    maxX: 2100,
+    minZ: 2150,
+    maxZ: 4200,
   },
 };
 
@@ -120,8 +127,10 @@ function biomeBaseColor(wx: number, wz: number, elev: number, grain: number): Te
     base = mixRGB(COL_FOOTHILL_PINE, COL_PLAIN_WARM, 0.25 + grain);
   } else if (elev < 42) {
     base = mixRGB(COL_FOOTHILL_PINE, COL_ALPINE_ROCK, (elev - 24) / 18);
+  } else if (elev < 280) {
+    base = mixRGB(COL_ALPINE_ROCK, COL_SNOW_PEAK, Math.min(1, (elev - 42) / 140));
   } else {
-    base = mixRGB(COL_ALPINE_ROCK, COL_SNOW_PEAK, Math.min(1, (elev - 42) / 24));
+    base = mixRGB(COL_SNOW_PEAK, { r: 210, g: 234, b: 255 }, Math.min(0.75, (elev - 280) / 1800));
   }
 
   // Only the fixed Demon Village oval is volcanic; all other land stays normal green/golden meadow
@@ -374,10 +383,10 @@ export function getCachedAtlasBaseLayer(
   }
   ctx.setLineDash([]);
 
-  // 7. Continuous Unbroken Sarayu Nadi River Spline (True Variable Width!)
-  const rzStart = Math.max(-212, b.minZ - 20);
-  const rzEnd = b.maxZ + 20;
-  const rzStep = mode === 'REALM' ? 8 : 3;
+  // 7. Continuous Unbroken Sarayu Nadi River Spline (True Variable Width, ends cleanly before South Himalaya)
+  const rzStart = Math.max(-218, b.minZ - 20);
+  const rzEnd = Math.min(2210, b.maxZ + 20);
+  const rzStep = mode === 'REALM' || mode === 'SOUTH_HIMALAYA' ? 8 : 3;
   const leftBank: [number, number][] = [];
   const rightBank: [number, number][] = [];
   const centerLine: [number, number][] = [];
@@ -726,10 +735,27 @@ export function getCachedAtlasBaseLayer(
     drawRegionLabel('Sarayu Ghats', riverCenterX(45) + 4, 45, 11, 'rgba(186, 230, 253, 0.88)', -1.48);
     drawRegionLabel('Panchavati Grove', -102, -16, 11, 'rgba(220, 238, 192, 0.74)');
     drawRegionLabel('South Bazaar', 0, 88, 11, 'rgba(247, 236, 198, 0.74)');
-  } else {
+  } else if (mode === 'EASTERN') {
     drawRegionLabel('Demon Village Outpost', 2500, -96, 13, 'rgba(254, 202, 202, 0.8)');
     drawRegionLabel('Volcanic Ridge', 2630, 10, 11, 'rgba(253, 186, 116, 0.76)', -1.35);
     drawRegionLabel('Frontier Torana Road', 2280, -32, 11, 'rgba(248, 224, 158, 0.72)');
+  } else {
+    drawRegionLabel('S O U T H E R N   H I M A L A Y A S   ·   B L I Z Z A R D   Z O N E', 50, 2340, 14, 'rgba(224, 242, 254, 0.88)');
+    for (const pk of SOUTH_HIMALAYA_PEAKS) {
+      if (!pk.isMain) continue;
+      const [px, py] = project(pk.x, pk.z);
+      ctx.fillStyle = pk.height > 1500 ? '#F97316' : '#38BDF8';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 9);
+      ctx.lineTo(px + 9, py + 7);
+      ctx.lineTo(px - 9, py + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      drawRegionLabel(pk.name, pk.x, pk.z + 110, 12, 'rgba(255, 255, 255, 0.94)');
+    }
   }
 
   // 11. Subtle double hairline border & ornate gold corner brackets etched inside the canvas
@@ -762,7 +788,7 @@ export function getCachedAtlasBaseLayer(
   drawCompassRose(ctx, width - 56, 56, 26);
 
   // 13. Accurate Cartographic Distance Scale Bar (Bottom Center-Right)
-  const scaleMeters = mode === 'REALM' ? 500 : mode === 'EASTERN' ? 100 : 50;
+  const scaleMeters = mode === 'REALM' || mode === 'SOUTH_HIMALAYA' ? 500 : mode === 'EASTERN' ? 100 : 50;
   const scalePx = scaleMeters * pxPerMeter;
   const sx1 = width - 28;
   const sx0 = sx1 - scalePx;

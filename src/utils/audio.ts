@@ -1595,6 +1595,206 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.72);
   }
+
+  private blizzardWindSource: AudioBufferSourceNode | null = null;
+  private blizzardWindGain: GainNode | null = null;
+  private blizzardWindFilter: BiquadFilterNode | null = null;
+  private lastThunderMs = 0;
+
+  /**
+   * Smooth procedural blizzard wind rush that fades gently in and out as the hero enters/exits the Southern Himalayas.
+   */
+  public setBlizzardWind(intensity: number): void {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    if (clamped < 0.01) {
+      if (this.blizzardWindGain) {
+        const ctx = this.getContext();
+        if (ctx) {
+          this.blizzardWindGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.35);
+        }
+      }
+      return;
+    }
+
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const out = this.getOutputNode(ctx);
+
+    if (!this.blizzardWindSource || !this.blizzardWindGain || !this.blizzardWindFilter) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      src.loop = true;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 380;
+      bp.Q.value = 1.6;
+
+      const g = ctx.createGain();
+      g.gain.value = 0.0001;
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start();
+
+      this.blizzardWindSource = src;
+      this.blizzardWindFilter = bp;
+      this.blizzardWindGain = g;
+    }
+
+    const t = ctx.currentTime;
+    const targetGain = 0.0001 + clamped * 0.14;
+    const howlFreq = 260 + clamped * 280 + Math.sin(t * 0.85) * 110;
+    this.blizzardWindGain.gain.setTargetAtTime(targetGain, t, 0.25);
+    this.blizzardWindFilter.frequency.setTargetAtTime(Math.max(140, howlFreq), t, 0.2);
+  }
+
+  /**
+   * Loud crackling Himalayan lightning bolt followed by a rolling booming thunderclap.
+   */
+  public playThunderCrack(volume = 0.9): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastThunderMs < 1100) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.lastThunderMs = nowMs;
+
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    const vol = Math.max(0.08, Math.min(1.0, volume));
+    if (vol >= 0.45) {
+      pulseAndroidHaptic(45, 160);
+    }
+
+    // 1. Sharp overhead lightning snap / crack
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1650, now);
+    hp.frequency.exponentialRampToValueAtTime(320, now + 0.28);
+    hp.Q.value = 0.7;
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.001, now);
+    crackGain.gain.linearRampToValueAtTime(0.38 * vol, now + 0.012);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    crack.connect(hp);
+    hp.connect(crackGain);
+    crackGain.connect(out);
+    crack.start(now, Math.random() * 0.3, 0.38);
+
+    // 2. Deep roaring sub-bass rumble echoing across the mountain valleys
+    const rumble = ctx.createBufferSource();
+    rumble.buffer = this.getNoiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(220, now);
+    lp.frequency.exponentialRampToValueAtTime(62, now + 2.8);
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.setValueAtTime(0.001, now);
+    rumbleGain.gain.linearRampToValueAtTime(0.46 * vol, now + 0.09);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.18 * vol, now + 0.85);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 3.1);
+    rumble.connect(lp);
+    lp.connect(rumbleGain);
+    rumbleGain.connect(out);
+    rumble.start(now, Math.random() * 0.4, 3.2);
+
+    // 3. Sub-bass chest thump
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(68, now + 0.03);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 1.1);
+    subGain.gain.setValueAtTime(0.001, now + 0.03);
+    subGain.gain.linearRampToValueAtTime(0.28 * vol, now + 0.08);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now + 0.03);
+    sub.stop(now + 1.3);
+  }
+
+  private mantraOscs: OscillatorNode[] | null = null;
+  private mantraGain: GainNode | null = null;
+
+  /**
+   * Gentle divine Om / Vedic mantra chanting resonance fading in near meditating Rishimuni sages.
+   */
+  public setMantraChant(intensity: number): void {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    if (clamped < 0.01) {
+      if (this.mantraGain) {
+        const ctx = this.getContext();
+        if (ctx) this.mantraGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.45);
+      }
+      return;
+    }
+
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const out = this.getOutputNode(ctx);
+
+    if (!this.mantraOscs || !this.mantraGain) {
+      const master = ctx.createGain();
+      master.gain.value = 0.0001;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 540;
+      lp.Q.value = 2.2;
+
+      master.connect(lp);
+      lp.connect(out);
+
+      // Sacred 136.1 Hz Om fundamental + fifth + octave gentle chorus
+      const freqs = [136.1, 136.9, 204.15, 272.2];
+      const types: OscillatorType[] = ['sine', 'triangle', 'sine', 'sine'];
+      const gains = [0.42, 0.16, 0.22, 0.14];
+      this.mantraOscs = freqs.map((f, i) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = types[i];
+        osc.frequency.value = f;
+        og.gain.value = gains[i];
+        osc.connect(og);
+        og.connect(master);
+        osc.start();
+        return osc;
+      });
+      this.mantraGain = master;
+    }
+
+    const t = ctx.currentTime;
+    const breath = 0.72 + 0.28 * Math.sin(t * 0.9);
+    this.mantraGain.gain.setTargetAtTime(0.0001 + clamped * 0.11 * breath, t, 0.35);
+  }
+
+  /**
+   * Bright metallic Gold Mudra coin clink when buying or selling at Ayodhya bazaar shops.
+   */
+  public playCoinClink(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx);
+    [1980, 2640].forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t0 + 0.14);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();
