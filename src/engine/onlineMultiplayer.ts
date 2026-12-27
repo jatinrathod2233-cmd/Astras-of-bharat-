@@ -1,7 +1,10 @@
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -134,19 +137,48 @@ function clampFinite(v: number, min: number, max: number, fallback = 0): number 
 
 function formatReadableError(err: unknown): string {
   if (err instanceof Error) {
+    if (err.message.includes('auth/unauthorized-domain')) {
+      const host =
+        typeof window !== 'undefined' && window.location.hostname
+          ? window.location.hostname
+          : '(unknown domain)';
+      return `Google popup is not yet authorized on "${host}". Use Gmail & Password Login / Create ID right below to play immediately! (Or add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.)`;
+    }
+    if (err.message.includes('auth/operation-not-allowed')) {
+      return 'Email/Password sign-in is disabled in Firebase Console. Enable it in Authentication → Sign-in method → Email/Password.';
+    }
+    if (err.message.includes('auth/invalid-email')) {
+      return 'Please enter a valid Gmail / email address.';
+    }
+    if (err.message.includes('auth/weak-password')) {
+      return 'Password must be at least 6 characters long.';
+    }
+    if (err.message.includes('auth/email-already-in-use')) {
+      return 'This Gmail already has an ID. Switch to Login and enter your password.';
+    }
+    if (
+      err.message.includes('auth/invalid-credential') ||
+      err.message.includes('auth/wrong-password') ||
+      err.message.includes('auth/user-not-found')
+    ) {
+      return 'Incorrect Gmail or password. Try again or switch to Create New ID.';
+    }
+    if (err.message.includes('auth/too-many-requests')) {
+      return 'Too many attempts. Please wait a minute and try again.';
+    }
     if (err.message.includes('auth/popup-blocked')) {
-      return 'Sign-in popup blocked. Please allow popups and try again.';
+      return 'Sign-in popup blocked. Use Gmail & Password login below, or allow popups.';
     }
     if (err.message.includes('auth/popup-closed-by-user')) {
       return 'Google sign-in was cancelled.';
     }
     if (err.message.includes('permission-denied')) {
-      return 'Permission denied by Firestore rules. Please sign in with a verified Google account.';
+      return 'Permission denied by Firestore rules. Please sign in and try again.';
     }
     if (err.message.includes('the client is offline')) {
       return 'You appear to be offline. Check your internet connection.';
     }
-    return err.message.length > 140 ? `${err.message.slice(0, 140)}...` : err.message;
+    return err.message.length > 160 ? `${err.message.slice(0, 160)}...` : err.message;
   }
   return 'Unexpected online multiplayer error.';
 }
@@ -277,6 +309,77 @@ export class OnlineMultiplayerClient {
     }
   }
 
+  public async signUpWithEmail(
+    rawEmail: string,
+    rawPassword: string,
+    rawDisplayName: string
+  ): Promise<boolean> {
+    const email = rawEmail.trim().toLowerCase();
+    const password = rawPassword;
+    const displayName = sanitizeLanName(rawDisplayName, email.split('@')[0] || 'Warrior').slice(0, 20);
+    if (!email || !email.includes('@')) {
+      this.patch({ error: 'Please enter a valid Gmail / email address.' });
+      return false;
+    }
+    if (password.length < 6) {
+      this.patch({ error: 'Password must be at least 6 characters.' });
+      return false;
+    }
+
+    this.patch({ connecting: true, error: null });
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      try {
+        await updateProfile(cred.user, { displayName });
+      } catch {
+        // Non-fatal display name update failure
+      }
+      this.patch({
+        connecting: false,
+        authReady: true,
+        signedIn: true,
+        userUid: cred.user.uid,
+        userDisplayName: displayName,
+      });
+      return true;
+    } catch (err) {
+      this.patch({ connecting: false, error: formatReadableError(err) });
+      return false;
+    }
+  }
+
+  public async signInWithEmail(
+    rawEmail: string,
+    rawPassword: string
+  ): Promise<boolean> {
+    const email = rawEmail.trim().toLowerCase();
+    const password = rawPassword;
+    if (!email || !email.includes('@')) {
+      this.patch({ error: 'Please enter a valid Gmail / email address.' });
+      return false;
+    }
+    if (!password) {
+      this.patch({ error: 'Please enter your password.' });
+      return false;
+    }
+
+    this.patch({ connecting: true, error: null });
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      this.patch({
+        connecting: false,
+        authReady: true,
+        signedIn: true,
+        userUid: cred.user.uid,
+        userDisplayName: cred.user.displayName ?? email.split('@')[0] ?? null,
+      });
+      return true;
+    } catch (err) {
+      this.patch({ connecting: false, error: formatReadableError(err) });
+      return false;
+    }
+  }
+
   public async signOutUser(): Promise<void> {
     if (this.snap.active) {
       await this.leaveRoom();
@@ -341,11 +444,7 @@ export class OnlineMultiplayerClient {
   ): Promise<boolean> {
     const user = auth.currentUser;
     if (!user) {
-      this.patch({ error: 'Sign in with Google first to create an online room.' });
-      return false;
-    }
-    if (!user.emailVerified) {
-      this.patch({ error: 'Your Google account email must be verified to host online.' });
+      this.patch({ error: 'Please sign in first to create an online room.' });
       return false;
     }
 
@@ -391,11 +490,7 @@ export class OnlineMultiplayerClient {
   ): Promise<boolean> {
     const user = auth.currentUser;
     if (!user) {
-      this.patch({ error: 'Sign in with Google first to join an online room.' });
-      return false;
-    }
-    if (!user.emailVerified) {
-      this.patch({ error: 'Your Google account email must be verified to join online.' });
+      this.patch({ error: 'Please sign in first to join an online room.' });
       return false;
     }
 
@@ -472,12 +567,6 @@ export class OnlineMultiplayerClient {
 
     const user = auth.currentUser;
     if (!user) return false;
-    if (!user.emailVerified) {
-      this.patch({
-        error: 'Your Google account email must be verified to play online.',
-      });
-      return false;
-    }
 
     if (this.isActive()) {
       return true;
@@ -710,7 +799,7 @@ export class OnlineMultiplayerClient {
   public publishLocalState(payload: LocalOnlinePublishPayload, force = false): void {
     if (!this.isActive() || !this.snap.roomId || !this.snap.userUid) return;
     const user = auth.currentUser;
-    if (!user || !user.emailVerified) return;
+    if (!user) return;
     if (this.publishInFlight) return;
 
     const nowMs = Date.now();
