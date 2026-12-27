@@ -461,6 +461,72 @@ export class OnlineMultiplayerClient {
     }
   }
 
+  public async quickStartOnline(
+    rawPlayerName: string,
+    rawHeroId: string
+  ): Promise<boolean> {
+    if (!auth.currentUser) {
+      const ok = await this.signInWithGoogle();
+      if (!ok) return false;
+    }
+
+    const user = auth.currentUser;
+    if (!user) return false;
+    if (!user.emailVerified) {
+      this.patch({
+        error: 'Your Google account email must be verified to play online.',
+      });
+      return false;
+    }
+
+    if (this.isActive()) {
+      return true;
+    }
+
+    this.patch({ connecting: true, error: null });
+    const colPath = 'onlineRooms';
+    try {
+      const q = query(
+        collection(db, colPath),
+        where('status', '==', 'OPEN'),
+        limit(20)
+      );
+      const res = await getDocs(q);
+      const candidates: OnlineRoomSummary[] = [];
+      res.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d.status === 'OPEN' && typeof d.roomCode === 'string') {
+          candidates.push({
+            roomId: docSnap.id,
+            roomCode: d.roomCode,
+            roomName: typeof d.roomName === 'string' ? d.roomName : 'Ayodhya Online',
+            hostUid: typeof d.hostUid === 'string' ? d.hostUid : '',
+            maxPlayers: typeof d.maxPlayers === 'number' ? d.maxPlayers : ONLINE_MAX_PLAYERS,
+            status: 'OPEN',
+          });
+        }
+      });
+
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i];
+        const joined = await this.joinRoom(candidate.roomCode, rawPlayerName, rawHeroId);
+        if (joined) {
+          return true;
+        }
+      }
+
+      return await this.createRoom('Ayodhya Online', rawPlayerName, rawHeroId);
+    } catch (err) {
+      this.patch({ connecting: false, error: formatReadableError(err) });
+      try {
+        handleFirestoreError(err, OperationType.LIST, colPath);
+      } catch {
+        // Logged structured error; keep UI responsive.
+      }
+      return false;
+    }
+  }
+
   private beginRoomSession(
     roomId: string,
     roomCode: string,

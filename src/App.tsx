@@ -950,6 +950,27 @@ function AppInner() {
     engineRef.current?.setMode('PLAYING');
   }, [resetAllInputs]);
 
+  const handleQuickStartOnline = useCallback(() => {
+    const client = onlineClientRef.current;
+    if (!client) return;
+    void (async () => {
+      const ok = await client.quickStartOnline(
+        lanProfileRef.current.playerName,
+        lanProfileRef.current.heroId
+      );
+      if (ok) {
+        setOnlineModalOpen(false);
+        if (modeRef.current === 'PAUSED') {
+          handleResume();
+        } else {
+          handleStartGame();
+        }
+      } else {
+        setOnlineModalOpen(true);
+      }
+    })();
+  }, [handleResume, handleStartGame]);
+
   const handleRevive = useCallback(() => {
     resetAllInputs();
     engineRef.current?.reviveAtPalace();
@@ -1242,6 +1263,7 @@ function AppInner() {
           onOpenControlCustomizer={() => setCustomizingControls(true)}
           onOpenLanMultiplayer={() => setLanModalOpen(true)}
           onOpenOnlineMultiplayer={() => setOnlineModalOpen(true)}
+          onQuickStartOnline={handleQuickStartOnline}
           onOpenHeroSwitcher={() => setHeroSwitcherOpen(true)}
           selectedBookId={selectedBookId}
           onOpenBooksModal={() => setBooksModalOpen(true)}

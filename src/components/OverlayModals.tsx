@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Globe, Lock, Play, RotateCcw, Settings, SlidersHorizontal, Users, Wifi } from 'lucide-react';
+import { BookOpen, CheckCircle2, Globe, Lock, Play, RotateCcw, Settings, SlidersHorizontal, Users, Wifi, Zap } from 'lucide-react';
 import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
 import type { LanSessionSnapshot } from '../engine/LanMultiplayerClient';
@@ -29,6 +29,7 @@ interface OverlayModalsProps {
   onOpenControlCustomizer: () => void;
   onOpenLanMultiplayer: () => void;
   onOpenOnlineMultiplayer: () => void;
+  onQuickStartOnline: () => void;
   onOpenHeroSwitcher: () => void;
   selectedBookId: RamayanaBookId;
   onOpenBooksModal: () => void;
@@ -61,6 +62,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
   onOpenControlCustomizer,
   onOpenLanMultiplayer,
   onOpenOnlineMultiplayer,
+  onQuickStartOnline,
   onOpenHeroSwitcher,
   selectedBookId,
   onOpenBooksModal,
@@ -191,9 +193,30 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
 
           <button
             type="button"
+            disabled={!hud.assetsReady || onlineSession.connecting}
+            onClick={onQuickStartOnline}
+            aria-label="Play Multiplayer Online Now"
+            className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2 rounded-lg border px-6 py-3 font-display text-sm font-semibold tracking-wide transition-all duration-200 ${
+              hud.assetsReady && !onlineSession.connecting
+                ? 'border-sky-300/90 bg-[#0E2A47]/95 text-[#E8F6FF] opacity-100 hover:bg-[#163D66] cursor-pointer shadow-lg'
+                : 'border-sky-300/25 bg-[#0E2A47]/55 text-[#E8F6FF]/60 opacity-50 cursor-not-allowed'
+            }`}
+          >
+            <Zap className="h-4 w-4 text-amber-300 fill-amber-300" aria-hidden="true" />
+            <span>
+              {onlineSession.connecting
+                ? 'Connecting Online...'
+                : onlineSession.active
+                ? `Play Online (${onlineSession.players.length}/6)`
+                : 'Multiplayer (Online Play)'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             disabled={!hud.assetsReady}
             onClick={onOpenOnlineMultiplayer}
-            aria-label="Online Multiplayer"
+            aria-label="Online Multiplayer Lobby"
             className={`pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2 rounded-lg border px-5 py-2.5 text-xs font-semibold tracking-wide transition-all duration-200 ${
               hud.assetsReady
                 ? 'border-sky-400/70 bg-[#0D1420]/90 text-sky-200 opacity-100 hover:border-sky-300 hover:bg-[#142236] cursor-pointer shadow-md'
@@ -203,8 +226,8 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
             <Globe className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
             <span>
               {onlineSession.active
-                ? `Online Room (${onlineSession.players.length}/6)`
-                : 'Online Multiplayer (2–6)'}
+                ? `Online Room (${onlineSession.players.length}/6) · ${onlineSession.roomCode ?? ''}`
+                : 'Online Rooms / Code'}
             </span>
           </button>
 
@@ -460,6 +483,22 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
 
                   <button
                     type="button"
+                    disabled={onlineSession.connecting}
+                    onClick={onQuickStartOnline}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-sky-300/75 bg-[#0E2A47] px-4 py-2 text-xs font-semibold tracking-wider text-[#E8F6FF] hover:border-sky-200 hover:bg-[#163D66] disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    <Zap className="h-3.5 w-3.5 text-amber-300 fill-amber-300" aria-hidden="true" />
+                    <span>
+                      {onlineSession.connecting
+                        ? 'CONNECTING ONLINE...'
+                        : onlineSession.active
+                        ? `PLAY ONLINE NOW (${onlineSession.players.length}/6)`
+                        : 'MULTIPLAYER (ONLINE PLAY)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={onOpenOnlineMultiplayer}
                     className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-sky-400/50 bg-[#101B29] px-4 py-2 text-xs font-semibold tracking-wider text-sky-200 hover:border-sky-300 hover:bg-[#16273B] cursor-pointer transition-colors"
                   >
@@ -467,7 +506,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                     <span>
                       {onlineSession.active
                         ? `ONLINE ROOM (${onlineSession.players.length}/6) · ${onlineSession.roomCode ?? ''}`
-                        : 'ONLINE MULTIPLAYER (2–6)'}
+                        : 'ONLINE ROOMS / CODE'}
                     </span>
                   </button>
 
