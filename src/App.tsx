@@ -31,6 +31,7 @@ import { AstraInventoryUI } from './components/AstraInventoryUI';
 import { BooksModal } from './components/BooksModal';
 import { TrainingWeaponsUI } from './components/TrainingWeaponsUI';
 import { HanumanSiddhiHUD } from './components/HanumanSiddhiHUD';
+import { ViradhaMuktiHUD } from './components/ViradhaMuktiHUD';
 import { MissionGuidanceHUD } from './components/MissionGuidanceHUD';
 import { LanguageSelector } from './components/LanguageSelector';
 import { WorldMapOverlay, type WorldMapLandmark } from './components/WorldMapOverlay';
@@ -502,22 +503,34 @@ function AppInner() {
     const container = mountRef.current;
     if (!container) return;
 
-    const engine = new RamayanaWorldEngine(container, {
-      onHudUpdate: (snapshot) => setHud(snapshot),
-      onModeChange: (nextMode) => setMode(nextMode),
-      onNearbyAstraChange: (nearby) => setNearbyAstra(nearby),
-      onAstraInventoryChange: (entries) => setAstraInventory(entries),
-      onAstraPickupToast: (toast) => {
-        setAstraToast(toast);
-        if (astraToastTimerRef.current !== null) {
-          window.clearTimeout(astraToastTimerRef.current);
-        }
-        astraToastTimerRef.current = window.setTimeout(() => {
-          setAstraToast(null);
-          astraToastTimerRef.current = null;
-        }, 2800);
-      },
-    });
+    let engine: RamayanaWorldEngine | null = null;
+    try {
+      engine = new RamayanaWorldEngine(container, {
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onModeChange: (nextMode) => setMode(nextMode),
+        onNearbyAstraChange: (nearby) => setNearbyAstra(nearby),
+        onAstraInventoryChange: (entries) => setAstraInventory(entries),
+        onAstraPickupToast: (toast) => {
+          setAstraToast(toast);
+          if (astraToastTimerRef.current !== null) {
+            window.clearTimeout(astraToastTimerRef.current);
+          }
+          astraToastTimerRef.current = window.setTimeout(() => {
+            setAstraToast(null);
+            astraToastTimerRef.current = null;
+          }, 2800);
+        },
+      });
+    } catch {
+      setHud((prev) => ({
+        ...prev,
+        assetsReady: true,
+        webglError:
+          'WebGL graphics context was blocked by the browser after a reset. Please reload this tab (or open in a new tab) to resume 3D graphics.',
+      }));
+      return;
+    }
+
     engineRef.current = engine;
     if (lanClientRef.current) {
       engine.setMultiplayerClient(
@@ -541,9 +554,9 @@ function AppInner() {
         astraToastTimerRef.current = null;
       }
       (window as unknown as { __ramayanaEngine?: RamayanaWorldEngine }).__ramayanaEngine = undefined;
-      engine.setOnlineMultiplayerClient(null);
-      engine.setMultiplayerClient(null);
-      engine.dispose();
+      engine?.setOnlineMultiplayerClient(null);
+      engine?.setMultiplayerClient(null);
+      engine?.dispose();
       engineRef.current = null;
     };
   }, []);
@@ -1302,6 +1315,17 @@ function AppInner() {
           />
         )}
 
+        {/* Aranya Kanda: Rishi Village & Viradha Mukti Boss Fight / Lord Brahma / Burial Finisher HUD */}
+        {mode === 'PLAYING' && hud.viradhaMukti && (
+          <ViradhaMuktiHUD
+            state={hud.viradhaMukti}
+            onAcceptMessenger={() => engineRef.current?.acceptViradhaMessengerQuest()}
+            onTriggerMove={(move) => engineRef.current?.triggerViradhaBossMove(move)}
+            onContinueAfterBrahma={() => engineRef.current?.continueViradhaAfterBrahma()}
+            onTravelToVillage={() => engineRef.current?.travelToViradhaVillage()}
+          />
+        )}
+
         {/* Title / Pause / Story / Unlock / Defeat / Victory Overlay */}
         <OverlayModals
           mode={mode}
@@ -1332,6 +1356,7 @@ function AppInner() {
           <BooksModal
             selectedBookId={selectedBookId}
             activeGuidedMissionId={hud.missionGuide?.missionId ?? null}
+            astrasUnlockedCount={availableUnlockedCount}
             onSelectBook={handleSelectBook}
             onStartSelectedBook={(bookId) => {
               setBooksModalOpen(false);
@@ -1342,6 +1367,8 @@ function AppInner() {
               }
               if (bookId === 'SUNDARA_KANDA') {
                 engineRef.current?.startSundaraRescueMission();
+              } else if (bookId === 'ARANYA_KANDA') {
+                engineRef.current?.selectMissionForGuidance('viradha_mukti');
               } else if (bookId === 'BALA_KANDA') {
                 engineRef.current?.selectMissionForGuidance('mission_sabha');
               }

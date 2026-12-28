@@ -17,6 +17,12 @@ export const DEMON_VILLAGE_CENTER_Z = 0;
 export const DEMON_VILLAGE_RADIUS = 195;
 export const DEMON_VILLAGE_BLEND_RADIUS = 265;
 
+// Serene Rishi Ashram Village ("Rushiyo nu Gaam") nestled cleanly BETWEEN the Southern Himalayas and Demon Village
+export const RISHI_VILLAGE_CENTER_X = 1650;
+export const RISHI_VILLAGE_CENTER_Z = 1150;
+export const RISHI_VILLAGE_RADIUS = 115;
+export const RISHI_MESSENGER_AYODHYA_POS = { x: 16, z: 34 };
+
 /**
  * Returns 1 inside the fixed Demon Village volcanic core, blending smoothly to 0
  * outside DEMON_VILLAGE_BLEND_RADIUS so all surrounding lands remain normal green plains.
@@ -652,6 +658,13 @@ export function groundHeightAt(x: number, z: number, carveUnderBridges = false):
     }
   }
 
+  // Level verdant meadow plateau for the Rishi Ashram Village between Himalayas & Demon Village
+  const rishiDist = Math.hypot(
+    x - RISHI_VILLAGE_CENTER_X,
+    z - RISHI_VILLAGE_CENTER_Z
+  );
+  const rishiPadMask = smoothstep(82, 132, rishiDist);
+
   const roadFlatness = Math.min(
     centerSanctuaryMask,
     inPalaceComplexMask,
@@ -661,7 +674,8 @@ export function groundHeightAt(x: number, z: number, carveUnderBridges = false):
     buildingPadMask,
     demonPlazaMask,
     frontierMask,
-    banyanPadMask
+    banyanPadMask,
+    rishiPadMask
   );
 
   // Calm gentle rolling meadow plains (eliminates harsh 3–4m terrain humps & wall seams)
@@ -1596,6 +1610,14 @@ export function getDistrictName(x: number, z: number): {
   id: DistrictId;
   label: string;
 } {
+  if (
+    Math.hypot(x - RISHI_VILLAGE_CENTER_X, z - RISHI_VILLAGE_CENTER_Z) <= 170
+  ) {
+    return {
+      id: 'PANCHAVATI_GROVE',
+      label: 'Rishi Ashram (Tapovan)',
+    };
+  }
   if (isInsideDemonVillage(x, z)) {
     const dvDist = Math.hypot(x - DEMON_VILLAGE_CENTER_X, z - DEMON_VILLAGE_CENTER_Z);
     return {

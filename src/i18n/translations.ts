@@ -243,6 +243,15 @@ const EN: TranslationPack = {
         'Follow the green arrows back to Ayodhya’s sanctuary ring.',
       ],
     },
+    viradha_mukti: {
+      title: 'Viradha Mukti',
+      summary: 'Unlocks after 5/5 Astras. Rescue 50 Rishis and their wives from the invincible Viradha Rakshas in Tapovan.',
+      steps: [
+        'Unlock all 5 Divine Astras to summon the fleeing Rishi messenger in Ayodhya.',
+        'Travel to Rishi Ashram (Tapovan) between Southern Himalayas and Demon Village.',
+        'Fight Viradha using Dhakka, Gada & Gala Pakad until Lord Brahma reveals the burial secret.',
+      ],
+    },
     sundara_anima_gates: {
       title: 'Lanka Gate Infiltration (Anima Trial)',
       summary: 'Shrink with Anima Siddhi (Z) to slip smoothly under 3 low gates.',
@@ -408,6 +417,15 @@ const HI: TranslationPack = {
         'लक्ष्य वृत्त के अंदर चमकते पीले बंदी समूह के पास खड़े हों।',
         'उन्हें उठाने के लिए E दबाएं (या "बंदी उठाएं" टैप करें)।',
         'हरे तीरों का पालन कर अयोध्या के सुरक्षा वृत्त में पहुँचाएं।',
+      ],
+    },
+    viradha_mukti: {
+      title: 'विराध मुक्ति',
+      summary: 'सभी 5 दिव्य अस्त्र प्राप्त होने पर अनलॉक। तपोवन में 50 ऋषियों व उनकी पत्नियों को विराध राक्षस से मुक्त कराएं।',
+      steps: [
+        '5/5 अस्त्र प्राप्त कर अयोध्या में भागे हुए ऋषि से बात करें।',
+        'दक्षिणी हिमालय व राक्षस ग्राम के बीच ऋषि आश्रम (तपोवन) जाएं।',
+        'धक्का, गदा व गला पकड़ से विराध से लड़ें और ब्रह्मदेव के उपदेश अनुसार उसे जीवित दफ़न करें।',
       ],
     },
     sundara_anima_gates: {
@@ -577,6 +595,15 @@ const GU: TranslationPack = {
         'લીલા તીરોને અનુસરીને અયોધ્યાના સુરક્ષા વર્તુળમાં પહોંચાડો.',
       ],
     },
+    viradha_mukti: {
+      title: 'વિરાધ મુક્તિ',
+      summary: 'બધા 5 દિવ્ય અસ્ત્ર મળ્યા પછી અનલૉક થાય. તપોવનમાં 50 ઋષિઓ અને તેમની પત્નીઓને વિરાધ રાક્ષસથી મુક્ત કરો.',
+      steps: [
+        '5/5 અસ્ત્ર મેળવી અયોધ્યામાં આવેલા ઋષિની વાત સાંભળો.',
+        'દક્ષિણ હિમાલય અને રાક્ષસ ગામ વચ્ચેના ઋષિ આશ્રમ (તપોવન) જાઓ.',
+        'ધક્કા, ગદા અને ગળું પકડથી લડો અને બ્રહ્મદેવના ઉપદેશ મુજબ વિરાધને જીવતો દાટી દો.',
+      ],
+    },
     sundara_anima_gates: {
       title: 'લંકા દ્વાર પ્રવેશ (અણિમા પરીક્ષા)',
       summary: 'અણિમા સિદ્ધિ (Z) થી સૂક્ષ્મ બની 3 નીચા દ્વાર પાર કરો.',
@@ -744,6 +771,15 @@ const SA: TranslationPack = {
         'हरितबाणान् अनुसरन् अयोध्यासुरक्षाचक्रे प्रापयतु।',
       ],
     },
+    viradha_mukti: {
+      title: 'विराधमुक्तिः',
+      summary: 'पञ्चास्त्रलाभात् अनन्तरं उद्घाटितम्। तपोवने ५० ऋषीन् पत्न्यश्च विराधात् मोचयतु।',
+      steps: [
+        'पञ्च अस्त्राणि प्राप्य अयोध्यायां आगतं ऋषिं शृणोतु।',
+        'दक्षिणहिमालयराक्षसग्राममध्यस्थं ऋषिआश्रमं गच्छतु।',
+        'धक्का-गदा-गलग्रहैः युध्यित्वा ब्रह्मणः वचनात् विराधं जीवितं निखनतु।',
+      ],
+    },
     sundara_anima_gates: {
       title: 'लङ्काद्वारप्रवेशः (अणिमापरीक्षा)',
       summary: 'अणिमासिद्ध्या (Z) सूक्ष्मरूपं धृत्वा त्रीणि द्वाराणि अतिक्रामतु।',
@@ -909,6 +945,15 @@ const ZH: TranslationPack = {
         '站到目标光环内发光的黄色村民群旁。',
         '按 E 键（或点击“救起村民”）将其举起。',
         '跟随绿色箭头返回阿逾陀安全光环交付。',
+      ],
+    },
+    viradha_mukti: {
+      title: '维拉达解脱（Viradha Mukti）',
+      summary: '集齐全部 5 件神兵后解锁。在塔波万仙村营救 50 位仙人及其妻子。',
+      steps: [
+        '集齐 5 件神兵并在阿逾陀倾听逃来的仙人求助。',
+        '前往南喜马拉雅与恶魔村之间的仙人村（塔波万）。',
+        '用推击、金锤与锁喉对抗维拉达，并依梵天启示将其活埋。',
       ],
     },
     sundara_anima_gates: {

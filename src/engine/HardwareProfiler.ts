@@ -88,7 +88,12 @@ const MID_MOBILE_GPU_REGEX =
 const LOW_MOBILE_GPU_REGEX =
   /Adreno\s?(?:\(TM\)\s?)?(?:[2-5]\d\d|61\d)|Mali-(?:[GT]\d{2}|4\d\d)\b|PowerVR\s?(?:GE|GX|SGX)|VideoCore|Vivante|Tegra|Apple\sA(?:[4-9]|10|11)\b/i;
 
+let cachedHardwareEnvelope: HardwareEnvelope | null = null;
+
 export function probeHardwareEnvelope(): HardwareEnvelope {
+  if (cachedHardwareEnvelope) {
+    return cachedHardwareEnvelope;
+  }
   const nav =
     typeof navigator !== 'undefined'
       ? (navigator as NavigatorWithMemory)
@@ -175,7 +180,6 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
       compressedTextureFormats = formats;
 
       isSoftwareGl = SOFTWARE_GL_REGEX.test(gpuRenderer) || !isWebGL2;
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     probeCanvas.width = 0;
     probeCanvas.height = 0;
@@ -341,7 +345,7 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
     (gpuClass === 'DEDICATED_DESKTOP' ||
       (cores >= 6 && (memoryGb === null || memoryGb >= 8)));
 
-  return {
+  cachedHardwareEnvelope = {
     isMobile,
     isVeryWeak,
     isHighEndDesktop,
@@ -369,6 +373,7 @@ export function probeHardwareEnvelope(): HardwareEnvelope {
     heapWarningRatio: 0.72,
     heapCriticalRatio: 0.86,
   };
+  return cachedHardwareEnvelope;
 }
 
 /**

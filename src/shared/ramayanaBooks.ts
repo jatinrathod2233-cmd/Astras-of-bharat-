@@ -13,6 +13,7 @@ export interface RamayanaBookMissionStub {
   title: string;
   summary: string;
   status: 'PLAYABLE' | 'PLANNED';
+  requiresAllAstras?: boolean;
 }
 
 export interface RamayanaBookDef {
@@ -80,11 +81,20 @@ export const RAMAYANA_BOOKS: readonly RamayanaBookDef[] = [
     romanNumeral: 'III',
     sanskritName: 'अरण्यकाण्ड',
     englishTitle: 'Aranya Kanda',
-    tagline: 'Book of the Forest · Dandakaranya, Panchavati & Sages',
+    tagline: 'Book of the Forest · Rishi Ashram, 50 Sages & Viradha Mukti',
     accentHex: '#34D399',
     bgTintHex: '#0F221A',
-    playable: false,
-    missions: [],
+    playable: true,
+    missions: [
+      {
+        id: 'viradha_mukti',
+        title: 'Viradha Mukti',
+        summary:
+          'Unlocks after all 5 Divine Astras. Answer the fleeing Rishi at Ayodhya, reach the Rishi Village between the Himalayas & Demon Village, battle immortal Viradha with Dhakka, Gada & Gala Pakad, hear Lord Brahma reveal his secret in Hindi, and bury him alive!',
+        status: 'PLAYABLE',
+        requiresAllAstras: true,
+      },
+    ],
   },
   {
     id: 'KISHKINDHA_KANDA',

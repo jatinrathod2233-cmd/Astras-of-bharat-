@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, Navigation, Play, ScrollText, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, Lock, Navigation, Play, ScrollText, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
   RAMAYANA_BOOK_BY_ID,
@@ -10,6 +10,7 @@ import {
 interface BooksModalProps {
   selectedBookId: RamayanaBookId;
   activeGuidedMissionId?: string | null;
+  astrasUnlockedCount?: number;
   onSelectBook: (id: RamayanaBookId) => void;
   onStartSelectedBook: (id: RamayanaBookId) => void;
   onSelectMission: (bookId: RamayanaBookId, missionId: string) => void;
@@ -20,6 +21,7 @@ export const BooksModal: React.FC<BooksModalProps> = React.memo(
   ({
     selectedBookId,
     activeGuidedMissionId,
+    astrasUnlockedCount = 0,
     onSelectBook,
     onStartSelectedBook,
     onSelectMission,
@@ -180,34 +182,46 @@ export const BooksModal: React.FC<BooksModalProps> = React.memo(
                       {activeBook.missions.map((m, idx) => {
                         const mText = t.missionTexts[m.id];
                         const isGuided = activeGuidedMissionId === m.id;
+                        const isAstraLocked = Boolean(m.requiresAllAstras && astrasUnlockedCount < 5);
                         return (
                           <button
                             key={m.id}
                             type="button"
+                            disabled={isAstraLocked}
                             onClick={() => {
+                              if (isAstraLocked) return;
                               onSelectBook(activeBook.id);
                               onSelectMission(activeBook.id, m.id);
                             }}
-                            className={`w-full text-left rounded-md border px-3 py-2 space-y-0.5 cursor-pointer transition-colors ${
-                              isGuided
-                                ? 'border-amber-300 bg-amber-500/15'
-                                : 'border-amber-200/15 bg-[#141822] hover:border-amber-300/60 hover:bg-[#1B202E]'
+                            className={`w-full text-left rounded-md border px-3 py-2 space-y-0.5 transition-colors ${
+                              isAstraLocked
+                                ? 'border-amber-200/15 bg-[#12141B]/75 opacity-70 cursor-not-allowed'
+                                : isGuided
+                                  ? 'border-amber-300 bg-amber-500/15 cursor-pointer'
+                                  : 'border-amber-200/15 bg-[#141822] hover:border-amber-300/60 hover:bg-[#1B202E] cursor-pointer'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-[#FAF3E3]">
                                 {idx + 1}. {mText?.title ?? m.title}
                               </span>
-                              <span
-                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide shrink-0 ${
-                                  isGuided
-                                    ? 'bg-amber-400 text-[#0D1016]'
-                                    : 'bg-emerald-500/18 border border-emerald-400/45 text-emerald-200'
-                                }`}
-                              >
-                                <Navigation className="h-2.5 w-2.5" aria-hidden="true" />
-                                <span>{isGuided ? t.tracking : t.trackMission}</span>
-                              </span>
+                              {isAstraLocked ? (
+                                <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-200 shrink-0">
+                                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                  <span>{astrasUnlockedCount}/5 Astras</span>
+                                </span>
+                              ) : (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide shrink-0 ${
+                                    isGuided
+                                      ? 'bg-amber-400 text-[#0D1016]'
+                                      : 'bg-emerald-500/18 border border-emerald-400/45 text-emerald-200'
+                                  }`}
+                                >
+                                  <Navigation className="h-2.5 w-2.5" aria-hidden="true" />
+                                  <span>{isGuided ? t.tracking : t.trackMission}</span>
+                                </span>
+                              )}
                             </div>
                             <p className="text-[10.5px] leading-snug text-[#BDB4A3]">
                               {mText?.summary ?? m.summary}

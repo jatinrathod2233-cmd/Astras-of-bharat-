@@ -29,6 +29,8 @@ import {
   TrainingWeaponHudState,
   TrainingWeaponId,
   WorldHudSnapshot,
+  ViradhaMoveKind,
+  ViradhaMuktiHudState,
 } from '../types/world';
 import {
   CameraPerspectiveController,
@@ -288,6 +290,28 @@ import {
   buildMissionPathfindingSystem,
   type MissionPathfindingSystem,
 } from './missionPathfinding';
+import {
+  buildRishiVillageAndViradhaSystem,
+  type RishiVillageViradhaSystem,
+  type ViradhaUpdateCallbacks,
+} from './rishiVillageViradha';
+import {
+  AtmosphericParticleSystem,
+  CinematicColorGradingShader,
+  createAtmosphericParticles,
+  createDenseWorldInstancing,
+  createHeroContactShadow,
+  createHighPolyTempleBeacons,
+  createSacredEmissiveMaps,
+  createVolumetricAtmosphere,
+  DenseWorldInstancingSystem,
+  generateProceduralHdriEnvironment,
+  generateProceduralNightHdriEnvironment,
+  HighPolyBeaconsSystem,
+  PlanarWaterReflection,
+  SacredEmissiveMaps,
+  VolumetricAtmosphereSystem,
+} from './cinematicRenderPipeline';
 
 const PostSmoothAndUnderwaterShader = {
   uniforms: {
@@ -1275,6 +1299,9 @@ export class RamayanaWorldEngine {
   private aimProjScratch = new THREE.Vector3();
   private trainingWeaponsWorld: TrainingWeaponsWorld | null = null;
   private hanumanRescue: HanumanRescueSystem | null = null;
+  private rishiViradha: RishiVillageViradhaSystem | null = null;
+  private viradhaGadaMesh: THREE.Group | null = null;
+  private viradhaGadaAttachedTo: THREE.Object3D | null = null;
   private missionPathfinding: MissionPathfindingSystem | null = null;
   private guideSuppressed = false;
   private guidedBalaMissionIdx: number | null = null;
@@ -1318,7 +1345,26 @@ export class RamayanaWorldEngine {
     uTime: { value: number };
     uDaylight: { value: number };
     uSunDir: { value: THREE.Vector3 };
+    uReflMap: { value: THREE.Texture | null };
+    uReflMatrix: { value: THREE.Matrix4 };
+    uReflEnabled: { value: number };
   } | null = null;
+  private planarWaterRefl: PlanarWaterReflection | null = null;
+  private volumetricAtmo: VolumetricAtmosphereSystem | null = null;
+  private atmoParticles: AtmosphericParticleSystem | null = null;
+  private heroContactShadow: THREE.Mesh | null = null;
+  private nightEnvRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private emissiveMaps: SacredEmissiveMaps | null = null;
+  private denseInstancing: DenseWorldInstancingSystem | null = null;
+  private highPolyBeacons: HighPolyBeaconsSystem | null = null;
+  private prevMotionYaw = 0;
+  private prevMotionPitch = 0;
+  private smoothedBlurX = 0;
+  private smoothedBlurY = 0;
+  private smoothedRadialBlur = 0;
+  private sceneFog: THREE.FogExp2 | null = null;
+  private lastTwilightFactor = 0;
+  private lastAshFactor = 0;
   private waterfallShaderUniforms: {
     uTime: { value: number };
     uDaylight: { value: number };
@@ -1577,9 +1623,14 @@ export class RamayanaWorldEngine {
     this.keyLight.shadow.camera.bottom = -d;
     this.keyLight.shadow.camera.near = 4;
     this.keyLight.shadow.camera.far = 148;
-    this.keyLight.shadow.bias = -0.00012;
-    this.keyLight.shadow.normalBias = 0.016;
-    this.keyLight.shadow.radius = 1.0;
+    this.keyLight.shadow.bias = -0.00018;
+    this.keyLight.shadow.normalBias = 0.022;
+    this.keyLight.shadow.radius =
+      initProfile.tier === 'EXTREME' || initProfile.tier === 'ULTRA'
+        ? 3.6
+        : initProfile.tier === 'HIGH'
+          ? 2.8
+          : 2.0;
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
@@ -1710,15 +1761,67 @@ export class RamayanaWorldEngine {
   }
 
   private createRenderer(profile: QualityProfile): THREE.WebGLRenderer {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-      alpha: false,
-      stencil: false,
-      preserveDrawingBuffer: false,
-    });
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth || 844);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight || 390);
+    let renderer: THREE.WebGLRenderer | null = null;
+    let lastError: unknown = null;
+
+    // Attempt 1: Preferred hardware WebGL2 renderer
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !this.isSoftwareGl,
+        powerPreference: 'high-performance',
+        alpha: false,
+        stencil: false,
+        preserveDrawingBuffer: false,
+      });
+    } catch (err) {
+      lastError = err;
+    }
+
+    // Attempt 2: Safe fallback renderer (no AA, default power preference, WebGL2 or WebGL1)
+    if (!renderer) {
+      try {
+        const fallbackCanvas = document.createElement('canvas');
+        const fallbackCtx =
+          fallbackCanvas.getContext('webgl2', {
+            antialias: false,
+            powerPreference: 'default',
+            failIfMajorPerformanceCaveat: false,
+            alpha: false,
+            stencil: false,
+            preserveDrawingBuffer: false,
+          }) ??
+          fallbackCanvas.getContext('webgl', {
+            antialias: false,
+            powerPreference: 'default',
+            failIfMajorPerformanceCaveat: false,
+            alpha: false,
+            stencil: false,
+            preserveDrawingBuffer: false,
+          }) ??
+          fallbackCanvas.getContext('experimental-webgl');
+
+        if (!fallbackCtx) {
+          throw lastError ?? new Error('WebGL context unavailable');
+        }
+        renderer = new THREE.WebGLRenderer({
+          canvas: fallbackCanvas,
+          context: fallbackCtx as WebGLRenderingContext,
+          antialias: false,
+          powerPreference: 'default',
+          alpha: false,
+          stencil: false,
+          preserveDrawingBuffer: false,
+        });
+        this.isSoftwareGl = true;
+      } catch (err) {
+        throw err instanceof Error
+          ? err
+          : new Error(String(lastError ?? err ?? 'WebGL context could not be created.'));
+      }
+    }
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = profile.toneMapping;
     renderer.toneMappingExposure = 1.26;
@@ -1759,73 +1862,24 @@ export class RamayanaWorldEngine {
   private regenerateEnvironmentProbe(): void {
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
+    this.nightEnvRenderTarget?.dispose();
+    this.nightEnvRenderTarget = null;
     this.scene.environment = null;
     const profile = this.qualityManager.getProfile();
     if (!profile.allowEnvIbl || this.dynamicScaler.isEnvStripped()) {
       return;
     }
-    // Synthesize a high-contrast golden-hour Ayodhya azure sky + solar specular + emerald-sandstone bounce IBL probe
-    const eqCanvas = document.createElement('canvas');
-    eqCanvas.width = 512;
-    eqCanvas.height = 256;
-    const ctx = eqCanvas.getContext('2d');
-    if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 0, 256);
-      grad.addColorStop(0.0, '#1e4a8c');
-      grad.addColorStop(0.24, '#568fd1');
-      grad.addColorStop(0.43, '#b8dcf7');
-      grad.addColorStop(0.49, '#ffe2ad');
-      grad.addColorStop(0.53, '#d4a366');
-      grad.addColorStop(0.68, '#7a633d');
-      grad.addColorStop(1.0, '#364526');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 512, 256);
-
-      // Crisp warm solar specular reflection hotspot for royal gold armor, temple kalashas & water
-      const sunGrad = ctx.createRadialGradient(336, 70, 4, 336, 70, 96);
-      sunGrad.addColorStop(0.0, 'rgba(255, 253, 240, 1.0)');
-      sunGrad.addColorStop(0.18, 'rgba(255, 224, 152, 0.85)');
-      sunGrad.addColorStop(0.48, 'rgba(255, 195, 110, 0.34)');
-      sunGrad.addColorStop(1.0, 'rgba(255, 180, 95, 0.0)');
-      ctx.fillStyle = sunGrad;
-      ctx.fillRect(220, 0, 232, 184);
-
-      // Cool azure skylight counter-fill lobe for silhouette rim separation
-      const coolGrad = ctx.createRadialGradient(96, 58, 8, 96, 58, 88);
-      coolGrad.addColorStop(0.0, 'rgba(182, 218, 255, 0.56)');
-      coolGrad.addColorStop(1.0, 'rgba(120, 170, 240, 0.0)');
-      ctx.fillStyle = coolGrad;
-      ctx.fillRect(0, 0, 210, 165);
-
-      // Warm sandstone courtyard bounce lobe (lower hemisphere indirect GI for arches & gold armor undersides)
-      const sandBounce = ctx.createRadialGradient(256, 176, 8, 256, 176, 145);
-      sandBounce.addColorStop(0.0, 'rgba(232, 186, 120, 0.42)');
-      sandBounce.addColorStop(0.55, 'rgba(186, 144, 88, 0.16)');
-      sandBounce.addColorStop(1.0, 'rgba(120, 92, 54, 0.0)');
-      ctx.fillStyle = sandBounce;
-      ctx.fillRect(100, 120, 312, 136);
-
-      // Subtle emerald forest valley indirect fill on outer flanks
-      const emeraldBounce = ctx.createRadialGradient(72, 198, 6, 72, 198, 96);
-      emeraldBounce.addColorStop(0.0, 'rgba(84, 140, 74, 0.34)');
-      emeraldBounce.addColorStop(1.0, 'rgba(54, 92, 48, 0.0)');
-      ctx.fillStyle = emeraldBounce;
-      ctx.fillRect(0, 132, 180, 124);
+    this.envRenderTarget = generateProceduralHdriEnvironment(this.renderer, {
+      isMobile: this.hardwareEnvelope.isMobile,
+    });
+    this.nightEnvRenderTarget = generateProceduralNightHdriEnvironment(this.renderer, {
+      isMobile: this.hardwareEnvelope.isMobile,
+    });
+    if (this.nightFactor > 0.5 && this.nightEnvRenderTarget) {
+      this.scene.environment = this.nightEnvRenderTarget.texture;
+    } else if (this.envRenderTarget) {
+      this.scene.environment = this.envRenderTarget.texture;
     }
-
-    const eqTex = new THREE.CanvasTexture(eqCanvas);
-    eqTex.colorSpace = THREE.SRGBColorSpace;
-    eqTex.mapping = THREE.EquirectangularReflectionMapping;
-    eqTex.needsUpdate = true;
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    pmrem.compileEquirectangularShader();
-    this.envRenderTarget = pmrem.fromEquirectangular(eqTex);
-    this.scene.environment = this.envRenderTarget.texture;
-    eqTex.dispose();
-    eqCanvas.width = 0;
-    eqCanvas.height = 0;
-    pmrem.dispose();
   }
 
   private handleWebglContextLost(e?: Event): void {
@@ -1915,7 +1969,18 @@ export class RamayanaWorldEngine {
       // Ignore
     }
     this.envRenderTarget = null;
+    try {
+      this.nightEnvRenderTarget?.dispose();
+    } catch {
+      // Ignore
+    }
+    this.nightEnvRenderTarget = null;
     this.scene.environment = null;
+    this.planarWaterRefl?.dispose();
+    if (this.waterShaderUniforms) {
+      this.waterShaderUniforms.uReflMap.value = null;
+      this.waterShaderUniforms.uReflEnabled.value = 0.0;
+    }
     try {
       this.keyLight.shadow.map?.dispose();
     } catch {
@@ -1956,12 +2021,12 @@ export class RamayanaWorldEngine {
     } catch {
       this.contextRestoring = false;
       this.contextRebuildAttempts++;
-      if (this.contextRebuildAttempts <= 4) {
+      if (this.contextRebuildAttempts <= 2) {
         this.contextRecoveryTimer = window.setTimeout(() => {
           if (!this.disposed && !this.tabPaused) {
             this.rebuildRendererInPlace();
           }
-        }, 650);
+        }, 900);
       } else {
         this.webglError = 'WebGL graphics recovery failed. Reload to resume.';
         this.emitHud();
@@ -2129,7 +2194,7 @@ export class RamayanaWorldEngine {
 
     const rt = new THREE.WebGLRenderTarget(rtW, rtH, {
       type: profile.composerHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      samples: profile.composerSamples,
+      samples: Math.min(2, profile.composerSamples),
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
@@ -2140,27 +2205,33 @@ export class RamayanaWorldEngine {
     composer.setSize(w, h);
     composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Strictly selective HDR glow ONLY on emissive Astras, torches & solar glints (high threshold >= 0.95 preserves 100% texture crispness)
-    if (profile.bloomEnabled && (profile.tier === 'ULTRA' || profile.tier === 'EXTREME')) {
+    // Selective HDR Bloom on glowing Astras, torches, solar glints & temple kalashas
+    if (
+      profile.bloomEnabled &&
+      (profile.tier === 'HIGH' || profile.tier === 'ULTRA' || profile.tier === 'EXTREME')
+    ) {
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(w, h),
-        profile.tier === 'EXTREME' ? 0.22 : 0.16,
-        profile.tier === 'EXTREME' ? 0.28 : 0.22,
-        profile.tier === 'EXTREME' ? 0.94 : 0.96
+        profile.tier === 'EXTREME' ? 0.28 : profile.tier === 'ULTRA' ? 0.22 : 0.16,
+        profile.tier === 'EXTREME' ? 0.34 : 0.28,
+        profile.tier === 'EXTREME' ? 0.90 : 0.93
       );
       composer.addPass(bloomPass);
       this.bloomPass = bloomPass;
     }
 
-    // Zero DoF / zero softening blur — underwater shader handles volume only when submerged
-    const postPass = new ShaderPass(PostSmoothAndUnderwaterShader);
+    // Filmic Color Grading + adaptive warm/cool split-toning + subtle vignette + underwater volume
+    const postPass = new ShaderPass(CinematicColorGradingShader);
     postPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
-    postPass.uniforms.uSharpness.value = 1.0;
-    postPass.uniforms.uEdgeEnhance.value = 1.0;
-    postPass.uniforms.uSmoothBlend.value = 0.0;
     postPass.uniforms.uSubmerged.value = prevSub;
     postPass.uniforms.uDepthFactor.value = prevDepth;
     postPass.uniforms.uDaylight.value = prevDay;
+    postPass.uniforms.uTwilight.value = this.lastTwilightFactor;
+    postPass.uniforms.uAshFactor.value = this.lastAshFactor;
+    postPass.uniforms.uSaturation.value =
+      profile.tier === 'EXTREME' || profile.tier === 'ULTRA' ? 1.15 : 1.11;
+    postPass.uniforms.uContrast.value = 1.08;
+    postPass.uniforms.uVignette.value = 0.20;
     composer.addPass(postPass);
     composer.addPass(new OutputPass());
 
@@ -2227,7 +2298,11 @@ export class RamayanaWorldEngine {
       this.keyLight.shadow.mapSize.set(targetKeyShadow, targetKeyShadow);
     }
     this.keyLight.shadow.radius =
-      profile.tier === 'EXTREME' || profile.tier === 'ULTRA' ? 2.2 : 1.5;
+      profile.tier === 'EXTREME' || profile.tier === 'ULTRA'
+        ? 3.6
+        : profile.tier === 'HIGH'
+          ? 2.8
+          : 2.0;
     const frustumHalf = profile.shadowFrustumHalf;
     if (this.keyLight.shadow.camera.right !== frustumHalf) {
       this.keyLight.shadow.camera.left = -frustumHalf;
@@ -2263,9 +2338,11 @@ export class RamayanaWorldEngine {
 
     const envAllowed =
       profile.allowEnvIbl && !this.dynamicScaler.isEnvStripped();
-    if (!envAllowed && this.envRenderTarget) {
-      this.envRenderTarget.dispose();
+    if (!envAllowed && (this.envRenderTarget || this.nightEnvRenderTarget)) {
+      this.envRenderTarget?.dispose();
       this.envRenderTarget = null;
+      this.nightEnvRenderTarget?.dispose();
+      this.nightEnvRenderTarget = null;
       this.scene.environment = null;
     } else if (envAllowed && !this.envRenderTarget && this.worldReady) {
       this.regenerateEnvironmentProbe();
@@ -2281,7 +2358,7 @@ export class RamayanaWorldEngine {
     this.astraVfx?.setShaderQuality(this.dynamicScaler.getTargetShaderLevel());
 
     if (!this.isSoftwareGl) {
-      if (this.cameraSubmerged > 0.002) {
+      if (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002) {
         this.rebuildPostComposer(width, height, profile);
       } else {
         this.disposePostComposer();
@@ -2471,6 +2548,48 @@ export class RamayanaWorldEngine {
       this.beaconGroup = this.createWaypointBeacon();
       this.scene.add(this.beaconGroup);
       this.enforcePbrAndAnisotropy(this.scene);
+
+      // Procedural Emissive Maps, Dense GPU-Instanced Ecosystem & High-Poly 48-Seg Solar Beacons
+      if (!this.emissiveMaps) {
+        this.emissiveMaps = createSacredEmissiveMaps();
+      }
+      if (this.lampBulbMat && !this.lampBulbMat.emissiveMap) {
+        this.lampBulbMat.emissiveMap = this.emissiveMaps.lanternGlowEmissive;
+        this.lampBulbMat.needsUpdate = true;
+      }
+      if (!this.denseInstancing) {
+        this.denseInstancing = createDenseWorldInstancing(this.scene, {
+          groundHeightAt,
+          riverCenterX,
+          riverHalfWidth,
+          riverSurfaceY: RIVER_SURFACE_Y,
+          isInRiverWater,
+          bridgeZList: BRIDGE_Z_LIST,
+          sandstoneMap: this.textures?.sandstone ?? null,
+          sandstoneNormal: this.textures?.sandstoneNormal ?? null,
+          emissiveMaps: this.emissiveMaps,
+        });
+      }
+      if (!this.highPolyBeacons) {
+        this.highPolyBeacons = createHighPolyTempleBeacons(this.scene, {
+          groundHeightAt,
+          sandstoneMap: this.textures?.sandstone ?? null,
+          sandstoneNormal: this.textures?.sandstoneNormal ?? null,
+          armorMetal: this.textures?.armorMetal ?? null,
+          armorNormal: this.textures?.armorNormal ?? null,
+          emissiveMaps: this.emissiveMaps,
+          positions: [
+            { x: -16, z: -22 },
+            { x: 16, z: -22 },
+            { x: -16, z: 22 },
+            { x: 16, z: 22 },
+            { x: RIVER_CENTER_X - BRIDGE_HALF_SPAN - 4, z: BRIDGE_Z_LIST[0] - 8.5 },
+            { x: RIVER_CENTER_X - BRIDGE_HALF_SPAN - 4, z: BRIDGE_Z_LIST[0] + 8.5 },
+            { x: RIVER_CENTER_X + BRIDGE_HALF_SPAN + 4, z: BRIDGE_Z_LIST[0] - 8.5 },
+            { x: RIVER_CENTER_X + BRIDGE_HALF_SPAN + 4, z: BRIDGE_Z_LIST[0] + 8.5 },
+          ],
+        });
+      }
 
       if (!(await reportStage(91, 'Prewarming projectile & entity object pools'))) return;
       this.initObjectPools();
@@ -3142,33 +3261,51 @@ export class RamayanaWorldEngine {
             m.transparent || m.opacity < 0.99 || Boolean(m.alphaTest);
           const isLifelikeSkin = Boolean(m.userData?.lifelikeSkin);
           if (!isTransparentOrFoliage) {
-            m.flatShading = isLifelikeSkin ? false : true;
-            m.roughnessMap = null;
-            m.aoMap = null;
-            m.metalnessMap = null;
-            const hasArtworkRelief =
-              m.normalMap !== null &&
-              (m.normalMap === epigraphNorm || m.normalMap === mythNorm);
-            if (hasArtworkRelief) {
-              m.normalScale?.set(0.25, 0.25);
-              tuneTex(m.normalMap);
-            } else if (m.normalMap !== null && m.userData?.preserveNormalMap) {
-              tuneTex(m.normalMap);
-            } else {
+            // Preserve true PBR normal, roughness, metalness & AO maps on hardware GPUs
+            const isMetal = m.metalness > 0.45;
+            if (this.isSoftwareGl) {
               m.normalMap = null;
+              m.roughnessMap = null;
+              m.metalnessMap = null;
+              m.aoMap = null;
+            } else {
+              if (m.normalMap) {
+                const hasArtworkRelief =
+                  m.normalMap === epigraphNorm || m.normalMap === mythNorm;
+                tuneTex(m.normalMap);
+                if (hasArtworkRelief) {
+                  m.normalScale?.set(0.35, 0.35);
+                } else if (m.normalScale && m.normalScale.x > 1.0) {
+                  m.normalScale.set(0.75, 0.75);
+                }
+              }
+              if (m.roughnessMap) tuneTex(m.roughnessMap);
+              if (m.metalnessMap) tuneTex(m.metalnessMap);
+              if (m.aoMap) tuneTex(m.aoMap);
             }
-            m.envMapIntensity = isLifelikeSkin ? 0.62 : 0.52;
-            if (!isLifelikeSkin) {
-              m.roughness =
-                m.metalness > 0.5
-                  ? Math.max(0.28, m.roughness)
-                  : Math.max(0.58, m.roughness);
+            if (isLifelikeSkin) {
+              m.flatShading = false;
+              m.envMapIntensity = 0.78;
+            } else if (isMetal) {
+              m.envMapIntensity = 1.38;
+              m.roughness = Math.min(0.42, Math.max(0.14, m.roughness));
+              if (m.isMeshPhysicalMaterial && !this.isSoftwareGl) {
+                m.clearcoat = Math.max(m.clearcoat || 0, 0.35);
+                m.clearcoatRoughness = Math.min(m.clearcoatRoughness || 0.25, 0.22);
+              }
+            } else {
+              m.envMapIntensity = Math.max(0.72, m.envMapIntensity || 0.85);
             }
             m.needsUpdate = true;
           } else {
-            m.envMapIntensity = Math.min(0.65, m.envMapIntensity || 0.65);
-            m.normalMap = null;
-            m.roughnessMap = null;
+            m.envMapIntensity = Math.max(0.72, m.envMapIntensity || 0.82);
+            if (this.isSoftwareGl) {
+              m.normalMap = null;
+              m.roughnessMap = null;
+            } else {
+              if (m.normalMap) tuneTex(m.normalMap);
+              if (m.roughnessMap) tuneTex(m.roughnessMap);
+            }
             m.needsUpdate = true;
           }
           tuneTex(m.map);
@@ -3625,6 +3762,13 @@ export class RamayanaWorldEngine {
     this.fireflyPoints.frustumCulled = false;
     this.fireflyPoints.visible = false;
     this.scene.add(this.fireflyPoints);
+
+    // Volumetric Ground Mist Ribbons, Tilted Sunbeam God-Rays, GPU Ambient Particles & Soft Hero Contact Shadow
+    this.volumetricAtmo = createVolumetricAtmosphere(this.scene);
+    this.atmoParticles = createAtmosphericParticles(this.scene);
+    this.heroContactShadow = createHeroContactShadow();
+    this.scene.add(this.heroContactShadow);
+    this.planarWaterRefl = new PlanarWaterReflection(RIVER_SURFACE_Y);
 
     await checkStage(0.08, 'Sculpting celestial sky & displaced terrain chunks');
 
@@ -4155,21 +4299,31 @@ export class RamayanaWorldEngine {
       uTime: { value: 0.0 },
       uDaylight: { value: 1.0 },
       uSunDir: { value: new THREE.Vector3(0.5, 0.7, -0.4).normalize() },
+      uReflMap: { value: null },
+      uReflMatrix: { value: new THREE.Matrix4() },
+      uReflEnabled: { value: 0.0 },
     };
-    waterMat.customProgramCacheKey = () => 'sarayu-water-pbr-v2';
+    waterMat.customProgramCacheKey = () => 'sarayu-water-planar-pbr-v3';
     waterMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.waterShaderUniforms!.uTime;
       shader.uniforms.uDaylight = this.waterShaderUniforms!.uDaylight;
       shader.uniforms.uSunDir = this.waterShaderUniforms!.uSunDir;
+      shader.uniforms.uReflMap = this.waterShaderUniforms!.uReflMap;
+      shader.uniforms.uReflMatrix = this.waterShaderUniforms!.uReflMatrix;
+      shader.uniforms.uReflEnabled = this.waterShaderUniforms!.uReflEnabled;
       shader.vertexShader =
         `
+        uniform mat4 uReflMatrix;
         varying vec3 vWaterWorldPos;
+        varying vec4 vReflUv;
         ` +
         shader.vertexShader.replace(
           '#include <worldpos_vertex>',
           `
           #include <worldpos_vertex>
-          vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vec4 wPos4 = modelMatrix * vec4(transformed, 1.0);
+          vWaterWorldPos = wPos4.xyz;
+          vReflUv = uReflMatrix * wPos4;
           `
         );
       shader.fragmentShader =
@@ -4177,7 +4331,10 @@ export class RamayanaWorldEngine {
         uniform float uTime;
         uniform float uDaylight;
         uniform vec3 uSunDir;
+        uniform sampler2D uReflMap;
+        uniform float uReflEnabled;
         varying vec3 vWaterWorldPos;
+        varying vec4 vReflUv;
         ` +
         shader.fragmentShader.replace(
           '#include <dithering_fragment>',
@@ -4188,23 +4345,37 @@ export class RamayanaWorldEngine {
           float rCos = cos(vWaterWorldPos.x * 1.6 - vWaterWorldPos.z * 2.3 - uTime * 2.1);
           vec3 wNorm = normalize(normal + vec3(rSin * 0.08, 0.0, rCos * 0.08));
           float wDotN = clamp(dot(waterViewDir, wNorm), 0.0, 1.0);
-          float schlickFresnel = 0.03 + 0.97 * pow(1.0 - wDotN, 4.4);
+          float schlickFresnel = 0.06 + 0.94 * pow(1.0 - wDotN, 3.6);
 
-          // Animated sunlit surface caustics + sky/horizon reflection + crisp specular glints
+          // Animated sunlit surface caustics + sky/horizon reflection + real-time planar mirror
           float waveA = sin(vWaterWorldPos.x * 1.35 + vWaterWorldPos.z * 0.85 - uTime * 2.1);
           float waveB = cos(vWaterWorldPos.x * 0.92 - vWaterWorldPos.z * 1.45 - uTime * 1.65);
           float waveC = sin(vWaterWorldPos.x * 2.8 + vWaterWorldPos.z * 2.2 - uTime * 3.1);
           float causticGlint = pow(max(0.0, waveA * waveB), 4.0) * (0.28 + 0.58 * uDaylight);
-          float glitter = pow(max(0.0, waveB * waveC), 8.0) * (0.18 + 0.65 * uDaylight);
+          float glitter = pow(max(0.0, waveB * waveC), 8.0) * (0.22 + 0.68 * uDaylight);
           vec3 skyReflCol = mix(vec3(0.08, 0.14, 0.30), vec3(0.64, 0.84, 0.99), uDaylight);
+          vec3 reflSample = skyReflCol;
+          if (uReflEnabled > 0.5 && vReflUv.w > 0.01) {
+            vec2 projUv = vReflUv.xy / vReflUv.w;
+            vec2 distort = vec2(rSin * 0.014 + waveA * 0.006, rCos * 0.012 + waveB * 0.006);
+            vec2 sampUv = clamp(projUv + distort, 0.002, 0.998);
+            vec3 liveRefl = texture2D(uReflMap, sampUv).rgb;
+            float edgeFade =
+              smoothstep(0.0, 0.08, projUv.x) *
+              smoothstep(1.0, 0.92, projUv.x) *
+              smoothstep(0.0, 0.08, projUv.y) *
+              smoothstep(1.0, 0.92, projUv.y);
+            reflSample = mix(skyReflCol, liveRefl, 0.82 * edgeFade);
+          }
 
           vec3 reflDir = reflect(-waterViewDir, wNorm);
-          float sunSpec = pow(max(0.0, dot(reflDir, normalize(uSunDir))), 112.0) * (0.25 + 0.95 * uDaylight);
+          float sunSpec = pow(max(0.0, dot(reflDir, normalize(uSunDir))), 128.0) * (0.28 + 1.05 * uDaylight);
 
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyReflCol, schlickFresnel * 0.34);
-          gl_FragColor.rgb += vec3(0.45, 0.88, 1.0) * causticGlint * 0.30;
-          gl_FragColor.rgb += vec3(1.0, 0.94, 0.76) * (sunSpec * 0.88 + glitter * 0.34);
-          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.18, 0.0, 0.68);
+          float reflBlend = clamp(schlickFresnel * (uReflEnabled > 0.5 ? 0.78 : 0.38), 0.0, 0.82);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSample, reflBlend);
+          gl_FragColor.rgb += vec3(0.45, 0.88, 1.0) * causticGlint * 0.28;
+          gl_FragColor.rgb += vec3(1.0, 0.94, 0.76) * (sunSpec * 0.95 + glitter * 0.36);
+          gl_FragColor.a = clamp(gl_FragColor.a + schlickFresnel * 0.26, 0.0, 0.82);
           #include <dithering_fragment>
           `
         );
@@ -5445,6 +5616,16 @@ export class RamayanaWorldEngine {
     this.scene.add(this.bazaarSages.group);
     for (let i = 0; i < this.bazaarSages.circleColliders.length; i++) {
       this.circleColliders.push(this.bazaarSages.circleColliders[i]);
+    }
+
+    // Rishi Ashram Village (Tapovan) between Southern Himalayas & Demon Village + Viradha Mukti Boss Mission
+    this.rishiViradha = buildRishiVillageAndViradhaSystem(
+      this.qualityManager.getProfile().particleScale < 0.75
+    );
+    this.scene.add(this.rishiViradha.group);
+    for (let i = 0; i < this.rishiViradha.circleColliders.length; i++) {
+      const c = this.rishiViradha.circleColliders[i];
+      this.circleColliders.push({ x: c.x, z: c.z, radius: c.r, height: 6 });
     }
 
     // Visible King Sugriva soaring high above Ayodhya whenever another hero is selected
@@ -7138,15 +7319,16 @@ export class RamayanaWorldEngine {
     const litePostGeo = new THREE.CylinderGeometry(0.11, 0.24, 3.85, 6);
     litePostGeo.translate(0, 1.925, 0);
 
-    // Designated Ayodhya Street Lamp Amber Crystal Lantern Globes mounted on outer avenue & courtyard lamp posts
-    const lanternGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    // Designated Ayodhya Street Lamp Amber Crystal Lantern Globes (High-Poly 24x18 + Emissive Map)
+    const lanternGeo = new THREE.SphereGeometry(0.24, 24, 18);
     this.lampBulbMat = new THREE.MeshStandardMaterial({
       color: 0xffd27d,
       emissive: 0xffa438,
+      emissiveMap: this.emissiveMaps?.lanternGlowEmissive ?? null,
       emissiveIntensity: 0.9,
-      roughness: 0.25,
+      roughness: 0.22,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
     });
 
     this.torchFlamesOuter = new THREE.InstancedMesh(outerFlameGeo, outerFlameMat, totalFlames);
@@ -10893,8 +11075,146 @@ export class RamayanaWorldEngine {
     this.emitHud();
   }
 
+  private getAstrasUnlockedCount(): number {
+    return this.astraQuest ? this.astraQuest.buildHudState().unlockedCount : 0;
+  }
+
+  private buildViradhaCallbacks(): ViradhaUpdateCallbacks {
+    return {
+      onScreenShake: (amount: number) => {
+        this.cameraShakeAmount = Math.max(this.cameraShakeAmount, amount);
+      },
+      onSpawnBurst: (x, y, z, color, count) => {
+        const mappedColor = color === 'FIRE' ? 'EMBER' : color === 'WHITE' ? 'MIST' : 'GOLD';
+        this.astraVfx?.spawnSpriteBurst(
+          x,
+          y,
+          z,
+          count,
+          mappedColor,
+          1.8,
+          5.2,
+          0.75,
+          0.6,
+          this.qualityManager.getProfile().particleScale
+        );
+      },
+      onReward: (karma, goldMudras) => {
+        this.karma += karma;
+        this.goldMudras += goldMudras;
+      },
+      onNotice: (text) => {
+        this.showMountNotice(text);
+      },
+      onDamagePlayer: (dmg) => {
+        if (this.hp > 1) {
+          this.hp = Math.max(1, this.hp - dmg);
+        }
+      },
+    };
+  }
+
+  private ensureHeroViradhaGadaMesh(): THREE.Group | null {
+    if (!this.ramRig?.rightElbow) return null;
+    if (!this.viradhaGadaMesh) {
+      const g = new THREE.Group();
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xf5c542,
+        metalness: 0.78,
+        roughness: 0.24,
+        emissive: 0x5c3c00,
+        emissiveIntensity: 0.35,
+      });
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.045, 1.35, 8),
+        goldMat
+      );
+      shaft.position.set(0, -0.58, 0.22);
+      shaft.rotation.x = Math.PI * 0.42;
+      g.add(shaft);
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 8),
+        goldMat
+      );
+      head.scale.set(1, 1.25, 1);
+      head.position.set(0, -0.78, 0.85);
+      g.add(head);
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.24, 6),
+        goldMat
+      );
+      crown.position.set(0, -0.84, 1.15);
+      crown.rotation.x = Math.PI * 0.42;
+      g.add(crown);
+      g.visible = false;
+      this.viradhaGadaMesh = g;
+    }
+    if (this.viradhaGadaAttachedTo !== this.ramRig.rightElbow) {
+      this.viradhaGadaAttachedTo?.remove(this.viradhaGadaMesh);
+      this.ramRig.rightElbow.add(this.viradhaGadaMesh);
+      this.viradhaGadaAttachedTo = this.ramRig.rightElbow;
+    }
+    return this.viradhaGadaMesh;
+  }
+
+  public acceptViradhaMessengerQuest(): void {
+    if (!this.rishiViradha) return;
+    if (this.getAstrasUnlockedCount() < 5) {
+      this.showMountNotice('Unlock all 5 Divine Astras to start Viradha Mukti!');
+      return;
+    }
+    this.rishiViradha.acceptMessengerQuest();
+    soundEngine.playMissionChime();
+    this.emitHud();
+  }
+
+  public triggerViradhaBossMove(move: ViradhaMoveKind): void {
+    if (!this.rishiViradha) return;
+    const triggered = this.rishiViradha.triggerBossMove(
+      move,
+      this.activeHeroId,
+      this.buildViradhaCallbacks()
+    );
+    if (triggered) {
+      this.emitHud();
+    }
+  }
+
+  public continueViradhaAfterBrahma(): void {
+    if (!this.rishiViradha) return;
+    this.rishiViradha.continueAfterBrahma();
+    this.emitHud();
+  }
+
+  public travelToViradhaVillage(): void {
+    if (!this.rishiViradha) return;
+    const count = this.getAstrasUnlockedCount();
+    const tp = this.rishiViradha.getTeleportPoint(count);
+    if (this.mountedChariotIndex !== null || this.mountedAnimalIndex !== null) {
+      this.dismountLocalPlayerCleanly(false);
+    }
+    this.seatedOnThrone = false;
+    this.isRamSwimming = false;
+    this.isFlying = false;
+    this.playerSitting = false;
+    this.playerX = tp.x;
+    this.playerZ = tp.z;
+    this.playerY = Math.max(RIVER_SURFACE_Y + 0.35, groundHeightAt(tp.x, tp.z));
+    this.playerYaw = Math.PI;
+    this.camYaw = 0;
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.ramRig?.root.position.set(this.playerX, this.playerY, this.playerZ);
+    soundEngine.playMissionChime();
+    this.emitHud();
+  }
+
   private resolveActiveGuidanceTarget(): ActiveGuidanceTarget | null {
     if (this.guideSuppressed) return null;
+    if (this.rishiViradha) {
+      const vTarget = this.rishiViradha.getGuidanceTarget(this.getAstrasUnlockedCount());
+      if (vTarget) return vTarget;
+    }
     if (this.hanumanRescue?.isActive()) {
       const sTarget = this.hanumanRescue.getActiveGuidanceTarget(
         this.playerX,
@@ -10920,6 +11240,19 @@ export class RamayanaWorldEngine {
 
   public selectMissionForGuidance(missionId: string): void {
     this.guideSuppressed = false;
+    if (missionId === 'viradha_mukti') {
+      const count = this.getAstrasUnlockedCount();
+      if (count < 5) {
+        this.showMountNotice(`Viradha Mukti unlocks after 5/5 Astras (${count}/5 unlocked)`);
+        return;
+      }
+      this.guidedBalaMissionIdx = null;
+      this.rishiViradha?.startMission(count);
+      soundEngine.playMissionChime();
+      this.showMountNotice('Viradha Mukti active! Listen to the fleeing Rishi in Ayodhya.');
+      this.emitHud();
+      return;
+    }
     if (missionId === 'sundara_rescue_50') {
       this.guidedBalaMissionIdx = null;
       if (this.activeHeroId !== 'HANUMAN') this.setActiveHero('HANUMAN');
@@ -11097,6 +11430,34 @@ export class RamayanaWorldEngine {
   }
 
   private applyActiveCamera(applyShake: boolean): void {
+    const viradhaCam = this.rishiViradha?.getCinematicCamera(
+      this.playerX,
+      this.playerY,
+      this.playerZ,
+      this.clock.elapsedTime
+    );
+    if (viradhaCam) {
+      this.camera.position.lerp(viradhaCam.position, 0.16);
+      if (applyShake && this.cameraShakeAmount > 0.01) {
+        const s = this.cameraShakeAmount * 0.25;
+        this.camera.position.x += (Math.random() - 0.5) * s;
+        this.camera.position.y += (Math.random() - 0.5) * s;
+      }
+      const targetFov = viradhaCam.fov ?? 62;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 0.14);
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.lookAt(viradhaCam.lookAt);
+      if (viradhaCam.roll) {
+        this.camera.rotateZ(viradhaCam.roll);
+      }
+      return;
+    }
+    if (Math.abs(this.camera.fov - 62) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 62, 0.12);
+      this.camera.updateProjectionMatrix();
+    }
     if (this.villageViewActive) {
       this.villageViewElapsed += 0.016;
       const swayX = Math.sin(this.villageViewElapsed * 0.28) * 14;
@@ -12541,6 +12902,15 @@ export class RamayanaWorldEngine {
 
     // Notify quest targets (Fire Bowls, Underwater Pearls, Brahmastra Stage 2 Seals)
     this.astraQuest?.onPlayerArrowHitPoint(hitX, hitY, hitZ, astraId);
+    // Notify Rishi Village guards & Viradha Rakshas Astra immunity shield
+    this.rishiViradha?.tryWeaponOrAstraHitAt(
+      hitX,
+      hitY,
+      hitZ,
+      Math.round(cfg.damage * dmgMult),
+      true,
+      this.buildViradhaCallbacks()
+    );
 
     if (p.isSplitSerpent) {
       if (hitEnemy) {
@@ -15428,6 +15798,19 @@ export class RamayanaWorldEngine {
       }
     }
 
+    if (this.rishiViradha) {
+      this.rishiViradha.update(
+        dt,
+        elapsed,
+        this.playerX,
+        this.playerY,
+        this.playerZ,
+        this.activeHeroId,
+        this.getAstrasUnlockedCount(),
+        this.buildViradhaCallbacks()
+      );
+    }
+
     // Update 3D pathfinding directional arrows & pulsing objective circle every frame
     if (this.missionPathfinding) {
       this.missionPathfinding.update(
@@ -15991,6 +16374,14 @@ export class RamayanaWorldEngine {
           }
         } else if (hitEnvironment) {
           this.astraQuest?.onPlayerArrowHitPoint(hitX, hitY, hitZ, null);
+          this.rishiViradha?.tryWeaponOrAstraHitAt(
+            hitX,
+            hitY,
+            hitZ,
+            Math.round(profile.directDamage * dmgMult),
+            Boolean(p.astraId),
+            this.buildViradhaCallbacks()
+          );
           if (p.isChakra) {
             this.spawnBlast(hitX, hitY, hitZ, 0xff5a12);
             const aoeSq = profile.aoeRadius * profile.aoeRadius;
@@ -17778,6 +18169,34 @@ export class RamayanaWorldEngine {
       }
     }
 
+    const viradhaPose = this.rishiViradha?.getHeroPoseOverride(
+      this.playerX,
+      this.playerY,
+      this.playerZ
+    );
+    const gadaMesh = this.ensureHeroViradhaGadaMesh();
+    if (gadaMesh) {
+      gadaMesh.visible = Boolean(viradhaPose?.showGada);
+    }
+    if (viradhaPose && this.ramRig) {
+      this.ramRig.root.position.set(viradhaPose.x, viradhaPose.y, viradhaPose.z);
+      this.ramRig.root.rotation.set(0, viradhaPose.yaw, 0);
+      this.ramRig.torso.position.y = viradhaPose.hipY;
+      this.ramRig.leftLeg.position.y = viradhaPose.hipY;
+      this.ramRig.rightLeg.position.y = viradhaPose.hipY;
+      this.ramRig.torso.rotation.set(viradhaPose.torsoX, viradhaPose.torsoY, viradhaPose.torsoZ);
+      this.ramRig.leftArm.rotation.set(viradhaPose.leftArmX, 0, viradhaPose.leftArmZ);
+      this.ramRig.rightArm.rotation.set(viradhaPose.rightArmX, 0, viradhaPose.rightArmZ);
+      this.ramRig.leftElbow.rotation.x = viradhaPose.leftElbow;
+      this.ramRig.rightElbow.rotation.x = viradhaPose.rightElbow;
+      this.ramRig.leftLeg.rotation.set(viradhaPose.leftHip, 0, 0);
+      this.ramRig.rightLeg.rotation.set(viradhaPose.rightHip, 0, 0);
+      this.ramRig.leftKnee.rotation.x = viradhaPose.leftKnee;
+      this.ramRig.rightKnee.rotation.x = viradhaPose.rightKnee;
+      // Ensure hero body stays visible during cinematic camera shots even if in 1P mode
+      if (this.ramRig.headGroup) this.ramRig.headGroup.visible = true;
+    }
+
     this.applyActiveCamera(true);
 
     // 10b. Post-Camera Occlusion Culling, Entity Detail LOD & Transform Sync
@@ -18778,12 +19197,42 @@ export class RamayanaWorldEngine {
     this.cameraSubmerged = THREE.MathUtils.smoothstep(subDepth, -0.05, 0.22);
     this.cameraSubDepthFactor = THREE.MathUtils.clamp(subDepth / 6.0, 0, 1);
 
+    // Compute smooth camera turn & sprint velocity for directional + radial Motion Blur
+    let rawYawDelta = this.camYaw - this.prevMotionYaw;
+    while (rawYawDelta > Math.PI) rawYawDelta -= Math.PI * 2;
+    while (rawYawDelta < -Math.PI) rawYawDelta += Math.PI * 2;
+    const rawPitchDelta = this.camPitch - this.prevMotionPitch;
+    this.prevMotionYaw = this.camYaw;
+    this.prevMotionPitch = this.camPitch;
+    const targetBlurX = THREE.MathUtils.clamp(rawYawDelta * 0.19, -0.022, 0.022);
+    const targetBlurY = THREE.MathUtils.clamp(-rawPitchDelta * 0.16, -0.018, 0.018);
+    const speedRatio = THREE.MathUtils.smoothstep(this.playerHorizSpeed, 9.5, 22.0);
+    const targetRadial = this.mode === 'PLAYING' ? speedRatio * 0.024 : 0.0;
+    this.smoothedBlurX += (targetBlurX - this.smoothedBlurX) * 0.35;
+    this.smoothedBlurY += (targetBlurY - this.smoothedBlurY) * 0.35;
+    this.smoothedRadialBlur += (targetRadial - this.smoothedRadialBlur) * 0.22;
+    if (Math.abs(this.smoothedBlurX) < 0.0004) this.smoothedBlurX = 0;
+    if (Math.abs(this.smoothedBlurY) < 0.0004) this.smoothedBlurY = 0;
+    if (this.smoothedRadialBlur < 0.0006) this.smoothedRadialBlur = 0;
+
     if (this.postPass) {
       this.postPass.uniforms.uSubmerged.value = this.cameraSubmerged;
+      this.postPass.uniforms.uTime.value = elapsed;
+      this.postPass.uniforms.uDaylight.value = this.daylightFactor;
+      if (this.postPass.uniforms.uTwilight) {
+        this.postPass.uniforms.uTwilight.value = this.lastTwilightFactor;
+      }
+      if (this.postPass.uniforms.uAshFactor) {
+        this.postPass.uniforms.uAshFactor.value = this.lastAshFactor;
+      }
+      if (this.postPass.uniforms.uBlurVel) {
+        this.postPass.uniforms.uBlurVel.value.set(this.smoothedBlurX, this.smoothedBlurY);
+      }
+      if (this.postPass.uniforms.uRadialBlur) {
+        this.postPass.uniforms.uRadialBlur.value = this.smoothedRadialBlur;
+      }
       if (this.cameraSubmerged > 0.001) {
         this.postPass.uniforms.uDepthFactor.value = this.cameraSubDepthFactor;
-        this.postPass.uniforms.uTime.value = elapsed;
-        this.postPass.uniforms.uDaylight.value = this.daylightFactor;
       }
     }
 
@@ -18893,16 +19342,79 @@ export class RamayanaWorldEngine {
       this.terrainShaderUniforms.uTerrDaylight.value = this.daylightFactor;
     }
 
+    this.lastTwilightFactor = twilight;
+    this.lastAshFactor = ashT;
+
     _tmpMist.copy(_colMist).lerp(_colSunset, twilight * 0.65).lerp(_colNightMist, this.nightFactor).lerp(_colAsh, ashT);
     const bg = this.scene.background as THREE.Color;
     if (bg) bg.copy(_tmpMist);
 
-    // Keep fog density strictly zero across the realm
-    if (this.scene.fog !== null) {
-      this.scene.fog = null;
+    // Volumetric Exponential Aerial Perspective Fog matched smoothly to horizon sky & biome
+    const targetFogDensity =
+      (THREE.MathUtils.lerp(0.00052, 0.00074, this.nightFactor) +
+        twilight * 0.00028 +
+        ashT * 0.00078 +
+        this.southStormFactor * 0.00095) *
+      (this.cameraSubmerged > 0.05 ? 3.5 : 1.0);
+    if (!this.sceneFog) {
+      this.sceneFog = new THREE.FogExp2(_tmpMist.getHex(), targetFogDensity);
+    }
+    this.sceneFog.color.copy(_tmpMist);
+    this.sceneFog.density = targetFogDensity;
+    if (this.scene.fog !== this.sceneFog) {
+      this.scene.fog = this.sceneFog;
     }
 
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.52, 1.08, this.nightFactor);
+    // Update Volumetric Valley Mist, Tilted Sunbeam God-Rays & GPU Ambient Particles
+    const qProfile = this.qualityManager.getProfile();
+    const tElapsed = this.clock.elapsedTime;
+    this.volumetricAtmo?.update({
+      elapsed: tElapsed,
+      playerX: this.playerX,
+      playerY: this.playerY,
+      playerZ: this.playerZ,
+      sunDir: _sunDir,
+      daylightFactor: this.daylightFactor,
+      twilight,
+      nightFactor: this.nightFactor,
+      ashFactor: ashT,
+      fogColor: _tmpMist,
+      visible: !this.isSoftwareGl && this.cameraSubmerged < 0.15 && qProfile.tier !== 'LOW',
+    });
+    this.atmoParticles?.update({
+      elapsed: tElapsed,
+      playerX: this.playerX,
+      playerY: this.playerY,
+      playerZ: this.playerZ,
+      daylightFactor: this.daylightFactor,
+      twilight,
+      ashFactor: ashT,
+      particleScale: qProfile.particleScale,
+    });
+    if (this.heroContactShadow) {
+      const gY = groundHeightAt(this.playerX, this.playerZ);
+      const lift = Math.max(0, this.playerY - gY);
+      this.heroContactShadow.position.set(this.playerX, gY + 0.045, this.playerZ);
+      const scaleF = THREE.MathUtils.clamp(1.0 + lift * 0.12, 0.9, 1.8);
+      this.heroContactShadow.scale.set(scaleF, scaleF, 1);
+      (this.heroContactShadow.material as THREE.MeshBasicMaterial).opacity =
+        THREE.MathUtils.clamp(0.56 - lift * 0.12, 0.08, 0.56);
+    }
+
+    // Smooth Day HDRI <-> Starlit Moonlight Night HDRI crossfade (zero visual pop!)
+    const targetEnvTarget =
+      this.nightFactor > 0.5 && this.nightEnvRenderTarget
+        ? this.nightEnvRenderTarget
+        : this.envRenderTarget;
+    if (targetEnvTarget && this.scene.environment !== targetEnvTarget.texture) {
+      this.scene.environment = targetEnvTarget.texture;
+    }
+    const envCrossfadeDip = 1.0 - Math.exp(-Math.pow((this.nightFactor - 0.5) / 0.14, 2)) * 0.24;
+    this.scene.environmentIntensity =
+      THREE.MathUtils.lerp(1.44, 1.08, this.nightFactor) * envCrossfadeDip;
+
+    this.denseInstancing?.update(tElapsed, this.nightFactor);
+    this.highPolyBeacons?.update(tElapsed, this.nightFactor);
 
     // Biome-aware dynamic ground light bounce & Spherical Harmonics L0/L1 Global Illumination probe
     const inWater = isInRiverWater(this.playerX, this.playerZ) || isInsideStepwellBasin(this.playerX, this.playerZ);
@@ -19555,7 +20067,13 @@ export class RamayanaWorldEngine {
         }
       : null;
     const nearbyTalkKey = nearbyTalkNpc ? `${nearbyTalkNpc.role}:${nearbyTalkNpc.speakerLabel}` : '';
-    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.playerSitting ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${npcCapKey}|${nearbyTalkKey}|${aimKey}|${wKey}|${hsKey}|${mgKey}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
+    const viradhaHud: ViradhaMuktiHudState | undefined = this.rishiViradha
+      ? this.rishiViradha.buildHudState(this.playerX, this.playerZ, questHud.unlockedCount)
+      : undefined;
+    const vmKey = viradhaHud
+      ? `${viradhaHud.unlocked ? 1 : 0}|${viradhaHud.phase}|${viradhaHud.guardsDefeated}|${viradhaHud.viradhaHp}|${viradhaHud.inRishiVillage ? 1 : 0}|${viradhaHud.nearMessenger ? 1 : 0}|${viradhaHud.activeMove ?? ''}|${viradhaHud.finisherStage}|${viradhaHud.moveCooldownSec}|${viradhaHud.immunityNotice ?? ''}|${viradhaHud.cinematicCaption ?? ''}|${viradhaHud.viradhaStunned ? 1 : 0}|${viradhaHud.impactFlashAlpha ?? 0}|${viradhaHud.finisherProgress ?? 0}`
+      : '';
+    const hudKey = `${hpVal}|${pranaVal}|${energyVal}|${boostSecVal}|${cherryPctVal}|${this.karma}|${this.wantedLevel}|${mountKind}|${nearMount?.label ?? ''}|${nearMountFull ? 1 : 0}|${mountedSeatIndex ?? ''}|${mountedOccupantCount}|${mountedPartnerName ?? ''}|${canSwitchSeat ? 1 : 0}|${nearThrone ? 1 : 0}|${this.seatedOnThrone ? 1 : 0}|${this.playerSitting ? 1 : 0}|${this.autoDriveActive ? 1 : 0}|${mountSpeedKmh}|${this.stealthActive ? 1 : 0}|${this.stealthSpotted ? 1 : 0}|${chakraCd}|${district.label}|${pX}|${pZ}|${pYaw}|${this.missionIdx}|${this.missionProgress}|${this.completedMissions}|${demonVillageDistanceM}|${this.ascensionActive ? 1 : 0}|${ascElapsed}|${councilSeated}|${this.worldReady ? 1 : 0}|${roundedProgress}|${this.assetStage}|${this.webglError ?? ''}|${qMode}|${qTier}|${fpsVal}|${targetFpsVal}|${resPct}|${benchKey}|${selAstra ?? ''}|${aEnergy}|${cdKey}|${this.brahmaSummonPhase}|${fAlpha}|${dAlpha}|${questHud.unlockedCount}|${questHud.challengeSubProgress ?? ''}|${questHud.challengeTimerSec ?? ''}|${questHud.underwaterBreath ?? ''}|${questHud.brahmaTrialStage}|${enemySummonWarning?.remainingSec ?? ''}|${unlockPopup?.id ?? ''}|${npcCapKey}|${nearbyTalkKey}|${aimKey}|${wKey}|${hsKey}|${mgKey}|${vmKey}|${this.showStoryIntro ? 1 : 0}|${this.activeHeroId}|${this.isFlying ? 1 : 0}|${heroAbCd}|${camPersp}|${promptHint ?? ''}`;
     if (hudKey === this.lastHudKey) {
       return;
     }
@@ -19656,6 +20174,7 @@ export class RamayanaWorldEngine {
       trainingWeapons: trainingWeaponsHud,
       hanumanSiddhi: hanumanSiddhiHud,
       missionGuide: missionGuideHud,
+      viradhaMukti: viradhaHud,
       showStoryIntro: this.showStoryIntro,
       activeHeroId: this.activeHeroId,
       isFlying: this.isFlying,
@@ -19733,6 +20252,19 @@ export class RamayanaWorldEngine {
       this.isFlying
     ) {
       return false;
+    }
+    if (this.rishiViradha) {
+      const rishiLine = this.rishiViradha.talkToNearestRishi(this.playerX, this.playerZ);
+      if (rishiLine) {
+        this.npcCaption = {
+          speakerLabel: 'ऋषि मुनि (Rishi Ashram)',
+          hindiText: rishiLine,
+          role: 'CITIZEN',
+          expiresAtMs: performance.now() + 5500,
+        };
+        this.emitHud();
+        return true;
+      }
     }
     const npc = this.findNearestTalkableNpc(7.5);
     if (!npc) return false;
@@ -20024,12 +20556,11 @@ export class RamayanaWorldEngine {
         this.isSoftwareGl ? 0.8 : 2.0
       );
 
-      // Run Frustum + Solid AABB Occlusion Culling right before draw (zero fog cutoff)
-      const fog = this.scene.fog as THREE.Fog | null;
+      // Run Frustum + Solid AABB Occlusion Culling right before draw
       this.camera.updateMatrixWorld();
       this.occlusionManager.update(
         this.camera,
-        fog ? fog.far : Number.POSITIVE_INFINITY,
+        Number.POSITIVE_INFINITY,
         true
       );
 
@@ -20040,7 +20571,42 @@ export class RamayanaWorldEngine {
         return;
       }
 
-      if (!this.isSoftwareGl && this.cameraSubmerged > 0.002) {
+      // Real-time planar river reflection pass (hardware GPU MEDIUM+ when above water)
+      if (
+        !this.isSoftwareGl &&
+        this.planarWaterRefl &&
+        this.waterShaderUniforms &&
+        this.cameraSubmerged < 0.08 &&
+        profile.tier !== 'LOW' &&
+        this.worldReady
+      ) {
+        const reflW = profile.tier === 'EXTREME' ? 640 : profile.tier === 'ULTRA' || profile.tier === 'HIGH' ? 512 : 320;
+        const reflH = Math.round(reflW * 0.5625);
+        this.planarWaterRefl.ensureTarget(reflW, reflH);
+        const reflActive = this.planarWaterRefl.update(
+          this.renderer,
+          this.scene,
+          this.camera,
+          this.infiniteRiver?.waterMesh ?? this.waterMesh,
+          {
+            throttleEvery: this.hardwareEnvelope.isMobile || profile.tier === 'MEDIUM' ? 2 : 1,
+            hiddenObjects: [this.volumetricAtmo?.godRaysGroup, this.atmoParticles?.group],
+            enabled: true,
+          }
+        );
+        if (reflActive && this.planarWaterRefl.renderTarget) {
+          this.waterShaderUniforms.uReflMap.value = this.planarWaterRefl.renderTarget.texture;
+          this.waterShaderUniforms.uReflMatrix.value.copy(this.planarWaterRefl.textureMatrix);
+          this.waterShaderUniforms.uReflEnabled.value = 1.0;
+        } else {
+          this.waterShaderUniforms.uReflEnabled.value = 0.0;
+        }
+      } else if (this.waterShaderUniforms) {
+        this.waterShaderUniforms.uReflEnabled.value = 0.0;
+      }
+
+      // Always run filmic color grading + selective bloom composer on hardware GPUs (MEDIUM+)
+      if (!this.isSoftwareGl && (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002)) {
         if (!this.composer || this.composerDirty) {
           const rw = this.container.clientWidth || window.innerWidth;
           const rh = this.container.clientHeight || window.innerHeight;
@@ -20083,7 +20649,7 @@ export class RamayanaWorldEngine {
     this.renderer.setPixelRatio(effectivePr);
     this.renderer.setSize(width, height);
     if (!this.isSoftwareGl) {
-      if (this.cameraSubmerged > 0.002 && this.composer) {
+      if (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002) {
         this.rebuildPostComposer(width, height, profile);
       } else {
         this.disposePostComposer();
@@ -20118,8 +20684,29 @@ export class RamayanaWorldEngine {
     this.stealthRootMatsCache.clear();
     this.stealthMaterialCache.clear();
     this.disposePostComposer();
+    this.planarWaterRefl?.dispose();
+    this.planarWaterRefl = null;
+    this.volumetricAtmo?.dispose();
+    this.volumetricAtmo = null;
+    this.atmoParticles?.dispose();
+    this.atmoParticles = null;
+    if (this.heroContactShadow) {
+      this.heroContactShadow.geometry?.dispose();
+      (this.heroContactShadow.material as THREE.MeshBasicMaterial)?.map?.dispose();
+      (this.heroContactShadow.material as THREE.Material)?.dispose();
+      this.scene.remove(this.heroContactShadow);
+      this.heroContactShadow = null;
+    }
+    this.denseInstancing?.dispose();
+    this.denseInstancing = null;
+    this.highPolyBeacons?.dispose();
+    this.highPolyBeacons = null;
+    this.emissiveMaps?.dispose();
+    this.emissiveMaps = null;
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
+    this.nightEnvRenderTarget?.dispose();
+    this.nightEnvRenderTarget = null;
     this.scene.environment = null;
     this.textures?.dispose();
     this.textures = null;
@@ -20136,7 +20723,11 @@ export class RamayanaWorldEngine {
         (obj as THREE.Sprite).material?.dispose();
       }
     });
-    this.renderer.dispose();
+    try {
+      this.renderer.dispose();
+    } catch {
+      // Ignore disposal errors when WebGL context is already lost/blocked
+    }
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

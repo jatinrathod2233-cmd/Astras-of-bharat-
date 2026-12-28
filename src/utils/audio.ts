@@ -1199,6 +1199,308 @@ class SoundEngine {
     return true;
   }
 
+  /** Soft gentle cow moo (dual-formant rising/falling vocalization). */
+  public playCowMoo(volume = 0.7): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const vol = Math.max(0.02, Math.min(1.0, volume));
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.linearRampToValueAtTime(152, now + 0.35);
+    osc.frequency.linearRampToValueAtTime(138, now + 0.85);
+    osc.frequency.exponentialRampToValueAtTime(102, now + 1.45);
+
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.frequency.value = 5.2;
+    lfoGain.gain.value = 3.5;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(340, now);
+    f1.frequency.linearRampToValueAtTime(480, now + 0.4);
+    f1.frequency.linearRampToValueAtTime(290, now + 1.4);
+    f1.Q.value = 3.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18 * vol, now + 0.16);
+    gain.gain.setValueAtTime(0.16 * vol, now + 0.92);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+    osc.connect(f1);
+    f1.connect(gain);
+    gain.connect(out);
+
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 1.54);
+    lfo.stop(now + 1.54);
+  }
+
+  /** Deep resonant buffalo bellow/grunt. */
+  public playBuffaloBellow(volume = 0.7): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const vol = Math.max(0.02, Math.min(1.0, volume));
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(76, now);
+    osc.frequency.linearRampToValueAtTime(98, now + 0.25);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 1.15);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(260, now);
+    lp.frequency.linearRampToValueAtTime(420, now + 0.3);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 1.1);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 1.25);
+  }
+
+  /** Playful vibrato goat bleat ("meh-eh-eh"). */
+  public playGoatBleat(volume = 0.65): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const vol = Math.max(0.02, Math.min(1.0, volume));
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.linearRampToValueAtTime(395, now + 0.15);
+    osc.frequency.linearRampToValueAtTime(310, now + 0.72);
+
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vib.frequency.value = 18.5;
+    vibGain.gain.value = 26;
+    vib.connect(vibGain);
+    vibGain.connect(osc.frequency);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.Q.value = 4.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.06);
+    gain.gain.setValueAtTime(0.12 * vol, now + 0.45);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    vib.start(now);
+    osc.stop(now + 0.8);
+    vib.stop(now + 0.8);
+  }
+
+  /** Heavy metallic golden Gada mace slam for boss fights & Viradha KO. */
+  public playGadaHeavySlam(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+    pulseAndroidHaptic(65, 220);
+
+    const boom = ctx.createOscillator();
+    boom.type = 'triangle';
+    boom.frequency.setValueAtTime(165, now);
+    boom.frequency.exponentialRampToValueAtTime(36, now + 0.42);
+    const boomGain = ctx.createGain();
+    boomGain.gain.setValueAtTime(0.55, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    boom.connect(boomGain);
+    boomGain.connect(out);
+    boom.start(now);
+    boom.stop(now + 0.48);
+
+    const clang = ctx.createOscillator();
+    clang.type = 'square';
+    clang.frequency.setValueAtTime(420, now);
+    clang.frequency.exponentialRampToValueAtTime(180, now + 0.22);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100;
+    bp.Q.value = 2.5;
+    const clangGain = ctx.createGain();
+    clangGain.gain.setValueAtTime(0.22, now);
+    clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    clang.connect(bp);
+    bp.connect(clangGain);
+    clangGain.connect(out);
+    clang.start(now);
+    clang.stop(now + 0.26);
+  }
+
+  /** Thunderous earth-splitting crack & rumble when hero opens the pit. */
+  public playGroundCrackImpact(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+    pulseAndroidHaptic(110, 255);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(92, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 1.15);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(280, now);
+    lp.frequency.exponentialRampToValueAtTime(65, now + 1.1);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.6, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+    sub.connect(lp);
+    lp.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 1.28);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const nbp = ctx.createBiquadFilter();
+    nbp.type = 'bandpass';
+    nbp.frequency.setValueAtTime(520, now);
+    nbp.frequency.exponentialRampToValueAtTime(140, now + 0.9);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.36, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    noise.connect(nbp);
+    nbp.connect(nGain);
+    nGain.connect(out);
+    noise.start(now);
+    noise.stop(now + 1.05);
+  }
+
+  /** Massive sliding stone & soil thud when hero kicks the pit closed. */
+  public playPitSealBoom(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+    pulseAndroidHaptic(90, 240);
+
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(118, now);
+    thud.frequency.exponentialRampToValueAtTime(32, now + 0.65);
+    const tGain = ctx.createGain();
+    tGain.gain.setValueAtTime(0.65, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    thud.connect(tGain);
+    tGain.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.74);
+
+    const slide = ctx.createBufferSource();
+    slide.buffer = this.getNoiseBuffer(ctx);
+    const slp = ctx.createBiquadFilter();
+    slp.type = 'lowpass';
+    slp.frequency.setValueAtTime(640, now);
+    slp.frequency.exponentialRampToValueAtTime(110, now + 0.58);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.32, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    slide.connect(slp);
+    slp.connect(sGain);
+    sGain.connect(out);
+    slide.start(now);
+    slide.stop(now + 0.65);
+  }
+
+  /** Speaks Lord Brahma's divine Hindi revelation (or urgent Rishi plea) with sacred chime drone. */
+  public speakDivineHindiVoice(
+    text: string,
+    opts?: { divineDrone?: boolean; pitch?: number; rate?: number; onEnd?: () => void }
+  ): void {
+    if (typeof window === 'undefined') {
+      opts?.onEnd?.();
+      return;
+    }
+    const ctx = this.getContext();
+    if (ctx && opts?.divineDrone) {
+      this.playConchShankhAndOmDrone(ctx);
+    }
+
+    let ended = false;
+    const finishOnce = () => {
+      if (ended) return;
+      ended = true;
+      opts?.onEnd?.();
+    };
+
+    if (this.muted || !('speechSynthesis' in window)) {
+      window.setTimeout(finishOnce, 4500);
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.paused) synth.resume();
+      synth.cancel();
+
+      const speakNow = (voices: SpeechSynthesisVoice[]) => {
+        if (this.muted) {
+          finishOnce();
+          return;
+        }
+        if (synth.paused) synth.resume();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'hi-IN';
+        utter.pitch = opts?.pitch ?? 0.72;
+        utter.rate = opts?.rate ?? 0.86;
+        utter.volume = 1.0;
+        if (voices.length > 0) {
+          const chosen = this.pickHindiVoice(voices, 'summon');
+          if (chosen) {
+            utter.voice = chosen;
+            utter.lang = /^hi/i.test(chosen.lang) ? chosen.lang : 'hi-IN';
+          }
+        }
+        utter.onend = finishOnce;
+        utter.onerror = finishOnce;
+        synth.speak(utter);
+      };
+
+      const initialVoices = synth.getVoices();
+      const usableVoices = initialVoices && initialVoices.length > 0 ? initialVoices : this.cachedVoices;
+      if (usableVoices.length > 0) {
+        this.cachedVoices = usableVoices;
+        speakNow(usableVoices);
+      } else {
+        window.setTimeout(() => speakNow(synth.getVoices()), 180);
+      }
+      // Guarantee cinematic never hangs on silent devices without OS TTS packs
+      window.setTimeout(finishOnce, 12500);
+    } catch {
+      window.setTimeout(finishOnce, 4500);
+    }
+  }
+
   /**
    * Expressive procedural horse neigh/whinny using dual formant bandpass filters,
    * vibrato-modulated equine vocal harmonics, and a soft breathy nostril tail.

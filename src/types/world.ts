@@ -219,6 +219,54 @@ export interface WorldHudSnapshot {
   nearBazaarShopTitle?: string | null;
   nearbyTalkNpc?: { speakerLabel: string; role: NpcRole } | null;
   isSitting?: boolean;
+  viradhaMukti?: ViradhaMuktiHudState;
+}
+
+export type ViradhaMuktiPhase =
+  | 'LOCKED'
+  | 'MESSENGER_AYODHYA'
+  | 'GO_TO_VILLAGE'
+  | 'CLEAR_GUARDS'
+  | 'BOSS_FIGHT'
+  | 'BRAHMA_APPEAR'
+  | 'FINISHER_BURIAL'
+  | 'COMPLETE';
+
+export type ViradhaMoveKind = 'DHAKKA' | 'GADA' | 'NECK_GRAB';
+
+export type ViradhaFinisherStage =
+  | 'NONE'
+  | 'SPLIT_EARTH'
+  | 'GADA_KO'
+  | 'LIFT_AND_THROW'
+  | 'KICK_SEAL';
+
+export interface ViradhaMuktiHudState {
+  unlocked: boolean;
+  astrasUnlockedCount: number;
+  phase: ViradhaMuktiPhase;
+  guardsDefeated: number;
+  guardsTotal: number;
+  viradhaHp: number;
+  viradhaMaxHp: number;
+  rishisCount: number;
+  wivesCount: number;
+  inRishiVillage: boolean;
+  nearMessenger: boolean;
+  nearViradha: boolean;
+  bossActive: boolean;
+  timeFrozen: boolean;
+  activeMove: ViradhaMoveKind | null;
+  finisherStage: ViradhaFinisherStage;
+  moveCooldownSec: number;
+  immunityNotice: string | null;
+  brahmaSpeakerLabel: string | null;
+  brahmaHindiLine: string | null;
+  cinematicCaption: string | null;
+  viradhaStunned?: boolean;
+  impactFlashAlpha?: number;
+  finisherProgress?: number;
+  hitStopActive?: boolean;
 }
 
 export interface MissionGuideHudState {
