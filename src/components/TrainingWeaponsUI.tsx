@@ -44,7 +44,7 @@ export const TrainingWeaponsUI: React.FC<TrainingWeaponsUIProps> = React.memo(
     return (
       <>
         {/* Compact Weapons Button tucked directly below Astra Bag */}
-        <div className="pointer-events-auto absolute top-[80px] right-2.5 z-20 flex flex-col items-end">
+        <div className="pointer-events-auto absolute top-[112px] right-2.5 z-20 flex flex-col items-end">
           <button
             type="button"
             onClick={onToggleDrawer}

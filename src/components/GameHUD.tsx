@@ -195,15 +195,108 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
 
       {/* Top Landscape HUD Bar — compact 3-zone horizontal layout leaving center & lower viewport open */}
       <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex items-start justify-between gap-2">
-        {/* Top-Left Zone: Radar Minimap + Alert/HP/Prana/Karma/Astra Bars */}
+        {/* Top-Left Zone: Radar Minimap (+ Mount Speed / Stealth Status below) + Hero Stats */}
         <div className="flex items-start gap-2 shrink-0">
-          <MinimapRadar
-            playerX={hud.playerX}
-            playerZ={hud.playerZ}
-            playerYaw={hud.playerYaw}
-            blips={hud.blips}
-            onOpenMap={onOpenMap}
-          />
+          <div className="flex flex-col items-start gap-1.5 shrink-0">
+            <MinimapRadar
+              playerX={hud.playerX}
+              playerZ={hud.playerZ}
+              playerYaw={hud.playerYaw}
+              blips={hud.blips}
+              onOpenMap={onOpenMap}
+            />
+
+            {/* Mounted Speed & Seat Indicator (tucked under minimap, zero right-edge overlap) */}
+            {hud.mountKind !== 'NONE' && (
+              <div
+                role="status"
+                aria-label="Mount speed indicator"
+                className={`pointer-events-auto w-[112px] sm:w-[118px] rounded-md border bg-[#0D1016]/78 px-1.5 py-1 space-y-0.5 ${
+                  hud.stealthActive
+                    ? hud.stealthSpotted
+                      ? 'border-rose-400/65'
+                      : 'border-sky-400/55'
+                    : 'border-amber-300/35'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 font-mono-tabular text-[8.5px] text-amber-200">
+                  <span className="inline-flex items-center gap-0.5 font-medium truncate">
+                    <Gauge className="h-2.5 w-2.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {hud.autoDriveActive
+                        ? 'Auto'
+                        : hud.stealthActive
+                        ? hud.stealthSpotted
+                          ? 'Spotted'
+                          : 'Stealth'
+                        : hud.mountKind === 'ELEPHANT'
+                        ? 'Gaja'
+                        : hud.mountKind === 'HORSE'
+                        ? 'Ashva'
+                        : 'Ratha'}
+                    </span>
+                  </span>
+                  <span className="font-semibold text-[#F7F1E3] shrink-0">
+                    {hud.chariotSpeedKmh}
+                  </span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-sm bg-[#1A202C]/90">
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      hud.stealthActive
+                        ? hud.stealthSpotted
+                          ? 'bg-rose-400'
+                          : 'bg-sky-400'
+                        : 'bg-amber-400'
+                    }`}
+                    style={{ width: `${chariotSpeedPct}%` }}
+                  />
+                </div>
+                {lanSession?.active && hud.mountedSeatIndex !== null && (
+                  <div className="pt-0.5 border-t border-amber-200/15 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1 text-[8px] font-medium text-emerald-200">
+                      <span>
+                        {hud.mountedSeatIndex === 0 ? 'Driver' : 'Pass.'} ·{' '}
+                        {hud.mountedOccupantCount}/2
+                      </span>
+                      {hud.canSwitchSeat && (
+                        <button
+                          type="button"
+                          onClick={onSwitchSeat}
+                          className="rounded border border-amber-300/45 bg-amber-500/20 px-1 py-0.5 text-[7.5px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                        >
+                          Swap
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Compact On-Foot Stealth Indicator (under minimap) */}
+            {hud.mountKind === 'NONE' && hud.stealthActive && (
+              <div
+                role="status"
+                aria-label="Stealth state"
+                className={`pointer-events-auto flex w-[112px] sm:w-[118px] items-center justify-between gap-1 rounded-md border bg-[#0D1016]/78 px-1.5 py-0.5 text-[8.5px] font-medium ${
+                  hud.stealthSpotted
+                    ? 'border-rose-400/65 text-rose-200'
+                    : 'border-sky-400/55 text-sky-200'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1 truncate">
+                  {hud.stealthSpotted ? (
+                    <Eye className="h-2.5 w-2.5 text-rose-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <EyeOff className="h-2.5 w-2.5 text-sky-300 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{hud.stealthSpotted ? 'Spotted' : 'Hidden'}</span>
+                </span>
+                <span className="text-[#C9C1B2] shrink-0">2x</span>
+              </div>
+            )}
+          </div>
 
           <div className="w-[156px] sm:w-[186px] flex flex-col gap-1">
             {/* Active Hero Plate + Quick Switch Trigger (H) */}
@@ -564,103 +657,6 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             </button>
           </div>
 
-          <div className="pointer-events-auto flex flex-col items-end gap-1">
-            {/* Mounted Speed & Seat Indicator */}
-            {hud.mountKind !== 'NONE' && (
-              <div
-                role="status"
-                aria-label="Mount speed indicator"
-                className={`min-w-[136px] rounded-md border bg-[#0D1016]/68 px-2 py-1 space-y-0.5 ${
-                  hud.stealthActive
-                    ? hud.stealthSpotted
-                      ? 'border-rose-400/65'
-                      : 'border-sky-400/55'
-                    : 'border-amber-300/35'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 font-mono-tabular text-[9px] text-amber-200">
-                  <span className="inline-flex items-center gap-1 font-medium">
-                    <Gauge className="h-2.5 w-2.5 text-amber-400" aria-hidden="true" />
-                    <span>
-                      {hud.autoDriveActive
-                        ? 'Auto-Drive'
-                        : hud.stealthActive
-                        ? hud.stealthSpotted
-                          ? 'Spotted'
-                          : 'Stealth'
-                        : hud.mountKind === 'ELEPHANT'
-                        ? 'Gaja'
-                        : hud.mountKind === 'HORSE'
-                        ? 'Ashva'
-                        : 'Ratha'}
-                    </span>
-                  </span>
-                  <span className="font-semibold text-[#F7F1E3]">
-                    {hud.chariotSpeedKmh} km/h
-                  </span>
-                </div>
-                <div className="h-1 w-full overflow-hidden rounded-sm bg-[#1A202C]/90">
-                  <div
-                    className={`h-full transition-all duration-100 ${
-                      hud.stealthActive
-                        ? hud.stealthSpotted
-                          ? 'bg-rose-400'
-                          : 'bg-sky-400'
-                        : 'bg-amber-400'
-                    }`}
-                    style={{ width: `${chariotSpeedPct}%` }}
-                  />
-                </div>
-                {lanSession?.active && hud.mountedSeatIndex !== null && (
-                  <div className="pt-0.5 border-t border-amber-200/15 space-y-0.5">
-                    <div className="flex items-center justify-between gap-1 text-[8.5px] font-medium text-emerald-200">
-                      <span>
-                        {hud.mountedSeatIndex === 0 ? 'Driver' : 'Passenger'} ·{' '}
-                        {hud.mountedOccupantCount}/2
-                      </span>
-                      {hud.canSwitchSeat && (
-                        <button
-                          type="button"
-                          onClick={onSwitchSeat}
-                          className="rounded border border-amber-300/45 bg-amber-500/20 px-1 py-0.5 text-[8px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
-                        >
-                          Swap (G)
-                        </button>
-                      )}
-                    </div>
-                    {hud.mountedPartnerName && (
-                      <div className="truncate text-[8px] text-[#C9C1B2]">
-                        With {hud.mountedPartnerName}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Compact On-Foot Stealth Indicator */}
-            {hud.mountKind === 'NONE' && hud.stealthActive && (
-              <div
-                role="status"
-                aria-label="Stealth state"
-                className={`flex items-center justify-between gap-2 rounded-md border bg-[#0D1016]/68 px-2 py-0.5 text-[9px] font-medium ${
-                  hud.stealthSpotted
-                    ? 'border-rose-400/65 text-rose-200'
-                    : 'border-sky-400/55 text-sky-200'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1">
-                  {hud.stealthSpotted ? (
-                    <Eye className="h-2.5 w-2.5 text-rose-300" aria-hidden="true" />
-                  ) : (
-                    <EyeOff className="h-2.5 w-2.5 text-sky-300" aria-hidden="true" />
-                  )}
-                  <span>{hud.stealthSpotted ? 'Spotted' : 'Hidden'}</span>
-                </span>
-                <span className="text-[#C9C1B2]">2x Bow</span>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 

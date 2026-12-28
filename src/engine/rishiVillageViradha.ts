@@ -36,9 +36,19 @@ export const RISHI_CONVERSATION_LINES: readonly string[] = [
   'हे प्रभु, इस तपोवन में हम नित्य श्री राम की आराधना और यज्ञ करते हैं।',
   'वेदों का अध्ययन ही हमारे आश्रम का प्राण है।',
   'यहाँ की गाय, भैंस, बकरी और हिरण सब निर्भय विचरण करते हैं।',
+  'जय श्री राम! आइए प्रभो, हमारे आश्रम में आपका स्वागत है।',
+  'आहुति दीजिए — ॐ स्वाहा! धर्म और शांति सदा बनी रहे।',
+  'देखिए, हमारे बालक नित्य गुरुकुल में धर्म-ग्रंथों का पाठ कर रहे हैं।',
   'विराध राक्षस को किसी अस्त्र या शस्त्र से नहीं मारा जा सकता!',
   'ब्रह्मदेव की कृपा से ही इस राक्षस से मुक्ति मिलेगी!',
-  'जय श्री राम! हमारे बालक नित्य धर्म-ग्रंथों का पाठ करते हैं।',
+];
+
+export const AMBIENT_TAPOVAN_CHATTER: readonly string[] = [
+  'ॐ भूर्भुवः स्वः, तत्सवितुर्वरेण्यम्।',
+  'जय श्री राम! आज यज्ञ का वातावरण बहुत पावन है।',
+  'गौमाता को हरी घास खिलाकर मन प्रसन्न हो जाता है।',
+  'बच्चों, ध्यान से वेदों के श्लोक का उच्चारण करो।',
+  'सीताराम सीताराम, भज मन सीताराम।',
 ];
 
 export interface ViradhaCameraOverride {
@@ -78,13 +88,33 @@ export interface ViradhaUpdateCallbacks {
   onDamagePlayer: (dmg: number) => void;
 }
 
+interface HumanLimb {
+  hip: THREE.Group;
+  knee: THREE.Group;
+}
+
 interface ResidentAgent {
   group: THREE.Group;
-  leftArm: THREE.Object3D;
-  rightArm: THREE.Object3D;
-  head: THREE.Object3D;
+  body: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
+  leftLeg: HumanLimb;
+  rightLeg: HumanLimb;
+  head: THREE.Group;
+  mouth: THREE.Mesh;
   homeX: number;
   homeZ: number;
+  x: number;
+  z: number;
+  yaw: number;
+  targetX: number;
+  targetZ: number;
+  waitTimer: number;
+  walkSpeed: number;
+  canWalk: boolean;
+  isTalkingTimer: number;
   baseY: number;
   baseYaw: number;
   phase: number;
@@ -93,12 +123,19 @@ interface ResidentAgent {
   partnerIdx?: number;
 }
 
+interface AnimalLegRig {
+  hip: THREE.Group;
+  knee: THREE.Group;
+}
+
 interface AnimalAgent {
   kind: 'COW' | 'BUFFALO' | 'GOAT' | 'DEER' | 'RABBIT';
   root: THREE.Group;
-  legs: THREE.Object3D[];
-  tail: THREE.Object3D | null;
-  head: THREE.Object3D | null;
+  body: THREE.Group;
+  legs: AnimalLegRig[];
+  tail: THREE.Group | null;
+  neck: THREE.Group;
+  head: THREE.Group;
   x: number;
   z: number;
   yaw: number;
@@ -110,6 +147,8 @@ interface AnimalAgent {
   phase: number;
   waitTimer: number;
   voiceTimer: number;
+  grazePhase: number;
+  callTiltTimer: number;
   baseY: number;
 }
 
@@ -301,6 +340,35 @@ function makeRng(seed: number): () => number {
   };
 }
 
+// Shared low-overhead sculpted geometries reused across all 110 Tapovan humans & 28+ animals
+const _sharedEyeWhiteGeo = new THREE.SphereGeometry(0.022, 6, 5);
+const _sharedPupilGeo = new THREE.SphereGeometry(0.012, 5, 4);
+const _sharedNoseGeo = new THREE.ConeGeometry(0.02, 0.06, 5);
+const _sharedMouthGeo = new THREE.BoxGeometry(0.056, 0.014, 0.02);
+const _sharedEarGeo = new THREE.SphereGeometry(0.028, 6, 5);
+const _sharedJointGeo = new THREE.SphereGeometry(1.0, 7, 5);
+const _sharedEyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+const _sharedDarkMat = new THREE.MeshBasicMaterial({ color: 0x161212 });
+const _sharedBindiMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+const _sharedTilakMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+const _sharedMouthMat = new THREE.MeshStandardMaterial({ color: 0x8a453c, roughness: 0.7 });
+const _sharedGajraMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.75 });
+const _sharedHoofMat = new THREE.MeshStandardMaterial({ color: 0x201a17, roughness: 0.65 });
+const _sharedPinkMat = new THREE.MeshStandardMaterial({ color: 0xe6a8a2, roughness: 0.8 });
+
+interface BuiltHumanRig {
+  group: THREE.Group;
+  body: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
+  leftLeg: HumanLimb;
+  rightLeg: HumanLimb;
+  head: THREE.Group;
+  mouth: THREE.Mesh;
+}
+
 function buildHumanResident(
   isWife: boolean,
   isChild: boolean,
@@ -309,96 +377,326 @@ function buildHumanResident(
   hairMat: THREE.Material,
   goldMat: THREE.Material,
   bookMat?: THREE.Material
-): { group: THREE.Group; leftArm: THREE.Object3D; rightArm: THREE.Object3D; head: THREE.Object3D } {
+): BuiltHumanRig {
   const g = new THREE.Group();
-  const s = isChild ? 0.56 : isWife ? 0.92 : 1.0;
+  const s = isChild ? 0.6 : isWife ? 0.94 : 1.02;
 
-  // Seated / standing lower drape (saffron dhoti or colorful saree)
-  const lower = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18 * s, 0.30 * s, isChild ? 0.36 * s : 0.78 * s, 7),
+  // Grounded anatomical leg metrics: thigh + shin + footSole === hipY -> soles touch y = 0 exactly
+  const thighLen = (isChild ? 0.25 : 0.41) * s;
+  const shinLen = (isChild ? 0.23 : 0.37) * s;
+  const footH = 0.055 * s;
+  const hipY = thighLen + shinLen + footH;
+  const hipHalfW = (isWife ? 0.1 : 0.112) * s;
+  const shoulderHalfW = (isWife ? 0.195 : 0.228) * s;
+
+  const makeLeg = (side: -1 | 1): HumanLimb => {
+    const hip = new THREE.Group();
+    hip.position.set(side * hipHalfW, hipY, 0);
+
+    const thigh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.072 * s, 0.056 * s, thighLen, 8),
+      isWife ? robeMat : robeMat
+    );
+    thigh.position.y = -thighLen * 0.5;
+    thigh.castShadow = true;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -thighLen, 0);
+    const kneeCap = new THREE.Mesh(_sharedJointGeo, isWife ? robeMat : skinMat);
+    kneeCap.scale.setScalar(0.054 * s);
+    knee.add(kneeCap);
+
+    const shin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.052 * s, 0.038 * s, shinLen, 8),
+      isWife ? skinMat : skinMat
+    );
+    shin.position.y = -shinLen * 0.5;
+    shin.castShadow = true;
+    knee.add(shin);
+
+    // Sculpted barefoot ankle + foot sole resting flush at y = 0
+    const foot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.076 * s, footH, 0.19 * s),
+      skinMat
+    );
+    foot.position.set(0, -shinLen - footH * 0.5, 0.052 * s);
+    knee.add(foot);
+
+    // Women wear delicate golden anklets (payal)
+    if (isWife) {
+      const payal = new THREE.Mesh(
+        new THREE.TorusGeometry(0.044 * s, 0.009 * s, 5, 10),
+        goldMat
+      );
+      payal.rotation.x = Math.PI / 2;
+      payal.position.y = -shinLen + 0.02 * s;
+      knee.add(payal);
+    }
+
+    hip.add(knee);
+    g.add(hip);
+    return { hip, knee };
+  };
+
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  // Pelvis / Waist Group (moves with walking stride bob & seated crouch)
+  const body = new THREE.Group();
+  body.position.y = hipY;
+  g.add(body);
+
+  // Sculpted pelvis & draped dhoti / saree wrap around hips
+  const pelvis = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      (isWife ? 0.145 : 0.165) * s,
+      (isWife ? 0.22 : 0.195) * s,
+      (isChild ? 0.18 : 0.34) * s,
+      10
+    ),
     robeMat
   );
-  lower.position.y = (isChild ? 0.18 : 0.42) * s;
-  g.add(lower);
+  pelvis.position.y = (isChild ? -0.04 : -0.08) * s;
+  pelvis.scale.set(1.06, 1, 0.78);
+  body.add(pelvis);
 
-  // Upper torso
-  const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.19 * s, 0.16 * s, 0.48 * s, 7),
+  // Graceful pleated saree skirt drape for Rishi Patnis (flows nicely above ankles)
+  if (isWife) {
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.165 * s, 0.255 * s, 0.52 * s, 10, 1, true),
+      robeMat
+    );
+    skirt.position.y = -0.44 * s;
+    skirt.scale.set(1.02, 1, 0.85);
+    skirt.castShadow = true;
+    body.add(skirt);
+    const border = new THREE.Mesh(
+      new THREE.TorusGeometry(0.245 * s, 0.015 * s, 5, 14),
+      goldMat
+    );
+    border.rotation.x = Math.PI / 2;
+    border.scale.set(1.02, 0.85, 1);
+    border.position.y = -0.68 * s;
+    body.add(border);
+  } else {
+    // Saffron dhoti front fold + waist sash
+    const belt = new THREE.Mesh(
+      new THREE.TorusGeometry(0.155 * s, 0.022 * s, 5, 12),
+      isChild ? goldMat : robeMat
+    );
+    belt.rotation.x = Math.PI / 2;
+    belt.scale.set(1.04, 0.76, 1);
+    belt.position.y = 0.05 * s;
+    body.add(belt);
+  }
+
+  // Sculpted natural human torso (tapered waist -> chest ribcage)
+  const lowerTorso = new THREE.Mesh(
+    new THREE.CylinderGeometry((isWife ? 0.135 : 0.168) * s, (isWife ? 0.118 : 0.142) * s, 0.28 * s, 10),
     isWife ? robeMat : skinMat
   );
-  torso.position.y = (isChild ? 0.50 : 0.98) * s;
-  g.add(torso);
+  lowerTorso.position.y = 0.20 * s;
+  lowerTorso.scale.set(1.04, 1, 0.74);
+  body.add(lowerTorso);
 
-  // Sacred saffron shawl / pallu
-  const shawl = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38 * s, 0.14 * s, 0.24 * s),
+  const chest = new THREE.Mesh(
+    new THREE.CylinderGeometry((isWife ? 0.168 : 0.205) * s, (isWife ? 0.138 : 0.168) * s, 0.3 * s, 10),
+    isWife ? robeMat : skinMat
+  );
+  chest.position.y = 0.44 * s;
+  chest.scale.set(1.06, 1, 0.74);
+  chest.castShadow = true;
+  body.add(chest);
+
+  // Sacred diagonal Uttariya shawl (Rishi) / Silk Pallu drape (Rishipatni)
+  const drape = new THREE.Mesh(
+    new THREE.TorusGeometry(0.205 * s, (isWife ? 0.036 : 0.04) * s, 6, 14),
     isWife ? goldMat : robeMat
   );
-  shawl.position.y = (isChild ? 0.66 : 1.16) * s;
-  g.add(shawl);
+  drape.position.set(0.01 * s, 0.38 * s, 0.02 * s);
+  drape.rotation.set(0.28, 0.12, 0.72);
+  drape.scale.set(1.02, 1.08, 0.85);
+  body.add(drape);
 
-  // Head
+  // Rudraksha / golden necklace around collarbone
+  const mala = new THREE.Mesh(
+    new THREE.TorusGeometry(0.115 * s, 0.014 * s, 5, 12),
+    goldMat
+  );
+  mala.rotation.x = Math.PI * 0.42;
+  mala.position.set(0, 0.54 * s, 0.035 * s);
+  body.add(mala);
+
+  // Neck cylinder connecting torso to head cleanly
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.056 * s, 0.068 * s, 0.12 * s, 8),
+    skinMat
+  );
+  neck.position.y = 0.62 * s;
+  body.add(neck);
+
+  // Sculpted expressive human head
   const head = new THREE.Group();
-  head.position.y = (isChild ? 0.86 : 1.38) * s;
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.155 * s, 8, 6), skinMat);
+  head.position.y = 0.77 * s;
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.138 * s, 12, 10), skinMat);
+  skull.scale.set(0.92, 1.04, 0.96);
+  skull.castShadow = true;
   head.add(skull);
 
-  if (isWife) {
-    // Graceful bun & vermilion bindi
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.162 * s, 7, 6), hairMat);
-    hair.position.set(0, 0.03 * s, -0.04 * s);
-    head.add(hair);
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.085 * s, 6, 5), hairMat);
-    bun.position.set(0, 0.02 * s, -0.17 * s);
-    head.add(bun);
-  } else if (!isChild) {
-    // Sage jata topknot & white/dark beard
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.16 * s, 7, 5), hairMat);
-    hair.position.set(0, 0.05 * s, -0.03 * s);
-    head.add(hair);
-    const jata = new THREE.Mesh(new THREE.SphereGeometry(0.08 * s, 6, 5), hairMat);
-    jata.position.set(0, 0.2 * s, -0.02 * s);
-    head.add(jata);
-    const beard = new THREE.Mesh(
-      new THREE.ConeGeometry(0.10 * s, 0.24 * s, 6),
-      hairMat
-    );
-    beard.rotation.x = Math.PI;
-    beard.position.set(0, -0.14 * s, 0.1 * s);
-    head.add(beard);
-  } else {
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.16 * s, 7, 5), hairMat);
-    hair.position.set(0, 0.04 * s, -0.02 * s);
-    head.add(hair);
+  // Left & Right Ears
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(_sharedEarGeo, skinMat);
+    ear.scale.set(0.65 * s, 1.25 * s, 0.85 * s);
+    ear.position.set(sx * 0.126 * s, 0.0, -0.01 * s);
+    head.add(ear);
   }
-  g.add(head);
 
-  // Articulated arms (folded namaste / holding granth for child)
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.22 * s, (isChild ? 0.64 : 1.14) * s, 0);
-  const laMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.048 * s, 0.042 * s, 0.42 * s, 6), skinMat);
-  laMesh.position.y = -0.18 * s;
-  leftArm.add(laMesh);
-  leftArm.rotation.set(-0.95, 0, -0.25);
-  g.add(leftArm);
+  // Expressive Eyes (sclera + dark iris), Nose & Animated Speaking Mouth
+  for (const sx of [-1, 1]) {
+    const eyeW = new THREE.Mesh(_sharedEyeWhiteGeo, _sharedEyeWhiteMat);
+    eyeW.scale.setScalar(s);
+    eyeW.position.set(sx * 0.044 * s, 0.018 * s, 0.118 * s);
+    head.add(eyeW);
+    const pupil = new THREE.Mesh(_sharedPupilGeo, _sharedDarkMat);
+    pupil.scale.setScalar(s);
+    pupil.position.set(sx * 0.044 * s, 0.018 * s, 0.134 * s);
+    head.add(pupil);
+  }
+  const nose = new THREE.Mesh(_sharedNoseGeo, skinMat);
+  nose.scale.setScalar(s);
+  nose.rotation.x = Math.PI * 0.5;
+  nose.position.set(0, -0.012 * s, 0.145 * s);
+  head.add(nose);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.22 * s, (isChild ? 0.64 : 1.14) * s, 0);
-  const raMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.048 * s, 0.042 * s, 0.42 * s, 6), skinMat);
-  raMesh.position.y = -0.18 * s;
-  rightArm.add(raMesh);
-  rightArm.rotation.set(-0.95, 0, 0.25);
-  g.add(rightArm);
+  const mouth = new THREE.Mesh(_sharedMouthGeo, _sharedMouthMat);
+  mouth.scale.setScalar(s);
+  mouth.position.set(0, -0.056 * s, 0.124 * s);
+  head.add(mouth);
+
+  if (isWife) {
+    // Graceful parted dark hair + low bun + floral gajra + red kumkum bindi
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.144 * s, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    hair.scale.set(0.95, 1.05, 1.0);
+    hair.position.set(0, 0.025 * s, -0.015 * s);
+    head.add(hair);
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.08 * s, 8, 6), hairMat);
+    bun.position.set(0, -0.015 * s, -0.145 * s);
+    head.add(bun);
+    const gajra = new THREE.Mesh(new THREE.TorusGeometry(0.072 * s, 0.018 * s, 5, 10), _sharedGajraMat);
+    gajra.position.set(0, -0.015 * s, -0.132 * s);
+    head.add(gajra);
+    const bindi = new THREE.Mesh(_sharedPupilGeo, _sharedBindiMat);
+    bindi.scale.setScalar(s * 0.9);
+    bindi.position.set(0, 0.052 * s, 0.128 * s);
+    head.add(bindi);
+  } else if (!isChild) {
+    // Sage hair crown + iconic Jata topknot + sculpted tapered beard + sacred forehead Tilak
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.143 * s, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    hair.scale.set(0.95, 1.04, 1.0);
+    hair.position.set(0, 0.025 * s, -0.015 * s);
+    head.add(hair);
+    const jata = new THREE.Mesh(new THREE.SphereGeometry(0.076 * s, 8, 6), hairMat);
+    jata.scale.set(0.95, 1.15, 0.95);
+    jata.position.set(0, 0.185 * s, -0.03 * s);
+    head.add(jata);
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.092 * s, 0.23 * s, 8), hairMat);
+    beard.rotation.x = Math.PI + 0.1;
+    beard.scale.set(1.0, 1.0, 0.72);
+    beard.position.set(0, -0.145 * s, 0.088 * s);
+    head.add(beard);
+    const tilak = new THREE.Mesh(_sharedMouthGeo, _sharedTilakMat);
+    tilak.scale.set(0.32 * s, 2.8 * s, 0.6 * s);
+    tilak.position.set(0, 0.058 * s, 0.126 * s);
+    head.add(tilak);
+  } else {
+    // Gurukul student hair + small shikha tuft + tilak
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.142 * s, 9, 7, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
+    hair.position.set(0, 0.025 * s, -0.01 * s);
+    head.add(hair);
+    const shikha = new THREE.Mesh(new THREE.ConeGeometry(0.026 * s, 0.11 * s, 5), hairMat);
+    shikha.position.set(0, 0.16 * s, -0.06 * s);
+    shikha.rotation.x = -0.5;
+    head.add(shikha);
+    const tilak = new THREE.Mesh(_sharedPupilGeo, _sharedTilakMat);
+    tilak.scale.setScalar(s * 0.9);
+    tilak.position.set(0, 0.052 * s, 0.128 * s);
+    head.add(tilak);
+  }
+  body.add(head);
+
+  // Articulated 2-segment Arms (shoulder -> upper arm -> elbow -> forearm -> sculpted palm)
+  const makeArm = (side: -1 | 1): { arm: THREE.Group; elbow: THREE.Group } => {
+    const arm = new THREE.Group();
+    arm.position.set(side * shoulderHalfW, 0.54 * s, 0);
+
+    const shoulderCap = new THREE.Mesh(_sharedJointGeo, isWife ? robeMat : skinMat);
+    shoulderCap.scale.setScalar(0.058 * s);
+    arm.add(shoulderCap);
+
+    const upperLen = 0.27 * s;
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048 * s, 0.042 * s, upperLen, 7),
+      isWife ? robeMat : skinMat
+    );
+    upper.position.y = -upperLen * 0.5;
+    upper.castShadow = true;
+    arm.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -upperLen, 0);
+    const elbowBall = new THREE.Mesh(_sharedJointGeo, skinMat);
+    elbowBall.scale.setScalar(0.04 * s);
+    elbow.add(elbowBall);
+
+    const foreLen = 0.24 * s;
+    const fore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.039 * s, 0.032 * s, foreLen, 7),
+      skinMat
+    );
+    fore.position.y = -foreLen * 0.5;
+    elbow.add(fore);
+
+    if (isWife) {
+      const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.036 * s, 0.008 * s, 5, 8), goldMat);
+      bangle.rotation.x = Math.PI / 2;
+      bangle.position.y = -foreLen + 0.035 * s;
+      elbow.add(bangle);
+    }
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038 * s, 6, 5), skinMat);
+    hand.scale.set(0.75, 1.15, 0.55);
+    hand.position.y = -foreLen - 0.025 * s;
+    elbow.add(hand);
+
+    arm.add(elbow);
+    body.add(arm);
+    return { arm, elbow };
+  };
+
+  const leftArmRig = makeArm(-1);
+  const rightArmRig = makeArm(1);
 
   if (isChild && bookMat) {
-    // Open sacred palm-leaf Granth in front of the student
-    const book = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.04 * s, 0.22 * s), bookMat);
-    book.position.set(0, 0.44 * s, 0.34 * s);
-    book.rotation.x = 0.28;
-    g.add(book);
+    // Open sacred palm-leaf Granth rested cleanly on child's lap/palms
+    const book = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.036 * s, 0.22 * s), bookMat);
+    book.position.set(0, 0.16 * s, 0.28 * s);
+    book.rotation.x = 0.3;
+    body.add(book);
   }
 
-  return { group: g, leftArm, rightArm, head };
+  return {
+    group: g,
+    body,
+    leftArm: leftArmRig.arm,
+    rightArm: rightArmRig.arm,
+    leftElbow: leftArmRig.elbow,
+    rightElbow: rightArmRig.elbow,
+    leftLeg,
+    rightLeg,
+    head,
+    mouth,
+  };
 }
 
 function buildQuadrupedAnimal(
@@ -406,97 +704,292 @@ function buildQuadrupedAnimal(
   bodyMat: THREE.Material,
   accentMat: THREE.Material,
   hornMat: THREE.Material
-): { root: THREE.Group; legs: THREE.Object3D[]; tail: THREE.Object3D | null; head: THREE.Object3D } {
+): {
+  root: THREE.Group;
+  body: THREE.Group;
+  legs: AnimalLegRig[];
+  tail: THREE.Group;
+  neck: THREE.Group;
+  head: THREE.Group;
+} {
   const root = new THREE.Group();
   const isRabbit = kind === 'RABBIT';
   const isGoat = kind === 'GOAT';
   const isDeer = kind === 'DEER';
   const isBuffalo = kind === 'BUFFALO';
-  const bw = isRabbit ? 0.32 : isGoat ? 0.46 : isDeer ? 0.50 : isBuffalo ? 0.96 : 0.82;
-  const bh = isRabbit ? 0.28 : isGoat ? 0.44 : isDeer ? 0.48 : isBuffalo ? 0.84 : 0.74;
-  const bl = isRabbit ? 0.48 : isGoat ? 0.88 : isDeer ? 1.16 : isBuffalo ? 1.85 : 1.65;
-  const legH = isRabbit ? 0.16 : isGoat ? 0.52 : isDeer ? 0.86 : isBuffalo ? 0.76 : 0.82;
-  const legR = isRabbit ? 0.05 : isGoat ? 0.055 : isDeer ? 0.05 : isBuffalo ? 0.11 : 0.09;
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bl), bodyMat);
-  torso.position.y = legH + bh * 0.45;
-  torso.castShadow = true;
-  root.add(torso);
+  const chestR = isRabbit ? 0.145 : isGoat ? 0.22 : isDeer ? 0.24 : isBuffalo ? 0.44 : 0.38;
+  const bodyLen = isRabbit ? 0.34 : isGoat ? 0.72 : isDeer ? 0.94 : isBuffalo ? 1.48 : 1.32;
+  const legUpperLen = isRabbit ? 0.105 : isGoat ? 0.28 : isDeer ? 0.44 : isBuffalo ? 0.40 : 0.42;
+  const legLowerLen = isRabbit ? 0.09 : isGoat ? 0.26 : isDeer ? 0.42 : isBuffalo ? 0.36 : 0.39;
+  const hoofH = isRabbit ? 0.035 : 0.055;
+  const legTopY = legUpperLen + legLowerLen + hoofH;
+  const hipHalfW = chestR * (isRabbit ? 0.62 : isDeer ? 0.65 : 0.68);
+  const legZ = bodyLen * 0.46;
 
-  // Indian cow sacred hump
-  if (kind === 'COW') {
-    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.28, 7, 6), bodyMat);
-    hump.scale.set(0.85, 1.1, 1.1);
-    hump.position.set(0, legH + bh * 0.95, bl * 0.22);
-    root.add(hump);
-  }
+  // Body pivot centered at torso height so walk bob & grazing tilt look organic
+  const body = new THREE.Group();
+  body.position.y = legTopY + chestR * (isRabbit ? 0.48 : 0.68);
+  root.add(body);
 
-  // Head + neck
-  const head = new THREE.Group();
-  head.position.set(0, legH + bh * (isDeer ? 1.18 : 0.72), bl * 0.5 + (isDeer ? 0.2 : 0.14));
-  const headBox = new THREE.Mesh(
-    new THREE.BoxGeometry(bw * 0.56, bh * 0.48, bl * 0.3),
+  // Sculpted organic barrel ribcage + waist + rump (zero Minecraft boxes!)
+  const ribcage = new THREE.Mesh(
+    new THREE.SphereGeometry(chestR, 11, 9),
     bodyMat
   );
-  head.add(headBox);
+  ribcage.scale.set(isBuffalo ? 1.02 : isDeer ? 0.82 : 0.92, isBuffalo ? 0.96 : 0.95, 1.25);
+  ribcage.position.set(0, 0, bodyLen * 0.22);
+  ribcage.castShadow = true;
+  body.add(ribcage);
 
-  // Ears / horns / antlers
+  const belly = new THREE.Mesh(
+    new THREE.CylinderGeometry(chestR * 0.86, chestR * 0.82, bodyLen * 0.72, 10),
+    bodyMat
+  );
+  belly.rotation.x = Math.PI / 2;
+  belly.scale.set(isDeer ? 0.8 : 0.92, 1.0, isBuffalo ? 0.98 : 0.94);
+  belly.position.set(0, -chestR * 0.04, 0);
+  belly.castShadow = true;
+  body.add(belly);
+
+  const rump = new THREE.Mesh(
+    new THREE.SphereGeometry(chestR * (isRabbit ? 1.08 : 0.94), 10, 8),
+    bodyMat
+  );
+  rump.scale.set(isDeer ? 0.84 : 0.95, 0.96, 1.12);
+  rump.position.set(0, isRabbit ? 0.02 : 0.03, -bodyLen * 0.28);
+  rump.castShadow = true;
+  body.add(rump);
+
+  // Species anatomical hallmarks
+  if (kind === 'COW') {
+    // Sacred Indian Zebu/Gir hump + hanging throat dewlap + udder + gentle brown patch
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.24, 9, 7), bodyMat);
+    hump.scale.set(0.75, 1.12, 1.05);
+    hump.position.set(0, chestR * 0.95, bodyLen * 0.28);
+    body.add(hump);
+    const dewlap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 7, 5), accentMat);
+    dewlap.scale.set(0.35, 1.45, 1.25);
+    dewlap.position.set(0, -chestR * 0.52, bodyLen * 0.48);
+    body.add(dewlap);
+    const udder = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 6), _sharedPinkMat);
+    udder.position.set(0, -chestR * 0.78, -bodyLen * 0.16);
+    body.add(udder);
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(chestR * 0.56, 8, 6), accentMat);
+    patch.scale.set(1.06, 0.72, 1.15);
+    patch.position.set(0.08, chestR * 0.24, -0.08);
+    body.add(patch);
+  } else if (kind === 'BUFFALO') {
+    // Broad heavy shoulder crest
+    const withers = new THREE.Mesh(new THREE.SphereGeometry(0.28, 9, 7), bodyMat);
+    withers.scale.set(1.08, 0.85, 1.18);
+    withers.position.set(0, chestR * 0.78, bodyLen * 0.28);
+    body.add(withers);
+  } else if (kind === 'DEER') {
+    // White chest throat fur + soft dappled fawn spots along flanks
+    const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(chestR * 0.62, 8, 6), accentMat);
+    chestPatch.scale.set(0.75, 1.05, 0.9);
+    chestPatch.position.set(0, -chestR * 0.15, bodyLen * 0.42);
+    body.add(chestPatch);
+    const spotOffsets: Array<[number, number, number]> = [
+      [-0.17, 0.12, 0.12],
+      [0.17, 0.14, 0.06],
+      [-0.18, 0.08, -0.14],
+      [0.18, 0.1, -0.2],
+      [-0.15, 0.18, -0.02],
+      [0.15, 0.16, -0.12],
+    ];
+    for (const [sx, sy, sz] of spotOffsets) {
+      const spot = new THREE.Mesh(_sharedJointGeo, accentMat);
+      spot.scale.set(0.036, 0.03, 0.044);
+      spot.position.set(sx, sy, sz);
+      body.add(spot);
+    }
+  }
+
+  // Articulated Neck Pivot (tilts down gracefully for grazing!)
+  const neck = new THREE.Group();
+  neck.position.set(0, chestR * (isDeer ? 0.55 : isRabbit ? 0.35 : 0.28), bodyLen * (isRabbit ? 0.44 : 0.42));
+  const neckLen = isRabbit ? 0.08 : isGoat ? 0.34 : isDeer ? 0.56 : isBuffalo ? 0.42 : 0.44;
+  const neckRTop = isRabbit ? 0.085 : isGoat ? 0.11 : isDeer ? 0.105 : isBuffalo ? 0.23 : 0.19;
+  const neckRBot = isRabbit ? 0.11 : isGoat ? 0.145 : isDeer ? 0.145 : isBuffalo ? 0.31 : 0.26;
+  const neckMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(neckRTop, neckRBot, neckLen, 9),
+    bodyMat
+  );
+  neckMesh.position.set(0, neckLen * 0.38, neckLen * (isDeer ? 0.28 : 0.36));
+  neckMesh.rotation.x = isDeer ? 0.48 : isBuffalo ? 0.92 : isRabbit ? 0.55 : 0.72;
+  neck.add(neckMesh);
+  body.add(neck);
+
+  // Articulated Head with tapered snout, glossy eyes, nostrils, ears & species horns/antlers
+  const head = new THREE.Group();
+  head.position.set(
+    0,
+    neckLen * (isDeer ? 0.82 : isBuffalo ? 0.58 : isRabbit ? 0.65 : 0.7),
+    neckLen * (isDeer ? 0.58 : isBuffalo ? 0.76 : isRabbit ? 0.52 : 0.68)
+  );
+  const headR = isRabbit ? 0.105 : isGoat ? 0.145 : isDeer ? 0.14 : isBuffalo ? 0.24 : 0.21;
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(headR, 10, 8), bodyMat);
+  cranium.scale.set(isDeer ? 0.86 : 0.94, 0.92, 1.15);
+  head.add(cranium);
+
+  const snout = new THREE.Mesh(
+    new THREE.CylinderGeometry(headR * 0.42, headR * 0.68, headR * 1.18, 9),
+    isBuffalo ? bodyMat : accentMat
+  );
+  snout.rotation.x = Math.PI * 0.5 + 0.18;
+  snout.position.set(0, -headR * 0.24, headR * 1.05);
+  head.add(snout);
+
+  const noseTip = new THREE.Mesh(
+    _sharedJointGeo,
+    isRabbit ? _sharedPinkMat : _sharedDarkMat
+  );
+  noseTip.scale.set(headR * 0.32, headR * 0.22, headR * 0.22);
+  noseTip.position.set(0, -headR * 0.28, headR * 1.6);
+  head.add(noseTip);
+
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(_sharedPupilGeo, _sharedDarkMat);
+    eye.scale.setScalar(headR * 14);
+    eye.position.set(sx * headR * 0.72, headR * 0.16, headR * 0.52);
+    head.add(eye);
+  }
+
+  // Species Ears, Horns, Antlers & Goat Beard
   if (isRabbit) {
-    for (const sx of [-0.07, 0.07]) {
-      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.06), accentMat);
-      ear.position.set(sx, 0.18, -0.02);
-      ear.rotation.x = -0.18;
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.036, 0.25, 7), bodyMat);
+      ear.scale.set(0.68, 1.0, 1.15);
+      ear.position.set(sx * 0.055, 0.18, -0.02);
+      ear.rotation.set(-0.22, 0, sx * 0.14);
       head.add(ear);
+      const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.2, 5), _sharedPinkMat);
+      inner.position.set(sx * 0.055, 0.175, -0.005);
+      inner.rotation.set(-0.22, 0, sx * 0.14);
+      head.add(inner);
     }
   } else if (isDeer) {
-    for (const sx of [-0.12, 0.12]) {
-      const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.028, 0.48, 5), hornMat);
-      antler.position.set(sx, 0.28, -0.04);
-      antler.rotation.set(-0.2, 0, sx * 2.2);
-      head.add(antler);
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.17, 6), bodyMat);
+      ear.position.set(sx * 0.125, 0.09, -0.05);
+      ear.rotation.set(-0.25, 0, -sx * 0.85);
+      head.add(ear);
+      // Multi-branch elegant stag antlers
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 0.44, 6), hornMat);
+      stem.position.set(sx * 0.09, 0.24, -0.04);
+      stem.rotation.set(-0.22, 0, -sx * 0.44);
+      head.add(stem);
+      const tine1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.19, 5), hornMat);
+      tine1.position.set(sx * 0.16, 0.28, 0.04);
+      tine1.rotation.set(0.42, 0, -sx * 0.25);
+      head.add(tine1);
+      const tine2 = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.012, 0.16, 5), hornMat);
+      tine2.position.set(sx * 0.2, 0.39, -0.06);
+      tine2.rotation.set(-0.48, 0, -sx * 0.58);
+      head.add(tine2);
     }
   } else {
-    // Cow, Buffalo, Goat curved horns
+    // Cow, Buffalo, Goat: curved horns + organic lateral ears (+ cute beard on Goat)
     for (const sx of [-1, 1]) {
-      const hLen = isBuffalo ? 0.46 : isGoat ? 0.24 : 0.32;
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(isBuffalo ? 0.065 : 0.04, hLen, 5), hornMat);
-      horn.position.set(sx * bw * 0.26, bh * 0.28, -0.04);
-      horn.rotation.set(-0.35, 0, -sx * (isBuffalo ? 0.95 : 0.55));
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.36, 7, 5), bodyMat);
+      ear.scale.set(1.6, 0.45, 0.72);
+      ear.position.set(sx * headR * 0.98, headR * 0.08, -headR * 0.12);
+      ear.rotation.z = sx * (isGoat ? -0.35 : -0.45);
+      head.add(ear);
+
+      const hLen = isBuffalo ? 0.52 : isGoat ? 0.26 : 0.34;
+      const hR = isBuffalo ? 0.056 : isGoat ? 0.028 : 0.036;
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(hR, hLen, 7), hornMat);
+      horn.position.set(sx * headR * 0.62, headR * 0.78, -headR * 0.22);
+      horn.rotation.set(isBuffalo ? -0.78 : -0.42, 0, -sx * (isBuffalo ? 1.05 : 0.52));
       head.add(horn);
     }
+    if (isGoat) {
+      const beard = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.15, 6), accentMat);
+      beard.rotation.x = Math.PI + 0.2;
+      beard.position.set(0, -headR * 0.68, headR * 0.92);
+      head.add(beard);
+    }
   }
-  root.add(head);
+  neck.add(head);
 
-  // Legs
-  const legs: THREE.Object3D[] = [];
-  const lox = bw * 0.34;
-  const loz = bl * 0.36;
-  const legCoords = [
-    [-lox, loz],
-    [lox, loz],
-    [-lox, -loz],
-    [lox, -loz],
+  // Articulated 4-Leg Skeleton (Upper thigh/shoulder -> knee/hock joint -> lower cannon -> hoof at y = 0!)
+  const legs: AnimalLegRig[] = [];
+  const legDefs: Array<[number, number, boolean]> = [
+    [-hipHalfW, legZ, true],
+    [hipHalfW, legZ, true],
+    [-hipHalfW, -legZ, false],
+    [hipHalfW, -legZ, false],
   ];
-  for (const [lx, lz] of legCoords) {
-    const legPivot = new THREE.Group();
-    legPivot.position.set(lx, legH, lz);
-    const legMesh = new THREE.Mesh(new THREE.CylinderGeometry(legR, legR * 0.85, legH, 6), bodyMat);
-    legMesh.position.y = -legH * 0.5;
-    legPivot.add(legMesh);
-    root.add(legPivot);
-    legs.push(legPivot);
+  for (const [lx, lz, isFront] of legDefs) {
+    const hip = new THREE.Group();
+    hip.position.set(lx, legTopY, lz);
+
+    const upperR = isRabbit ? 0.068 : isGoat ? 0.068 : isDeer ? 0.066 : isBuffalo ? 0.125 : 0.105;
+    const lowerR = upperR * 0.66;
+
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(upperR * (isFront ? 0.95 : 1.18), upperR * 0.72, legUpperLen, 8),
+      bodyMat
+    );
+    upper.position.y = -legUpperLen * 0.5;
+    upper.castShadow = true;
+    hip.add(upper);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -legUpperLen, 0);
+    const kneeJoint = new THREE.Mesh(_sharedJointGeo, bodyMat);
+    kneeJoint.scale.setScalar(lowerR * 1.12);
+    knee.add(kneeJoint);
+
+    const lower = new THREE.Mesh(
+      new THREE.CylinderGeometry(lowerR, lowerR * 0.85, legLowerLen, 7),
+      isDeer ? accentMat : bodyMat
+    );
+    lower.position.y = -legLowerLen * 0.5;
+    knee.add(lower);
+
+    // Sculpted hoof / paw touching exact y = 0
+    const hoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(lowerR * 0.98, lowerR * 1.12, hoofH, 7),
+      isRabbit ? bodyMat : _sharedHoofMat
+    );
+    hoof.position.set(0, -legLowerLen - hoofH * 0.5, isRabbit ? 0.025 : 0.01);
+    knee.add(hoof);
+
+    hip.add(knee);
+    root.add(hip);
+    legs.push({ hip, knee });
   }
 
-  // Tail
-  const tail = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.05, isRabbit ? 0.14 : 0.52, 5),
-    accentMat
-  );
-  tail.position.set(0, legH + bh * 0.38, -bl * 0.52);
-  tail.rotation.x = isRabbit ? 1.2 : 0.4;
-  root.add(tail);
+  // Articulated swinging Tail pivot
+  const tail = new THREE.Group();
+  tail.position.set(0, chestR * 0.25, -bodyLen * 0.48);
+  if (isRabbit) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 6), accentMat);
+    puff.position.set(0, 0.02, -0.04);
+    tail.add(puff);
+  } else if (isGoat || isDeer) {
+    const stub = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.24, 6), accentMat);
+    stub.position.set(0, 0.04, -0.08);
+    stub.rotation.x = isGoat ? -0.9 : 2.3;
+    tail.add(stub);
+  } else {
+    // Long cow / buffalo tail with dark fly-whisk tuft
+    const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.018, 0.62, 6), bodyMat);
+    strand.position.set(0, -0.3, -0.04);
+    strand.rotation.x = 0.14;
+    tail.add(strand);
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.22, 6), accentMat);
+    tuft.position.set(0, -0.62, -0.09);
+    tuft.rotation.x = Math.PI + 0.12;
+    tail.add(tuft);
+  }
+  body.add(tail);
 
-  return { root, legs, tail, head };
+  return { root, body, legs, tail, neck, head };
 }
 
 function buildViradhaBossRig(): ViradhaBossRig {
@@ -631,18 +1124,19 @@ function buildViradhaBossRig(): ViradhaBossRig {
   auraRing.position.y = 0.08;
   root.add(auraRing);
 
-  // Deflection golden shield flash (proves Astra/weapon immunity!)
+  // Clean translucent deflection flash (no wireframe sphere mesh)
   const deflectShield = new THREE.Mesh(
-    new THREE.SphereGeometry(2.45, 16, 12),
+    new THREE.SphereGeometry(2.35, 16, 12),
     new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
       transparent: true,
       opacity: 0.0,
-      wireframe: true,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
   );
   deflectShield.position.y = 2.5;
+  deflectShield.visible = false;
   root.add(deflectShield);
 
   // KO & Stun dizzy stars + halo orbiting directly around Viradha's head
@@ -718,19 +1212,19 @@ function buildLordBrahmaRig(): BrahmaRig {
   });
   const beardMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
 
-  // Radiant beam of golden light descending from heaven
+  // Subtle divine golden radiance during Brahma appearance only (no tall cylinder sheet)
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.6, 5.4, 48, 18, 1, true),
+    new THREE.CylinderGeometry(2.2, 3.8, 16, 18, 1, true),
     new THREE.MeshBasicMaterial({
       color: 0xfde68a,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.09,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
   );
-  beam.position.y = 22;
+  beam.position.y = 8;
   root.add(beam);
 
   // Giant floating sacred pink lotus throne
@@ -860,12 +1354,12 @@ export function buildRishiVillageAndViradhaSystem(
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
   const emberMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
-  // 1. Sacred Village Cobblestone Plaza & Arch Entrance
+  // 1. Sacred Village Cobblestone Plaza grounded flush into Tapovan meadow
   const plaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(28, 30, 0.25, isMobile ? 16 : 24),
+    new THREE.CylinderGeometry(28, 30.5, 0.36, isMobile ? 16 : 24),
     stonePlazaMat
   );
-  plaza.position.set(cx, baseGroundY + 0.08, cz);
+  plaza.position.set(cx, baseGroundY - 0.1, cz);
   plaza.receiveShadow = true;
   group.add(plaza);
 
@@ -1027,11 +1521,26 @@ export function buildRishiVillageAndViradhaSystem(
     group.add(rishiRig.group);
     residents.push({
       group: rishiRig.group,
+      body: rishiRig.body,
       leftArm: rishiRig.leftArm,
       rightArm: rishiRig.rightArm,
+      leftElbow: rishiRig.leftElbow,
+      rightElbow: rishiRig.rightElbow,
+      leftLeg: rishiRig.leftLeg,
+      rightLeg: rishiRig.rightLeg,
       head: rishiRig.head,
+      mouth: rishiRig.mouth,
       homeX: rx,
       homeZ: rz,
+      x: rx,
+      z: rz,
+      yaw: rYaw,
+      targetX: rx,
+      targetZ: rz,
+      waitTimer: 1.5 + rng() * 5.0,
+      walkSpeed: 0.95 + rng() * 0.45,
+      canWalk: ring >= 2 || i % 3 === 0,
+      isTalkingTimer: 0,
       baseY: ry,
       baseYaw: rYaw,
       phase: rng() * Math.PI * 2,
@@ -1039,7 +1548,7 @@ export function buildRishiVillageAndViradhaSystem(
       partnerIdx: i,
     });
 
-    // Wife standing/sitting faithfully alongside each Rishi
+    // Wife standing/walking faithfully alongside each Rishi
     const wx = rx + Math.cos(ang + 0.08) * 1.18;
     const wz = rz + Math.sin(ang + 0.08) * 1.18;
     const wy = groundHeightAt(wx, wz);
@@ -1057,11 +1566,26 @@ export function buildRishiVillageAndViradhaSystem(
     group.add(wifeRig.group);
     residents.push({
       group: wifeRig.group,
+      body: wifeRig.body,
       leftArm: wifeRig.leftArm,
       rightArm: wifeRig.rightArm,
+      leftElbow: wifeRig.leftElbow,
+      rightElbow: wifeRig.rightElbow,
+      leftLeg: wifeRig.leftLeg,
+      rightLeg: wifeRig.rightLeg,
       head: wifeRig.head,
+      mouth: wifeRig.mouth,
       homeX: wx,
       homeZ: wz,
+      x: wx,
+      z: wz,
+      yaw: wYaw,
+      targetX: wx,
+      targetZ: wz,
+      waitTimer: 2.0 + rng() * 5.5,
+      walkSpeed: 0.85 + rng() * 0.4,
+      canWalk: ring >= 2 || i % 2 === 1,
+      isTalkingTimer: 0,
       baseY: wy,
       baseYaw: wYaw,
       phase: rng() * Math.PI * 2,
@@ -1092,17 +1616,44 @@ export function buildRishiVillageAndViradhaSystem(
       goldMat,
       bookMat
     );
-    child.group.position.set(bx, by, bz);
+    // Natural cross-legged seated study pose flush on the woven mat
+    child.body.position.y *= 0.42;
+    child.leftLeg.hip.position.y = 0.14;
+    child.rightLeg.hip.position.y = 0.14;
+    child.leftLeg.hip.rotation.set(-1.35, 0.45, 0);
+    child.rightLeg.hip.rotation.set(-1.35, -0.45, 0);
+    child.leftLeg.knee.rotation.x = 1.6;
+    child.rightLeg.knee.rotation.x = 1.6;
+    child.leftArm.rotation.set(-0.68, 0.25, -0.1);
+    child.rightArm.rotation.set(-0.68, -0.25, 0.1);
+    child.leftElbow.rotation.x = -0.85;
+    child.rightElbow.rotation.x = -0.85;
+    child.group.position.set(bx, by + 0.08, bz);
     child.group.rotation.y = 0;
     group.add(child.group);
     residents.push({
       group: child.group,
+      body: child.body,
       leftArm: child.leftArm,
       rightArm: child.rightArm,
+      leftElbow: child.leftElbow,
+      rightElbow: child.rightElbow,
+      leftLeg: child.leftLeg,
+      rightLeg: child.rightLeg,
       head: child.head,
+      mouth: child.mouth,
       homeX: bx,
       homeZ: bz,
-      baseY: by,
+      x: bx,
+      z: bz,
+      yaw: 0,
+      targetX: bx,
+      targetZ: bz,
+      waitTimer: 99,
+      walkSpeed: 0,
+      canWalk: false,
+      isTalkingTimer: 0,
+      baseY: by + 0.08,
       baseYaw: 0,
       phase: rng() * Math.PI * 2,
       isWife: false,
@@ -1167,8 +1718,10 @@ export function buildRishiVillageAndViradhaSystem(
       animals.push({
         kind,
         root: built.root,
+        body: built.body,
         legs: built.legs,
         tail: built.tail,
+        neck: built.neck,
         head: built.head,
         x: ax,
         z: az,
@@ -1179,8 +1732,10 @@ export function buildRishiVillageAndViradhaSystem(
         targetZ: az,
         speed,
         phase: rng() * Math.PI * 2,
-        waitTimer: 1 + rng() * 4,
-        voiceTimer: 4 + rng() * 10,
+        waitTimer: 0.8 + rng() * 3.5,
+        voiceTimer: 3 + rng() * 8,
+        grazePhase: rng() * Math.PI * 2,
+        callTiltTimer: 0,
         baseY: ay,
       });
     }
@@ -1823,23 +2378,28 @@ export function buildRishiVillageAndViradhaSystem(
         return 'हे प्रभु! विराध राक्षस ने हमारे तपोवन में सभी 50 ऋषियों और उनकी पत्नियों को बंदी बना लिया है!';
       }
 
-      // Check any Rishi in the Ashram village
-      let bestDist = 8.5;
-      let hit = false;
+      // Check any Rishi or Rishipatni in the Ashram village using live walking positions
+      let bestDist = 9.0;
+      let speaker: ResidentAgent | null = null;
       for (let i = 0; i < residents.length; i++) {
         const r = residents[i];
-        const d = Math.hypot(playerX - r.homeX, playerZ - r.homeZ);
+        const d = Math.hypot(playerX - r.x, playerZ - r.z);
         if (d < bestDist) {
           bestDist = d;
-          hit = true;
+          speaker = r;
         }
       }
-      if (!hit) return null;
+      if (!speaker) return null;
+      speaker.isTalkingTimer = 5.5;
+      speaker.yaw = Math.atan2(playerX - speaker.x, playerZ - speaker.z);
       const line =
         phase === 'COMPLETE'
           ? 'जय श्री राम! आपने विराध को जीवित दफ़न कर हमारे तपोवन को मुक्त करा दिया!'
           : RISHI_CONVERSATION_LINES[Math.floor(Math.random() * RISHI_CONVERSATION_LINES.length)];
-      soundEngine.speakDivineHindiVoice(line, { pitch: 0.96, rate: 0.95 });
+      soundEngine.speakDivineHindiVoice(line, {
+        pitch: speaker.isWife ? 1.18 : speaker.isChild ? 1.32 : 0.94,
+        rate: 0.95,
+      });
       return line;
     },
 
@@ -2281,10 +2841,12 @@ export function buildRishiVillageAndViradhaSystem(
       moveCooldown = Math.max(0, moveCooldown - dt);
       if (deflectTimer > 0) {
         deflectTimer = Math.max(0, deflectTimer - dt);
+        viradhaRig.deflectShield.visible = true;
         (viradhaRig.deflectShield.material as THREE.MeshBasicMaterial).opacity =
-          Math.min(0.7, deflectTimer * 1.1);
+          Math.min(0.45, deflectTimer * 0.8);
         viradhaRig.deflectShield.rotation.y += dt * 4.5;
       } else {
+        viradhaRig.deflectShield.visible = false;
         (viradhaRig.deflectShield.material as THREE.MeshBasicMaterial).opacity = 0;
       }
       if (immunityNoticeTimer > 0) {
@@ -2316,7 +2878,8 @@ export function buildRishiVillageAndViradhaSystem(
         messengerRig.rightArm.rotation.x = -0.95;
       }
 
-      // Animate 50 Rishis, 50 Wives & 10 Children
+      // Animate 50 Rishis, 50 Wives & 10 Children — full articulated walking, praying, gesturing & speaking!
+      const nearVillage = Math.hypot(playerX - cx, playerZ - cz) < 165;
       if (!frozen) {
         const captured =
           phase === 'MESSENGER_AYODHYA' ||
@@ -2324,38 +2887,194 @@ export function buildRishiVillageAndViradhaSystem(
           phase === 'CLEAR_GUARDS' ||
           phase === 'BOSS_FIGHT';
         const cheering = phase === 'COMPLETE';
+        const canRoamFree = !captured && !cheering;
+
+        // Ambient respectful Tapovan chanting / chatting voice when hero visits near sages
+        if (nearVillage && canRoamFree && !('__tapovanChatterCooldown' in group.userData)) {
+          group.userData.__tapovanChatterCooldown = 3.5;
+          group.userData.__tapovanChatterIdx = 0;
+        }
+        if (nearVillage && canRoamFree) {
+          group.userData.__tapovanChatterCooldown -= dt;
+          if (group.userData.__tapovanChatterCooldown <= 0) {
+            group.userData.__tapovanChatterCooldown = 14 + rng() * 10;
+            // Pick closest visible resident to speak naturally
+            let closest: ResidentAgent | null = null;
+            let bestD = 32;
+            for (let i = 0; i < residents.length; i++) {
+              const cand = residents[i];
+              const d = Math.hypot(playerX - cand.x, playerZ - cand.z);
+              if (d < bestD) {
+                bestD = d;
+                closest = cand;
+              }
+            }
+            if (closest) {
+              const idx = group.userData.__tapovanChatterIdx % AMBIENT_TAPOVAN_CHATTER.length;
+              group.userData.__tapovanChatterIdx = idx + 1;
+              closest.isTalkingTimer = 4.6;
+              closest.waitTimer = Math.max(closest.waitTimer, 4.6);
+              soundEngine.speakDivineHindiVoice(AMBIENT_TAPOVAN_CHATTER[idx], {
+                pitch: closest.isWife ? 1.15 : closest.isChild ? 1.3 : 0.92,
+                rate: 0.92,
+              });
+            }
+          }
+        }
+
+        const isClearOfObstacles = (tx: number, tz: number) => {
+          for (let ci = 0; ci < circleColliders.length; ci++) {
+            const c = circleColliders[ci];
+            if (Math.hypot(tx - c.x, tz - c.z) < c.r + 1.1) return false;
+          }
+          return true;
+        };
+
         for (let i = 0; i < residents.length; i++) {
           const r = residents[i];
+          if (r.isTalkingTimer > 0) r.isTalkingTimer = Math.max(0, r.isTalkingTimer - dt);
+
+          // Animated mouth movement when speaking or chanting
+          const isSpeaking = r.isTalkingTimer > 0 || (r.isChild && nearVillage);
+          r.mouth.scale.y = isSpeaking
+            ? 0.95 + Math.abs(Math.sin(elapsed * 13 + r.phase)) * 1.45
+            : 1.0;
+
           if (r.isChild) {
-            r.head.rotation.x = 0.2 + Math.sin(elapsed * 2.6 + r.phase) * 0.14;
-          } else if (captured) {
+            // Seated Gurukul students gently sway, recite & nod over open Granths
+            r.head.rotation.x = 0.22 + Math.sin(elapsed * 2.4 + r.phase) * 0.14;
+            r.head.rotation.y = Math.sin(elapsed * 1.1 + r.phase) * 0.1;
+            r.body.rotation.x = 0.08 + Math.sin(elapsed * 1.8 + r.phase) * 0.04;
+            r.leftElbow.rotation.x = -0.82 + Math.sin(elapsed * 2.1 + r.phase) * 0.06;
+            r.rightElbow.rotation.x = -0.82 - Math.sin(elapsed * 2.1 + r.phase) * 0.06;
+            continue;
+          }
+
+          if (captured) {
             // Huddled gently trembling while awaiting rescue
             r.head.rotation.y = Math.sin(elapsed * 2.2 + r.phase) * 0.22;
-            r.leftArm.rotation.x = -1.6;
-            r.rightArm.rotation.x = -1.6;
-          } else if (cheering) {
-            r.leftArm.rotation.x = -2.6 + Math.sin(elapsed * 6 + r.phase) * 0.25;
-            r.rightArm.rotation.x = -2.6 - Math.sin(elapsed * 6 + r.phase) * 0.25;
+            r.leftLeg.hip.rotation.x *= 0.85;
+            r.rightLeg.hip.rotation.x *= 0.85;
+            r.leftLeg.knee.rotation.x *= 0.85;
+            r.rightLeg.knee.rotation.x *= 0.85;
+            r.leftArm.rotation.x = -1.55;
+            r.rightArm.rotation.x = -1.55;
+            r.leftElbow.rotation.x = -0.7;
+            r.rightElbow.rotation.x = -0.7;
+            continue;
+          }
+
+          if (cheering) {
+            // Joyous clapping & jumping after Viradha Mukti!
+            r.leftArm.rotation.x = -2.45 + Math.sin(elapsed * 6 + r.phase) * 0.28;
+            r.rightArm.rotation.x = -2.45 - Math.sin(elapsed * 6 + r.phase) * 0.28;
+            r.leftElbow.rotation.x = -0.2;
+            r.rightElbow.rotation.x = -0.2;
             r.group.position.y = r.baseY + Math.abs(Math.sin(elapsed * 4.5 + r.phase)) * 0.22;
+            r.leftLeg.hip.rotation.x = 0;
+            r.rightLeg.hip.rotation.x = 0;
+            continue;
+          }
+
+          // Natural articulated strolling & chatting around Tapovan
+          if (r.canWalk && r.isTalkingTimer <= 0 && nearVillage) {
+            r.waitTimer -= dt;
+            if (r.waitTimer <= 0) {
+              for (let attempt = 0; attempt < 5; attempt++) {
+                const a = rng() * Math.PI * 2;
+                const dist = 3.5 + rng() * 11;
+                const tx = r.homeX + Math.cos(a) * dist;
+                const tz = r.homeZ + Math.sin(a) * dist;
+                if (isClearOfObstacles(tx, tz)) {
+                  r.targetX = tx;
+                  r.targetZ = tz;
+                  break;
+                }
+              }
+              r.waitTimer = 5.0 + rng() * 6.5;
+            }
+
+            const dx = r.targetX - r.x;
+            const dz = r.targetZ - r.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.35) {
+              const step = Math.min(d, r.walkSpeed * dt);
+              const nx = r.x + (dx / d) * step;
+              const nz = r.z + (dz / d) * step;
+              r.x = nx;
+              r.z = nz;
+              r.baseY = groundHeightAt(r.x, r.z);
+              const desiredYaw = Math.atan2(dx, dz);
+              let diff = desiredYaw - r.yaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              r.yaw += diff * Math.min(1, dt * 5.2);
+              r.phase += dt * 4.8 * (r.walkSpeed / 1.05);
+
+              // Smooth 2-segment human stride (hip + knee bend + opposite arm swing + hip bob!)
+              const stride = Math.sin(r.phase);
+              r.leftLeg.hip.rotation.x = stride * 0.44;
+              r.rightLeg.hip.rotation.x = -stride * 0.44;
+              r.leftLeg.knee.rotation.x = Math.max(0, -Math.cos(r.phase)) * 0.56;
+              r.rightLeg.knee.rotation.x = Math.max(0, Math.cos(r.phase)) * 0.56;
+              r.leftArm.rotation.x = -stride * 0.34;
+              r.rightArm.rotation.x = stride * 0.34;
+              r.leftArm.rotation.y *= 0.8;
+              r.rightArm.rotation.y *= 0.8;
+              r.leftArm.rotation.z *= 0.8;
+              r.rightArm.rotation.z *= 0.8;
+              r.leftElbow.rotation.x = -0.25 - Math.max(0, stride) * 0.2;
+              r.rightElbow.rotation.x = -0.25 - Math.max(0, -stride) * 0.2;
+              r.group.position.set(r.x, r.baseY, r.z);
+              r.group.rotation.y = r.yaw;
+              r.body.position.y = (r.isWife ? 0.785 : 0.852) + Math.abs(Math.cos(r.phase)) * 0.032;
+              r.head.rotation.y = Math.sin(elapsed * 0.8 + r.phase) * 0.1;
+              continue;
+            }
+          }
+
+          // Idle / Praying / Conversing pose with natural hand gestures & head nods
+          r.leftLeg.hip.rotation.x *= 0.85;
+          r.rightLeg.hip.rotation.x *= 0.85;
+          r.leftLeg.knee.rotation.x *= 0.85;
+          r.rightLeg.knee.rotation.x *= 0.85;
+          r.group.position.set(r.x, r.baseY, r.z);
+          r.group.rotation.y = r.yaw;
+          r.body.position.y = (r.isWife ? 0.785 : 0.852) + Math.sin(elapsed * 2.0 + r.phase) * 0.012;
+
+          if (r.isTalkingTimer > 0) {
+            // Expressive conversational speaking gestures
+            r.leftArm.rotation.x = -0.78 + Math.sin(elapsed * 4.5 + r.phase) * 0.22;
+            r.rightArm.rotation.x = -0.92 + Math.cos(elapsed * 5.1 + r.phase) * 0.26;
+            r.leftElbow.rotation.x = -0.65 + Math.sin(elapsed * 3.8) * 0.2;
+            r.rightElbow.rotation.x = -0.78 + Math.cos(elapsed * 4.2) * 0.22;
+            r.head.rotation.x = Math.sin(elapsed * 3.2 + r.phase) * 0.1;
+            r.head.rotation.y = Math.cos(elapsed * 2.1 + r.phase) * 0.16;
           } else {
-            r.leftArm.rotation.x = -0.95 + Math.sin(elapsed * 1.4 + r.phase) * 0.08;
-            r.rightArm.rotation.x = -0.95 + Math.sin(elapsed * 1.4 + r.phase) * 0.08;
+            // Gentle namaste / aahuti offering prayer at the sacred Yagya Kunds
+            const prayer = Math.sin(elapsed * 1.45 + r.phase) * 0.08;
+            r.leftArm.rotation.set(-0.85 + prayer, 0.22, -0.14);
+            r.rightArm.rotation.set(-0.85 + prayer, -0.22, 0.14);
+            r.leftElbow.rotation.x = -0.92;
+            r.rightElbow.rotation.x = -0.92;
+            r.head.rotation.x = 0.06 + prayer * 0.6;
+            r.head.rotation.y = Math.sin(elapsed * 0.65 + r.phase) * 0.18;
           }
         }
       }
 
-      // Animate Farm Animals & Wildlife with Voices when player visits the Rishi Village!
-      const nearVillage = Math.hypot(playerX - cx, playerZ - cz) < 165;
+      // Animate Articulated Quadruped Farm Animals & Wildlife (walking, grazing, knee flex & voices!)
       if (!frozen && nearVillage) {
         for (let i = 0; i < animals.length; i++) {
           const a = animals[i];
+          if (a.callTiltTimer > 0) a.callTiltTimer = Math.max(0, a.callTiltTimer - dt);
           a.waitTimer -= dt;
           if (a.waitTimer <= 0) {
             const ang = rng() * Math.PI * 2;
-            const dist = 4 + rng() * 14;
+            const dist = 4 + rng() * 16;
             a.targetX = a.homeX + Math.cos(ang) * dist;
             a.targetZ = a.homeZ + Math.sin(ang) * dist;
-            a.waitTimer = 3.5 + rng() * 5.0;
+            a.waitTimer = 3.2 + rng() * 5.2;
           }
           const dx = a.targetX - a.x;
           const dz = a.targetZ - a.z;
@@ -2364,30 +3083,65 @@ export function buildRishiVillageAndViradhaSystem(
             const step = Math.min(d, a.speed * dt);
             a.x += (dx / d) * step;
             a.z += (dz / d) * step;
-            a.yaw = Math.atan2(dx, dz);
-            a.phase += dt * (a.kind === 'RABBIT' ? 11 : 6);
+            const desiredYaw = Math.atan2(dx, dz);
+            let yDiff = desiredYaw - a.yaw;
+            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+            a.yaw += yDiff * Math.min(1, dt * 4.6);
+
+            a.phase += dt * (a.kind === 'RABBIT' ? 11 : a.kind === 'DEER' ? 8.2 : 5.6);
             a.baseY = groundHeightAt(a.x, a.z);
-            const hop = a.kind === 'RABBIT' ? Math.abs(Math.sin(a.phase)) * 0.24 : 0;
+            const hop = a.kind === 'RABBIT' ? Math.abs(Math.sin(a.phase)) * 0.28 : 0;
             a.root.position.set(a.x, a.baseY + hop, a.z);
             a.root.rotation.y = a.yaw;
-            const swing = Math.sin(a.phase) * 0.42;
-            a.legs[0].rotation.x = swing;
-            a.legs[3].rotation.x = swing;
-            a.legs[1].rotation.x = -swing;
-            a.legs[2].rotation.x = -swing;
+
+            // Articulated diagonal quadruped gait with realistic knee flexion during swing!
+            const amp = a.kind === 'DEER' ? 0.52 : a.kind === 'RABBIT' ? 0.65 : 0.36;
+            const sw0 = Math.sin(a.phase);
+            const sw1 = Math.sin(a.phase + Math.PI);
+            // LF & RH pair
+            a.legs[0].hip.rotation.x = sw0 * amp;
+            a.legs[0].knee.rotation.x = Math.max(0, Math.cos(a.phase)) * 0.42;
+            a.legs[3].hip.rotation.x = sw0 * amp;
+            a.legs[3].knee.rotation.x = -Math.max(0, Math.cos(a.phase)) * 0.36;
+            // RF & LH opposite pair
+            a.legs[1].hip.rotation.x = sw1 * amp;
+            a.legs[1].knee.rotation.x = Math.max(0, Math.cos(a.phase + Math.PI)) * 0.42;
+            a.legs[2].hip.rotation.x = sw1 * amp;
+            a.legs[2].knee.rotation.x = -Math.max(0, Math.cos(a.phase + Math.PI)) * 0.36;
+
+            // Gentle neck lift while walking (or tilt up when mooing/calling!)
+            const targetNeckX = a.callTiltTimer > 0 ? -0.35 : Math.sin(a.phase * 0.5) * 0.08;
+            a.neck.rotation.x += (targetNeckX - a.neck.rotation.x) * Math.min(1, dt * 6);
+            a.head.rotation.x = a.callTiltTimer > 0 ? -0.22 : Math.cos(a.phase) * 0.06;
+            a.body.rotation.x = Math.sin(a.phase * 2) * 0.024;
           } else {
-            a.legs.forEach((l) => { l.rotation.x *= 0.85; });
+            // Relaxed legs & realistic grass-grazing neck bow while standing
+            for (let li = 0; li < a.legs.length; li++) {
+              a.legs[li].hip.rotation.x *= 0.85;
+              a.legs[li].knee.rotation.x *= 0.85;
+            }
+            const grazeWave =
+              a.callTiltTimer > 0
+                ? -0.38
+                : Math.sin(elapsed * 0.55 + a.grazePhase) > 0.1
+                ? 0.52 + Math.sin(elapsed * 2.4 + a.grazePhase) * 0.08
+                : 0.02;
+            a.neck.rotation.x += (grazeWave - a.neck.rotation.x) * Math.min(1, dt * 3.2);
+            a.head.rotation.y = Math.sin(elapsed * 0.9 + a.grazePhase) * 0.22;
+            a.body.rotation.x *= 0.9;
           }
-          if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 3.5 + a.phase) * 0.35;
+          if (a.tail) a.tail.rotation.z = Math.sin(elapsed * 3.8 + a.phase) * 0.38;
 
           // Audible Cow, Buffalo & Goat voices when player is close!
           if (a.kind === 'COW' || a.kind === 'BUFFALO' || a.kind === 'GOAT') {
             a.voiceTimer -= dt;
             if (a.voiceTimer <= 0) {
-              a.voiceTimer = 10 + rng() * 14;
+              a.voiceTimer = 8 + rng() * 11;
               const pDist = Math.hypot(playerX - a.x, playerZ - a.z);
-              if (pDist < 55) {
-                const vol = Math.max(0.18, 0.72 * (1 - pDist / 60));
+              if (pDist < 62) {
+                a.callTiltTimer = 1.6;
+                const vol = Math.max(0.22, 0.78 * (1 - pDist / 68));
                 if (a.kind === 'COW') soundEngine.playCowMoo(vol);
                 else if (a.kind === 'BUFFALO') soundEngine.playBuffaloBellow(vol);
                 else soundEngine.playGoatBleat(vol);

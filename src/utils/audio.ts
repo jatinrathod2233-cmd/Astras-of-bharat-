@@ -556,13 +556,31 @@ class SoundEngine {
     boom.stop(now + 0.92);
   }
 
+  private getStoredTtsRetryAt(): number {
+    try {
+      const raw = window.localStorage.getItem('ramayana_tts_retry_at');
+      const val = raw ? Number(raw) : 0;
+      if (Number.isFinite(val) && val > this.ttsGlobalRetryAt) {
+        this.ttsGlobalRetryAt = val;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return this.ttsGlobalRetryAt;
+  }
+
   /**
    * Best-effort background preload of server-synthesized Hindi Brahmastra voice clips.
    */
   public preloadBrahmaVoices(): void {
     if (typeof window === 'undefined') return;
-    void this.fetchBrahmaVoiceRaw('summon');
-    void this.fetchBrahmaVoiceRaw('release');
+    if (Date.now() < this.getStoredTtsRetryAt()) return;
+    // Fetch summon first; only fetch release if summon didn't trip the quota circuit breaker
+    void this.fetchBrahmaVoiceRaw('summon').then((arr) => {
+      if (arr && Date.now() >= this.getStoredTtsRetryAt()) {
+        void this.fetchBrahmaVoiceRaw('release');
+      }
+    });
   }
 
   private noteTtsCooldownFromResponse(res: Response): boolean {
@@ -578,10 +596,16 @@ class SoundEngine {
         Number.isFinite(retryHeader) && retryHeader > 0
           ? Math.min(24 * 3600, Math.max(60, retryHeader))
           : 1800;
-      this.ttsGlobalRetryAt = Math.max(
-        this.ttsGlobalRetryAt,
-        Date.now() + waitSec * 1000
-      );
+      const nextRetryAt = Date.now() + waitSec * 1000;
+      this.ttsGlobalRetryAt = Math.max(this.ttsGlobalRetryAt, nextRetryAt);
+      try {
+        window.localStorage.setItem(
+          'ramayana_tts_retry_at',
+          String(this.ttsGlobalRetryAt)
+        );
+      } catch {
+        // Ignore storage errors
+      }
       return true;
     }
     return false;
@@ -592,7 +616,7 @@ class SoundEngine {
   ): Promise<ArrayBuffer | null> {
     if (this.brahmaVoiceRaw[cue]) return this.brahmaVoiceRaw[cue]!;
     const now = Date.now();
-    if (now < this.ttsGlobalRetryAt) return null;
+    if (now < this.getStoredTtsRetryAt()) return null;
     const retryAt = this.brahmaVoiceRetryAt[cue] ?? 0;
     if (now < retryAt) return null;
 
@@ -930,7 +954,7 @@ class SoundEngine {
     const cached = this.npcVoiceRaw.get(lineId);
     if (cached) return cached;
     const now = Date.now();
-    if (now < this.ttsGlobalRetryAt) return null;
+    if (now < this.getStoredTtsRetryAt()) return null;
     const retryAt = this.npcVoiceRetryAt.get(lineId) ?? 0;
     if (now < retryAt) return null;
     if (typeof fetch !== 'function') return null;

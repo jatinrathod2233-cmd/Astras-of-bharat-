@@ -4,12 +4,16 @@ import { RadarBlip } from '../types/world';
 import {
   BRIDGE_Z_LIST,
   BUILDING_LOCATIONS,
+  DEMON_VILLAGE_CENTER_X,
+  DEMON_VILLAGE_CENTER_Z,
   DEMON_VILLAGE_STRUCTURES,
   getDemonZoneBlend,
   GIANT_BANYAN_TREES,
   groundHeightAt,
   PALACE_CORE_POS,
   PAVED_ROADS,
+  RISHI_VILLAGE_CENTER_X,
+  RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
   riverHalfWidth,
   SABHA_HALL_POS,
@@ -18,6 +22,13 @@ import {
   TRAINING_GROUND_POS,
   WATERFALL_SKY_ISLANDS,
 } from '../engine/worldData';
+import { HANUMAN_ISLAND_SPEC } from '../engine/hanumanSanctuary';
+import {
+  VIRADHA_ARENA_X,
+  VIRADHA_ARENA_Z,
+  VIRADHA_PIT_X,
+  VIRADHA_PIT_Z,
+} from '../engine/rishiVillageViradha';
 
 interface MinimapRadarProps {
   playerX: number;
@@ -34,8 +45,8 @@ const BASE_SCALE = 0.56; // 1.0x maps ~95m radius cleanly around the player
 const MAX_R = INNER_R - 4;
 const MIN_DRAW_INTERVAL_MS = 65;
 
-// Zoom levels from tight closeup (1.4x ≈ 68m) all the way out to wide valley radar (0.08x ≈ 1.2km)
-const ZOOM_LEVELS = [1.4, 1.0, 0.58, 0.32, 0.16, 0.08] as const;
+// Zoom levels from tight closeup (1.4x ≈ 68m) all the way out to full realm radar (0.02x ≈ 5.0km)
+const ZOOM_LEVELS = [1.4, 1.0, 0.58, 0.32, 0.16, 0.08, 0.04, 0.02] as const;
 
 // Small local terrain patch cache so the minimap shows real biome/elevation shading without heavy CPU cost
 const TERRAIN_PATCH_PX = 40;
@@ -45,9 +56,11 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const lastDrawTsRef = useRef<number>(0);
     const [zoomIdx, setZoomIdx] = useState<number>(1); // default 1.0x
+    const [northUp, setNorthUp] = useState<boolean>(false); // toggle Google Maps North-Up vs Heading-Up
     const zoomFactor = ZOOM_LEVELS[zoomIdx];
     const SCALE = BASE_SCALE * zoomFactor;
     const viewRadiusM = Math.round(INNER_R / SCALE);
+    const mapAngle = northUp ? 0 : -playerYaw;
     const terrainPatchRef = useRef<{
       canvas: HTMLCanvasElement;
       cx: number;
@@ -145,8 +158,8 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
 
       ctx.clearRect(0, 0, RADAR_SIZE, RADAR_SIZE);
 
-      const cos = Math.cos(-playerYaw);
-      const sin = Math.sin(-playerYaw);
+      const cos = Math.cos(mapAngle);
+      const sin = Math.sin(mapAngle);
 
       const projectRaw = (wx: number, wz: number): [number, number] => {
         const dx = wx - playerX;
@@ -189,7 +202,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       if (patch) {
         ctx.save();
         ctx.translate(CENTER, CENTER);
-        ctx.rotate(-playerYaw);
+        ctx.rotate(mapAngle);
         const dxOff = (patch.cx - playerX) * SCALE;
         const dzOff = (patch.cz - playerZ) * SCALE;
         const drawSize = worldHalfSpan * 2 * SCALE;
@@ -293,7 +306,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
         const [fx, fy] = projectRaw(wx, wz);
         ctx.save();
         ctx.translate(fx, fy);
-        ctx.rotate(-playerYaw);
+        ctx.rotate(mapAngle);
         const rw = Math.max(2.2, hw * 2 * SCALE);
         const rd = Math.max(2.2, hd * 2 * SCALE);
         ctx.fillStyle = fill;
@@ -313,6 +326,60 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       }
       for (const st of DEMON_VILLAGE_STRUCTURES) {
         drawDotFootprint(st.x, st.z, st.kind === 'CITADEL' ? 14 : 5, st.kind === 'CITADEL' ? 12 : 4.5, '#5C1E26', '#FB7185');
+      }
+
+      // Rishi Village (Tapovan) sacred emerald grove, Yagya Kund & Viradha Boss Arena + Burial Pit
+      if (
+        Math.abs(RISHI_VILLAGE_CENTER_X - playerX) <= worldHalfSpan + 110 &&
+        Math.abs(RISHI_VILLAGE_CENTER_Z - playerZ) <= worldHalfSpan + 110
+      ) {
+        const [rx, ry] = projectRaw(RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z);
+        const groveR = Math.max(5.5, 68 * SCALE);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+        ctx.strokeStyle = 'rgba(110, 231, 183, 0.85)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(rx, ry, groveR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Central glowing Yagya Kund
+        ctx.fillStyle = '#FBBF24';
+        ctx.strokeStyle = '#FFFBEB';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.arc(rx, ry, Math.max(2.0, 4.5 * SCALE), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Viradha Boss Arena ring (crimson-amber)
+        const [ax, ay] = projectRaw(VIRADHA_ARENA_X, VIRADHA_ARENA_Z);
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.92)';
+        ctx.lineWidth = 1.15;
+        ctx.beginPath();
+        ctx.arc(ax, ay, Math.max(3.2, 16 * SCALE), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Burial pit marker
+        drawDotFootprint(VIRADHA_PIT_X, VIRADHA_PIT_Z, 5.5, 3.5, '#3B1D12', '#FB923C');
+      }
+
+      // Hanuman 2 km Sky Sanctuary Island (translucent sky-blue rounded strip)
+      if (
+        Math.abs(HANUMAN_ISLAND_SPEC.centerX - playerX) <= worldHalfSpan + HANUMAN_ISLAND_SPEC.halfLenX &&
+        Math.abs(HANUMAN_ISLAND_SPEC.centerZ - playerZ) <= worldHalfSpan + HANUMAN_ISLAND_SPEC.halfWidZ
+      ) {
+        const [sx0, sy0] = projectRaw(HANUMAN_ISLAND_SPEC.centerX - HANUMAN_ISLAND_SPEC.halfLenX * 0.75, HANUMAN_ISLAND_SPEC.centerZ);
+        const [sx1, sy1] = projectRaw(HANUMAN_ISLAND_SPEC.centerX + HANUMAN_ISLAND_SPEC.halfLenX * 0.75, HANUMAN_ISLAND_SPEC.centerZ);
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.75)';
+        ctx.lineWidth = Math.max(2.4, 34 * SCALE);
+        ctx.lineCap = 'round';
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(sx0, sy0);
+        ctx.lineTo(sx1, sy1);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       // Colossal sacred Banyan tree canopies visible within current radar zoom
       for (const bt of GIANT_BANYAN_TREES) {
@@ -375,15 +442,49 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       ctx.stroke();
 
       // Forward facing view-cone arc
-      const coneGrad = ctx.createRadialGradient(CENTER, CENTER, 2, CENTER, CENTER, INNER_R * 0.85);
+      ctx.save();
+      ctx.translate(CENTER, CENTER);
+      ctx.rotate(northUp ? playerYaw : 0);
+      const coneGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, INNER_R * 0.85);
       coneGrad.addColorStop(0, 'rgba(125, 211, 252, 0.24)');
       coneGrad.addColorStop(1, 'rgba(125, 211, 252, 0)');
       ctx.fillStyle = coneGrad;
       ctx.beginPath();
-      ctx.moveTo(CENTER, CENTER);
-      ctx.arc(CENTER, CENTER, INNER_R * 0.85, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42);
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, INNER_R * 0.85, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+
+      // Edge-ring directional pips for key distant destinations (Tapovan, Demon Village, Sky Island)
+      const edgePOIs: [number, number, string][] = [
+        [RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z, '#34D399'],
+        [DEMON_VILLAGE_CENTER_X, DEMON_VILLAGE_CENTER_Z, '#FB7185'],
+        [HANUMAN_ISLAND_SPEC.centerX, HANUMAN_ISLAND_SPEC.centerZ, '#38BDF8'],
+      ];
+      for (const [ex, ez, color] of edgePOIs) {
+        const [rx, ry] = projectRaw(ex, ez);
+        const distPx = Math.hypot(rx - CENTER, ry - CENTER);
+        if (distPx > MAX_R - 1) {
+          const ang = Math.atan2(ry - CENTER, rx - CENTER);
+          const px = CENTER + Math.cos(ang) * (MAX_R - 1.5);
+          const py = CENTER + Math.sin(ang) * (MAX_R - 1.5);
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(ang);
+          ctx.fillStyle = color;
+          ctx.strokeStyle = '#0D1016';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(4.2, 0);
+          ctx.lineTo(-2.4, -2.6);
+          ctx.lineTo(-2.4, 2.6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
 
       // 7. Radar Blips
       for (let i = 0; i < blips.length; i++) {
@@ -457,17 +558,21 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       }
 
       // 8. Hero center chevron
+      ctx.save();
+      ctx.translate(CENTER, CENTER);
+      ctx.rotate(northUp ? playerYaw : 0);
       ctx.fillStyle = '#38BDF8';
       ctx.strokeStyle = '#FFFDF5';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(CENTER, CENTER - 6.5);
-      ctx.lineTo(CENTER - 5, CENTER + 5);
-      ctx.lineTo(CENTER, CENTER + 2.6);
-      ctx.lineTo(CENTER + 5, CENTER + 5);
+      ctx.moveTo(0, -6.5);
+      ctx.lineTo(-5, 5);
+      ctx.lineTo(0, 2.6);
+      ctx.lineTo(5, 5);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
       ctx.restore();
 
@@ -480,7 +585,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
 
       // Compass degree ticks along brass bezel
       for (let deg = 0; deg < 360; deg += 30) {
-        const ang = (deg * Math.PI) / 180 - playerYaw - Math.PI / 2;
+        const ang = (deg * Math.PI) / 180 + mapAngle - Math.PI / 2;
         const r0 = INNER_R + 1.5;
         const r1 = deg % 90 === 0 ? CENTER - 2.5 : INNER_R + 4.5;
         ctx.strokeStyle = deg === 0 ? '#F97316' : 'rgba(245, 205, 112, 0.58)';
@@ -502,7 +607,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const [label, baseAngle, color] of cardinals) {
-        const a = baseAngle - playerYaw;
+        const a = baseAngle + mapAngle;
         const lx = CENTER + Math.cos(a) * (INNER_R + 5.8);
         const ly = CENTER + Math.sin(a) * (INNER_R + 5.8);
         ctx.fillStyle = '#0D1016';
@@ -512,7 +617,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
         ctx.fillStyle = color;
         ctx.fillText(label, lx, ly + 0.5);
       }
-    }, [playerX, playerZ, playerYaw, blips, zoomFactor, SCALE]);
+    }, [playerX, playerZ, playerYaw, blips, zoomFactor, SCALE, northUp, mapAngle]);
 
     const halt = (e: React.SyntheticEvent) => {
       e.stopPropagation();
@@ -555,18 +660,20 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
             height={RADAR_SIZE}
             className="block h-full w-full"
           />
+        </div>
 
-          {/* Compact +/- zoom controls seated strictly INSIDE the circular mini-map bezel */}
-          <div
-            className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-0.5 rounded-full border border-amber-300/55 bg-[#090D14]/88 px-1 py-0.5 shadow-md backdrop-blur-[2px]"
-            onClick={halt}
-            onPointerDown={halt}
-            onPointerUp={halt}
-            onMouseDown={halt}
-            onMouseUp={halt}
-            onTouchStart={halt}
-            onTouchEnd={halt}
-          >
+        {/* Compact +/- zoom & North-Up control pill seated cleanly below the circular bezel */}
+        <div
+          className="mt-1 flex items-center justify-center"
+          onClick={halt}
+          onPointerDown={halt}
+          onPointerUp={halt}
+          onMouseDown={halt}
+          onMouseUp={halt}
+          onTouchStart={halt}
+          onTouchEnd={halt}
+        >
+          <div className="flex items-center gap-0.5 rounded-full border border-amber-300/50 bg-[#090D14]/92 px-1.5 py-0.5 shadow-md">
             <button
               type="button"
               onClick={handleZoomOut}
@@ -575,11 +682,11 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
               disabled={zoomIdx >= ZOOM_LEVELS.length - 1}
               aria-label="Zoom out mini-map"
               title="Zoom out"
-              className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
+              className="flex h-4 w-4 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
             >
               <Minus className="h-2.5 w-2.5" aria-hidden="true" />
             </button>
-            <span className="min-w-[26px] text-center font-mono-tabular text-[7.5px] font-semibold text-amber-100/95 leading-none">
+            <span className="min-w-[28px] text-center font-mono-tabular text-[8px] font-semibold text-amber-100/95 leading-none">
               {rangeLabel}
             </span>
             <button
@@ -590,9 +697,26 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
               disabled={zoomIdx <= 0}
               aria-label="Zoom in mini-map"
               title="Zoom in"
-              className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
+              className="flex h-4 w-4 items-center justify-center rounded-full text-amber-200 hover:bg-amber-300/25 disabled:opacity-35 cursor-pointer"
             >
               <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                lastDrawTsRef.current = 0;
+                setNorthUp((v) => !v);
+              }}
+              onPointerDown={halt}
+              onMouseDown={halt}
+              aria-label={northUp ? 'Switch to heading-up rotation' : 'Lock north up'}
+              title={northUp ? 'North-Up (tap to rotate)' : 'Heading-Up (tap for North-Up)'}
+              className={`ml-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[7.5px] font-bold cursor-pointer ${
+                northUp ? 'bg-amber-400 text-[#0D1016]' : 'text-amber-200/85 hover:bg-amber-300/25'
+              }`}
+            >
+              N
             </button>
           </div>
         </div>

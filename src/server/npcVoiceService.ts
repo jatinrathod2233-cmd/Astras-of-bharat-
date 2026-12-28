@@ -9,7 +9,13 @@ import {
   isRateLimitError,
   isTtsRateLimited,
   markTtsRateLimited,
+  readCachedTtsWav,
+  writeCachedTtsWav,
 } from './ttsQuotaGuard.ts';
+
+type VoiceFetchResult =
+  | { ok: true; wav: Buffer }
+  | { ok: false; status: number; error: string; retryAfterSec?: number };
 
 // Module-scope v1beta client for Gemini TTS (per gemini-api speech_and_audio guidelines).
 let npcAudioClient: GoogleGenAI | null = null;
@@ -31,18 +37,13 @@ function getNpcAudioClient(): GoogleGenAI | null {
 }
 
 const wavCache = new Map<string, Buffer>();
-const inflightRequests = new Map<string, Promise<Buffer>>();
+const inflightRequests = new Map<string, Promise<VoiceFetchResult>>();
 
 export function isValidNpcVoiceLineId(lineId: string): boolean {
   return Boolean(getNpcVoiceLineById(lineId));
 }
 
-export async function getNpcVoiceWav(
-  lineId: string
-): Promise<
-  | { ok: true; wav: Buffer }
-  | { ok: false; status: number; error: string; retryAfterSec?: number }
-> {
+export async function getNpcVoiceWav(lineId: string): Promise<VoiceFetchResult> {
   const line = getNpcVoiceLineById(lineId);
   if (!line) {
     return {
@@ -55,6 +56,12 @@ export async function getNpcVoiceWav(
   const cached = wavCache.get(line.id);
   if (cached) {
     return { ok: true, wav: cached };
+  }
+
+  const diskCached = readCachedTtsWav(`npc_${line.id}`);
+  if (diskCached) {
+    wavCache.set(line.id, diskCached);
+    return { ok: true, wav: diskCached };
   }
 
   if (isTtsRateLimited()) {
@@ -78,40 +85,64 @@ export async function getNpcVoiceWav(
   let pending = inflightRequests.get(line.id);
   if (!pending) {
     const persona = NPC_VOICE_PERSONAS[line.role];
-    pending = (async (): Promise<Buffer> => {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.8-flash-lite-tts',
-        input: [
-          {
-            type: 'text',
-            text: line.hindiText,
-            annotations: [
+    pending = (async (): Promise<VoiceFetchResult> => {
+      try {
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.8-flash-lite-tts',
+          input: [
+            {
+              type: 'text',
+              text: line.hindiText,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style: persona.style,
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
               {
-                type: 'speech_metadata',
-                style: persona.style,
+                language: 'hi-IN',
+                voice: persona.geminiVoice,
               },
             ],
           },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: 'hi-IN',
-              voice: persona.geminiVoice,
-            },
-          ],
-        },
-        store: false,
-      });
+          store: false,
+        });
 
-      const audio = interaction.output_audio;
-      if (!audio?.data) {
-        throw new Error('EMPTY_AUDIO_RESPONSE');
+        const audio = interaction.output_audio;
+        if (!audio?.data) {
+          return {
+            ok: false,
+            status: 502,
+            error: 'TTS_GENERATION_FAILED',
+          };
+        }
+        const wavBuffer = Buffer.from(audio.data, 'base64');
+        wavCache.set(line.id, wavBuffer);
+        writeCachedTtsWav(`npc_${line.id}`, wavBuffer);
+        return { ok: true, wav: wavBuffer };
+      } catch (err) {
+        if (isRateLimitError(err)) {
+          const retryAfterSec = markTtsRateLimited(err, 'npcVoiceService');
+          return {
+            ok: false,
+            status: 429,
+            error: 'TTS_RATE_LIMITED',
+            retryAfterSec,
+          };
+        }
+        const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
+        console.warn(`[npcVoiceService] Failed to synthesize "${line.id}": ${msg}`);
+        return {
+          ok: false,
+          status: 502,
+          error: 'TTS_GENERATION_FAILED',
+        };
       }
-      const wavBuffer = Buffer.from(audio.data, 'base64');
-      wavCache.set(line.id, wavBuffer);
-      return wavBuffer;
     })();
 
     inflightRequests.set(line.id, pending);
@@ -120,25 +151,5 @@ export async function getNpcVoiceWav(
     });
   }
 
-  try {
-    const wav = await pending;
-    return { ok: true, wav };
-  } catch (err) {
-    if (isRateLimitError(err)) {
-      const retryAfterSec = markTtsRateLimited(err, 'npcVoiceService');
-      return {
-        ok: false,
-        status: 429,
-        error: 'TTS_RATE_LIMITED',
-        retryAfterSec,
-      };
-    }
-    const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
-    console.warn(`[npcVoiceService] Failed to synthesize "${line.id}": ${msg}`);
-    return {
-      ok: false,
-      status: 502,
-      error: 'TTS_GENERATION_FAILED',
-    };
-  }
+  return pending;
 }

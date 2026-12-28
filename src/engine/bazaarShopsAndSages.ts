@@ -549,18 +549,19 @@ function buildRishimuniSage(x: number, z: number, rotY: number, phase: number): 
     torso.add(hand);
   });
 
-  // Soft golden divine aura halo behind sage's head
+  // Keep aura mesh handle for animation compatibility without drawing a floating ring layer
   const aura = new THREE.Mesh(
     new THREE.RingGeometry(0.28, 0.52, 24),
     new THREE.MeshBasicMaterial({
       color: 0xfde047,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.0,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
   );
+  aura.visible = false;
   aura.position.set(0, 0.84, -0.22);
   torso.add(aura);
 

@@ -293,24 +293,18 @@ import {
 import {
   buildRishiVillageAndViradhaSystem,
   type RishiVillageViradhaSystem,
+  VIRADHA_ARENA_X,
+  VIRADHA_ARENA_Z,
   type ViradhaUpdateCallbacks,
 } from './rishiVillageViradha';
 import {
-  AtmosphericParticleSystem,
   CinematicColorGradingShader,
-  createAtmosphericParticles,
-  createDenseWorldInstancing,
   createHeroContactShadow,
-  createHighPolyTempleBeacons,
   createSacredEmissiveMaps,
-  createVolumetricAtmosphere,
-  DenseWorldInstancingSystem,
   generateProceduralHdriEnvironment,
   generateProceduralNightHdriEnvironment,
-  HighPolyBeaconsSystem,
   PlanarWaterReflection,
   SacredEmissiveMaps,
-  VolumetricAtmosphereSystem,
 } from './cinematicRenderPipeline';
 
 const PostSmoothAndUnderwaterShader = {
@@ -1350,13 +1344,9 @@ export class RamayanaWorldEngine {
     uReflEnabled: { value: number };
   } | null = null;
   private planarWaterRefl: PlanarWaterReflection | null = null;
-  private volumetricAtmo: VolumetricAtmosphereSystem | null = null;
-  private atmoParticles: AtmosphericParticleSystem | null = null;
   private heroContactShadow: THREE.Mesh | null = null;
   private nightEnvRenderTarget: THREE.WebGLRenderTarget | null = null;
   private emissiveMaps: SacredEmissiveMaps | null = null;
-  private denseInstancing: DenseWorldInstancingSystem | null = null;
-  private highPolyBeacons: HighPolyBeaconsSystem | null = null;
   private prevMotionYaw = 0;
   private prevMotionPitch = 0;
   private smoothedBlurX = 0;
@@ -2549,46 +2539,13 @@ export class RamayanaWorldEngine {
       this.scene.add(this.beaconGroup);
       this.enforcePbrAndAnisotropy(this.scene);
 
-      // Procedural Emissive Maps, Dense GPU-Instanced Ecosystem & High-Poly 48-Seg Solar Beacons
+      // Apply crisp procedural emissive glow map strictly to existing street lanterns (zero extra meshes/pillars)
       if (!this.emissiveMaps) {
         this.emissiveMaps = createSacredEmissiveMaps();
       }
       if (this.lampBulbMat && !this.lampBulbMat.emissiveMap) {
         this.lampBulbMat.emissiveMap = this.emissiveMaps.lanternGlowEmissive;
         this.lampBulbMat.needsUpdate = true;
-      }
-      if (!this.denseInstancing) {
-        this.denseInstancing = createDenseWorldInstancing(this.scene, {
-          groundHeightAt,
-          riverCenterX,
-          riverHalfWidth,
-          riverSurfaceY: RIVER_SURFACE_Y,
-          isInRiverWater,
-          bridgeZList: BRIDGE_Z_LIST,
-          sandstoneMap: this.textures?.sandstone ?? null,
-          sandstoneNormal: this.textures?.sandstoneNormal ?? null,
-          emissiveMaps: this.emissiveMaps,
-        });
-      }
-      if (!this.highPolyBeacons) {
-        this.highPolyBeacons = createHighPolyTempleBeacons(this.scene, {
-          groundHeightAt,
-          sandstoneMap: this.textures?.sandstone ?? null,
-          sandstoneNormal: this.textures?.sandstoneNormal ?? null,
-          armorMetal: this.textures?.armorMetal ?? null,
-          armorNormal: this.textures?.armorNormal ?? null,
-          emissiveMaps: this.emissiveMaps,
-          positions: [
-            { x: -16, z: -22 },
-            { x: 16, z: -22 },
-            { x: -16, z: 22 },
-            { x: 16, z: 22 },
-            { x: RIVER_CENTER_X - BRIDGE_HALF_SPAN - 4, z: BRIDGE_Z_LIST[0] - 8.5 },
-            { x: RIVER_CENTER_X - BRIDGE_HALF_SPAN - 4, z: BRIDGE_Z_LIST[0] + 8.5 },
-            { x: RIVER_CENTER_X + BRIDGE_HALF_SPAN + 4, z: BRIDGE_Z_LIST[0] - 8.5 },
-            { x: RIVER_CENTER_X + BRIDGE_HALF_SPAN + 4, z: BRIDGE_Z_LIST[0] + 8.5 },
-          ],
-        });
       }
 
       if (!(await reportStage(91, 'Prewarming projectile & entity object pools'))) return;
@@ -3763,9 +3720,7 @@ export class RamayanaWorldEngine {
     this.fireflyPoints.visible = false;
     this.scene.add(this.fireflyPoints);
 
-    // Volumetric Ground Mist Ribbons, Tilted Sunbeam God-Rays, GPU Ambient Particles & Soft Hero Contact Shadow
-    this.volumetricAtmo = createVolumetricAtmosphere(this.scene);
-    this.atmoParticles = createAtmosphericParticles(this.scene);
+    // Soft Hero Contact Shadow & Planar River Reflection
     this.heroContactShadow = createHeroContactShadow();
     this.scene.add(this.heroContactShadow);
     this.planarWaterRefl = new PlanarWaterReflection(RIVER_SURFACE_Y);
@@ -7543,18 +7498,18 @@ export class RamayanaWorldEngine {
     const beamMat = new THREE.MeshPhysicalMaterial({
       color: 0xf6c343,
       emissive: 0xe6a825,
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 1.2,
       roughness: 0.25,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.12,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.4, 1.4, 28, 16, 1, true),
+      new THREE.CylinderGeometry(0.6, 0.9, 12, 14, 1, true),
       beamMat
     );
-    beam.position.y = 14;
+    beam.position.y = 6;
     group.add(beam);
 
     const ring = new THREE.Mesh(
@@ -19197,23 +19152,34 @@ export class RamayanaWorldEngine {
     this.cameraSubmerged = THREE.MathUtils.smoothstep(subDepth, -0.05, 0.22);
     this.cameraSubDepthFactor = THREE.MathUtils.clamp(subDepth / 6.0, 0, 1);
 
-    // Compute smooth camera turn & sprint velocity for directional + radial Motion Blur
+    // Mild directional & radial Motion Blur ONLY while riding a chariot/elephant/horse or flying.
+    // On foot, camera rotation remains completely sharp with zero blur.
     let rawYawDelta = this.camYaw - this.prevMotionYaw;
     while (rawYawDelta > Math.PI) rawYawDelta -= Math.PI * 2;
     while (rawYawDelta < -Math.PI) rawYawDelta += Math.PI * 2;
     const rawPitchDelta = this.camPitch - this.prevMotionPitch;
     this.prevMotionYaw = this.camYaw;
     this.prevMotionPitch = this.camPitch;
-    const targetBlurX = THREE.MathUtils.clamp(rawYawDelta * 0.19, -0.022, 0.022);
-    const targetBlurY = THREE.MathUtils.clamp(-rawPitchDelta * 0.16, -0.018, 0.018);
-    const speedRatio = THREE.MathUtils.smoothstep(this.playerHorizSpeed, 9.5, 22.0);
-    const targetRadial = this.mode === 'PLAYING' ? speedRatio * 0.024 : 0.0;
-    this.smoothedBlurX += (targetBlurX - this.smoothedBlurX) * 0.35;
-    this.smoothedBlurY += (targetBlurY - this.smoothedBlurY) * 0.35;
-    this.smoothedRadialBlur += (targetRadial - this.smoothedRadialBlur) * 0.22;
+    const isRidingOrFlying =
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.isFlying;
+    const blurActive = this.mode === 'PLAYING' && isRidingOrFlying;
+    const targetBlurX = blurActive
+      ? THREE.MathUtils.clamp(rawYawDelta * 0.075, -0.009, 0.009)
+      : 0.0;
+    const targetBlurY = blurActive
+      ? THREE.MathUtils.clamp(-rawPitchDelta * 0.06, -0.007, 0.007)
+      : 0.0;
+    const speedRatio = THREE.MathUtils.smoothstep(this.playerHorizSpeed, 10.0, 26.0);
+    const targetRadial = blurActive ? speedRatio * 0.011 : 0.0;
+    const damp = blurActive ? 0.28 : 0.55;
+    this.smoothedBlurX += (targetBlurX - this.smoothedBlurX) * damp;
+    this.smoothedBlurY += (targetBlurY - this.smoothedBlurY) * damp;
+    this.smoothedRadialBlur += (targetRadial - this.smoothedRadialBlur) * damp;
     if (Math.abs(this.smoothedBlurX) < 0.0004) this.smoothedBlurX = 0;
     if (Math.abs(this.smoothedBlurY) < 0.0004) this.smoothedBlurY = 0;
-    if (this.smoothedRadialBlur < 0.0006) this.smoothedRadialBlur = 0;
+    if (this.smoothedRadialBlur < 0.0005) this.smoothedRadialBlur = 0;
 
     if (this.postPass) {
       this.postPass.uniforms.uSubmerged.value = this.cameraSubmerged;
@@ -19365,32 +19331,16 @@ export class RamayanaWorldEngine {
       this.scene.fog = this.sceneFog;
     }
 
-    // Update Volumetric Valley Mist, Tilted Sunbeam God-Rays & GPU Ambient Particles
-    const qProfile = this.qualityManager.getProfile();
-    const tElapsed = this.clock.elapsedTime;
-    this.volumetricAtmo?.update({
-      elapsed: tElapsed,
-      playerX: this.playerX,
-      playerY: this.playerY,
-      playerZ: this.playerZ,
-      sunDir: _sunDir,
-      daylightFactor: this.daylightFactor,
-      twilight,
-      nightFactor: this.nightFactor,
-      ashFactor: ashT,
-      fogColor: _tmpMist,
-      visible: !this.isSoftwareGl && this.cameraSubmerged < 0.15 && qProfile.tier !== 'LOW',
-    });
-    this.atmoParticles?.update({
-      elapsed: tElapsed,
-      playerX: this.playerX,
-      playerY: this.playerY,
-      playerZ: this.playerZ,
-      daylightFactor: this.daylightFactor,
-      twilight,
-      ashFactor: ashT,
-      particleScale: qProfile.particleScale,
-    });
+    // Crisp distance fog density (keeps main village razor-clear while preserving horizon depth)
+    if (this.sceneFog) {
+      this.sceneFog.density =
+        (THREE.MathUtils.lerp(0.00038, 0.00058, this.nightFactor) +
+          twilight * 0.00022 +
+          ashT * 0.00068 +
+          this.southStormFactor * 0.00085) *
+        (this.cameraSubmerged > 0.05 ? 3.5 : 1.0);
+    }
+
     if (this.heroContactShadow) {
       const gY = groundHeightAt(this.playerX, this.playerZ);
       const lift = Math.max(0, this.playerY - gY);
@@ -19412,9 +19362,6 @@ export class RamayanaWorldEngine {
     const envCrossfadeDip = 1.0 - Math.exp(-Math.pow((this.nightFactor - 0.5) / 0.14, 2)) * 0.24;
     this.scene.environmentIntensity =
       THREE.MathUtils.lerp(1.44, 1.08, this.nightFactor) * envCrossfadeDip;
-
-    this.denseInstancing?.update(tElapsed, this.nightFactor);
-    this.highPolyBeacons?.update(tElapsed, this.nightFactor);
 
     // Biome-aware dynamic ground light bounce & Spherical Harmonics L0/L1 Global Illumination probe
     const inWater = isInRiverWater(this.playerX, this.playerZ) || isInsideStepwellBasin(this.playerX, this.playerZ);
@@ -19799,6 +19746,14 @@ export class RamayanaWorldEngine {
         objTarget.x,
         objTarget.z
       );
+    }
+    if (this.rishiViradha) {
+      const vPhase = this.rishiViradha.getPhase();
+      if (vPhase === 'BOSS_FIGHT' || vPhase === 'BRAHMA_APPEAR' || vPhase === 'FINISHER_BURIAL') {
+        pushBlip('viradha_boss', 'COMMANDER', VIRADHA_ARENA_X, VIRADHA_ARENA_Z);
+      } else if (vPhase === 'GO_TO_VILLAGE' || vPhase === 'CLEAR_GUARDS') {
+        pushBlip('viradha_arena_obj', 'WAYPOINT', VIRADHA_ARENA_X, VIRADHA_ARENA_Z);
+      }
     }
 
     let councilTotal = 0;
@@ -20590,7 +20545,6 @@ export class RamayanaWorldEngine {
           this.infiniteRiver?.waterMesh ?? this.waterMesh,
           {
             throttleEvery: this.hardwareEnvelope.isMobile || profile.tier === 'MEDIUM' ? 2 : 1,
-            hiddenObjects: [this.volumetricAtmo?.godRaysGroup, this.atmoParticles?.group],
             enabled: true,
           }
         );
@@ -20686,10 +20640,6 @@ export class RamayanaWorldEngine {
     this.disposePostComposer();
     this.planarWaterRefl?.dispose();
     this.planarWaterRefl = null;
-    this.volumetricAtmo?.dispose();
-    this.volumetricAtmo = null;
-    this.atmoParticles?.dispose();
-    this.atmoParticles = null;
     if (this.heroContactShadow) {
       this.heroContactShadow.geometry?.dispose();
       (this.heroContactShadow.material as THREE.MeshBasicMaterial)?.map?.dispose();
@@ -20697,10 +20647,6 @@ export class RamayanaWorldEngine {
       this.scene.remove(this.heroContactShadow);
       this.heroContactShadow = null;
     }
-    this.denseInstancing?.dispose();
-    this.denseInstancing = null;
-    this.highPolyBeacons?.dispose();
-    this.highPolyBeacons = null;
     this.emissiveMaps?.dispose();
     this.emissiveMaps = null;
     this.envRenderTarget?.dispose();

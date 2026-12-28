@@ -101,11 +101,12 @@ export function buildMissionPathfindingSystem(): MissionPathfindingSystem {
   const discMat = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
     transparent: true,
-    opacity: 0.14,
+    opacity: 0.0,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.86, 36), discMat);
+  disc.visible = false;
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.18;
   objectiveGroup.add(disc);
@@ -113,15 +114,15 @@ export function buildMissionPathfindingSystem(): MissionPathfindingSystem {
   const pillarMat = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.08,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const pillar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35, 0.72, 130, 16, 1, true),
+    new THREE.CylinderGeometry(0.18, 0.36, 28, 12, 1, true),
     pillarMat
   );
-  pillar.position.y = 65;
+  pillar.position.y = 14;
   objectiveGroup.add(pillar);
 
   group.add(objectiveGroup);
@@ -159,9 +160,9 @@ export function buildMissionPathfindingSystem(): MissionPathfindingSystem {
       discMat.color.setHex(target.colorHex);
       pillarMat.color.setHex(target.colorHex);
 
-      outerRingMat.opacity = 0.62 + Math.sin(elapsed * 3.6) * 0.24;
-      discMat.opacity = 0.10 + Math.sin(elapsed * 2.5) * 0.06;
-      pillarMat.opacity = Math.max(0.08, Math.min(0.24, (dist - radius) / 60));
+      outerRingMat.opacity = 0.56 + Math.sin(elapsed * 3.6) * 0.2;
+      discMat.opacity = 0.0;
+      pillarMat.opacity = Math.max(0.03, Math.min(0.09, (dist - radius) / 140));
 
       // Ground Directional Chevron Arrows leading from player toward objective
       if (dist <= 3.5) {

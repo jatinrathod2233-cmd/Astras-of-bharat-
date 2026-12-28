@@ -16,6 +16,8 @@ import {
   isInsideDemonVillage,
   PALACE_CORE_POS,
   PAVED_ROADS,
+  RISHI_VILLAGE_CENTER_X,
+  RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
   riverHalfWidth,
   SABHA_HALL_POS,
@@ -24,6 +26,13 @@ import {
   STEPWELL_POS,
   TRAINING_GROUND_POS,
 } from './worldData';
+import { HANUMAN_ISLAND_SPEC } from './hanumanSanctuary';
+import {
+  VIRADHA_ARENA_X,
+  VIRADHA_ARENA_Z,
+  VIRADHA_PIT_X,
+  VIRADHA_PIT_Z,
+} from './rishiVillageViradha';
 
 export interface MapViewportBounds {
   minX: number;
@@ -32,20 +41,26 @@ export interface MapViewportBounds {
   maxZ: number;
 }
 
-export type AtlasViewMode = 'REALM' | 'AYODHYA' | 'EASTERN' | 'SOUTH_HIMALAYA';
+export type AtlasViewMode = 'REALM' | 'AYODHYA' | 'TAPOVAN' | 'EASTERN' | 'SOUTH_HIMALAYA';
 
 export const ATLAS_VIEW_BOUNDS: Record<AtlasViewMode, MapViewportBounds> = {
   REALM: {
     minX: -560,
     maxX: 2960,
     minZ: -960,
-    maxZ: 560,
+    maxZ: 1460,
   },
   AYODHYA: {
     minX: -155,
     maxX: 155,
     minZ: -210,
     maxZ: 120,
+  },
+  TAPOVAN: {
+    minX: RISHI_VILLAGE_CENTER_X - 180,
+    maxX: RISHI_VILLAGE_CENTER_X + 180,
+    minZ: RISHI_VILLAGE_CENTER_Z - 140,
+    maxZ: RISHI_VILLAGE_CENTER_Z + 140,
   },
   EASTERN: {
     minX: 2160,
@@ -298,6 +313,7 @@ export function getCachedAtlasBaseLayer(
     if (Math.abs(wz) < (mode === 'REALM' ? 32 : 11)) continue;
     if (wz >= -212 && Math.abs(wx - riverCenterX(wz)) < riverHalfWidth(wz) + 14) continue;
     if (Math.hypot(wx, wz + 75) < 58 && mode !== 'EASTERN') continue;
+    if (Math.hypot(wx - RISHI_VILLAGE_CENTER_X, wz - RISHI_VILLAGE_CENTER_Z) < 115) continue;
     if (isInsideDemonVillage(wx, wz)) continue; // Keep fixed volcanic village core sparse
 
     const elev = groundHeightAt(wx, wz);
@@ -688,6 +704,118 @@ export function getCachedAtlasBaseLayer(
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  // Rishi Village (Tapovan) Clearing, Kutiyas, Sacred Yagya Kund, Viradha Boss Arena & Burial Pit
+  if (
+    RISHI_VILLAGE_CENTER_X >= b.minX - 180 &&
+    RISHI_VILLAGE_CENTER_X <= b.maxX + 180 &&
+    RISHI_VILLAGE_CENTER_Z >= b.minZ - 180 &&
+    RISHI_VILLAGE_CENTER_Z <= b.maxZ + 180
+  ) {
+    // Soft forest trail linking Tapovan north toward the Royal Highway
+    const [trail0x, trail0y] = project(RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z - 76);
+    const [trail1x, trail1y] = project(RISHI_VILLAGE_CENTER_X, 0);
+    if (mode === 'REALM' || mode === 'TAPOVAN') {
+      ctx.strokeStyle = 'rgba(220, 198, 138, 0.42)';
+      ctx.lineWidth = mode === 'TAPOVAN' ? 5 : 2.2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(trail0x, trail0y);
+      ctx.lineTo(trail1x, trail1y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const [rx, ry] = project(RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z);
+    const ashramR = Math.max(mode === 'REALM' ? 18 : 42, 82 * pxPerMeter);
+    const groveGrad = ctx.createRadialGradient(rx, ry, 2, rx, ry, ashramR);
+    groveGrad.addColorStop(0, 'rgba(52, 211, 153, 0.28)');
+    groveGrad.addColorStop(0.75, 'rgba(16, 185, 129, 0.16)');
+    groveGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = groveGrad;
+    ctx.beginPath();
+    ctx.arc(rx, ry, ashramR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(110, 231, 183, 0.72)';
+    ctx.lineWidth = mode === 'TAPOVAN' ? 2.0 : 1.3;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(rx, ry, ashramR * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ashram kutiyas arranged in two concentric rings around the Yagya Kund
+    const hutRingR = mode === 'TAPOVAN' ? 42 : 42;
+    const hutCount = mode === 'TAPOVAN' ? 12 : 8;
+    for (let i = 0; i < hutCount; i++) {
+      const ang = (i / hutCount) * Math.PI * 2 + 0.25;
+      const hx = RISHI_VILLAGE_CENTER_X + Math.cos(ang) * hutRingR;
+      const hz = RISHI_VILLAGE_CENTER_Z - 6 + Math.sin(ang) * (hutRingR * 0.78);
+      if (hz > RISHI_VILLAGE_CENTER_Z + 10) continue; // Keep south side open for Viradha Arena
+      drawRectPlan(hx, hz, 4.2, 3.6, '#A16207', '#FDE68A', mode === 'TAPOVAN' ? 6 : 3);
+    }
+
+    // Glowing Sacred Yagya Kund at Tapovan center
+    const ykR = Math.max(3.5, 6 * pxPerMeter);
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = '#FFFBEB';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(rx - ykR, ry - ykR, ykR * 2, ykR * 2);
+    ctx.strokeRect(rx - ykR, ry - ykR, ykR * 2, ykR * 2);
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(rx, ry, ykR * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Viradha Boss Arena (crimson-amber ring)
+    const [ax, ay] = project(VIRADHA_ARENA_X, VIRADHA_ARENA_Z);
+    const arenaR = Math.max(mode === 'REALM' ? 7 : 18, 18 * pxPerMeter);
+    ctx.fillStyle = 'rgba(225, 29, 72, 0.16)';
+    ctx.beginPath();
+    ctx.arc(ax, ay, arenaR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+    ctx.lineWidth = mode === 'TAPOVAN' ? 2.0 : 1.2;
+    ctx.beginPath();
+    ctx.arc(ax, ay, arenaR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Viradha Earth Pit ("khadda")
+    drawRectPlan(VIRADHA_PIT_X, VIRADHA_PIT_Z, 5.5, 3.5, '#29150E', '#F97316', mode === 'TAPOVAN' ? 7 : 3);
+  }
+
+  // Hanuman 2 km Floating Sky Island (translucent sky plateau ribbon above the Royal Highway)
+  if (mode === 'REALM' || mode === 'EASTERN') {
+    const [hx0, hy0] = project(
+      HANUMAN_ISLAND_SPEC.centerX - HANUMAN_ISLAND_SPEC.halfLenX * 0.85,
+      HANUMAN_ISLAND_SPEC.centerZ + 95
+    );
+    const [hx1, hy1] = project(
+      HANUMAN_ISLAND_SPEC.centerX + HANUMAN_ISLAND_SPEC.halfLenX * 0.85,
+      HANUMAN_ISLAND_SPEC.centerZ + 95
+    );
+    const deckH = Math.max(10, 42 * pxPerMeter);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([8, 5]);
+    ctx.beginPath();
+    ctx.roundRect(hx0, hy0 - deckH / 2, hx1 - hx0, deckH, deckH * 0.48);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Golden temple crest at island center
+    const [hcx, hcy] = project(HANUMAN_ISLAND_SPEC.centerX, HANUMAN_ISLAND_SPEC.centerZ + 95);
+    ctx.fillStyle = '#FCD34D';
+    ctx.beginPath();
+    ctx.moveTo(hcx, hcy - 5);
+    ctx.lineTo(hcx + 5, hcy);
+    ctx.lineTo(hcx, hcy + 5);
+    ctx.lineTo(hcx - 5, hcy);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   for (const st of DEMON_VILLAGE_STRUCTURES) {
     if (st.kind === 'CITADEL') {
       drawRectPlan(st.x, st.z, 15 * st.scale, 13 * st.scale, '#5C1E26', '#F59E0B', 7);
@@ -725,16 +853,22 @@ export function getCachedAtlasBaseLayer(
 
   if (mode === 'REALM') {
     drawRegionLabel('H I M A L A Y A   R A N G E S', 260, -760, 15, 'rgba(241, 245, 249, 0.72)');
-    drawRegionLabel('Kosala Plains', 460, 260, 15, 'rgba(247, 236, 198, 0.56)');
+    drawRegionLabel('Kosala Plains', 460, 320, 15, 'rgba(247, 236, 198, 0.56)');
     drawRegionLabel('Royal Highway · 2.5 km', 1240, -56, 12, 'rgba(248, 224, 158, 0.64)');
-    drawRegionLabel('Eastern Frontier', 1660, 240, 14, 'rgba(244, 214, 156, 0.54)');
-    drawRegionLabel('Sarayu Nadi', riverCenterX(360) + 125, 360, 12, 'rgba(186, 230, 253, 0.82)', -0.32);
+    drawRegionLabel('Hanuman Sky Island (175m↑)', HANUMAN_ISLAND_SPEC.centerX, HANUMAN_ISLAND_SPEC.centerZ + 178, 11, 'rgba(186, 230, 253, 0.88)');
+    drawRegionLabel('Tapovan · Rishi Ashram', RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z + 135, 13, 'rgba(167, 243, 208, 0.88)');
+    drawRegionLabel('Sarayu Nadi', riverCenterX(620) + 135, 620, 12, 'rgba(186, 230, 253, 0.82)', -0.24);
     drawRegionLabel('Ashlands', 2660, 250, 13, 'rgba(253, 186, 158, 0.56)');
   } else if (mode === 'AYODHYA') {
     drawRegionLabel('Royal Palace Precinct', 0, -148, 12, 'rgba(253, 230, 138, 0.82)');
     drawRegionLabel('Sarayu Ghats', riverCenterX(45) + 4, 45, 11, 'rgba(186, 230, 253, 0.88)', -1.48);
     drawRegionLabel('Panchavati Grove', -102, -16, 11, 'rgba(220, 238, 192, 0.74)');
     drawRegionLabel('South Bazaar', 0, 88, 11, 'rgba(247, 236, 198, 0.74)');
+  } else if (mode === 'TAPOVAN') {
+    drawRegionLabel('Yagya Kund & Kutiyas', RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z - 64, 13, 'rgba(253, 230, 138, 0.88)');
+    drawRegionLabel('Viradha Boss Arena', VIRADHA_ARENA_X, VIRADHA_ARENA_Z - 26, 12, 'rgba(254, 202, 202, 0.92)');
+    drawRegionLabel('Earth Pit (Burial Site)', VIRADHA_PIT_X, VIRADHA_PIT_Z + 22, 11, 'rgba(253, 186, 116, 0.88)');
+    drawRegionLabel('Trail to Ayodhya Highway ↑', RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z - 110, 11, 'rgba(247, 236, 198, 0.72)');
   } else if (mode === 'EASTERN') {
     drawRegionLabel('Demon Village Outpost', 2500, -96, 13, 'rgba(254, 202, 202, 0.8)');
     drawRegionLabel('Volcanic Ridge', 2630, 10, 11, 'rgba(253, 186, 116, 0.76)', -1.35);
@@ -788,7 +922,7 @@ export function getCachedAtlasBaseLayer(
   drawCompassRose(ctx, width - 56, 56, 26);
 
   // 13. Accurate Cartographic Distance Scale Bar (Bottom Center-Right)
-  const scaleMeters = mode === 'REALM' || mode === 'SOUTH_HIMALAYA' ? 500 : mode === 'EASTERN' ? 100 : 50;
+  const scaleMeters = mode === 'REALM' || mode === 'SOUTH_HIMALAYA' ? 500 : mode === 'EASTERN' || mode === 'TAPOVAN' ? 100 : 50;
   const scalePx = scaleMeters * pxPerMeter;
   const sx1 = width - 28;
   const sx0 = sx1 - scalePx;
@@ -911,3 +1045,114 @@ function drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
 
   ctx.restore();
 }
+
+export type MapLayerStyle = 'TERRAIN' | 'CLEAN';
+
+export const FULL_WORLD_BOUNDS: MapViewportBounds = {
+  minX: -2200,
+  maxX: 3400,
+  minZ: -1200,
+  maxZ: 4200,
+};
+
+const slippyCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Renders a borderless continuous terrain relief bitmap for Google Maps-style
+ * pan/zoom viewports (with zero baked UI chrome, compass, or borders so vector
+ * roads, rivers, buildings, and pins stay razor-sharp at every zoom level).
+ */
+export function getCachedSlippyTerrainTile(
+  style: MapLayerStyle = 'TERRAIN',
+  bounds: MapViewportBounds = FULL_WORLD_BOUNDS,
+  gridW = 240,
+  gridH = 230
+): HTMLCanvasElement {
+  const key = `slippy:${style}:${bounds.minX}:${bounds.maxX}:${bounds.minZ}:${bounds.maxZ}:${gridW}x${gridH}`;
+  const existing = slippyCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = gridW;
+  canvas.height = gridH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const spanX = bounds.maxX - bounds.minX;
+  const spanZ = bounds.maxZ - bounds.minZ;
+  const heights = new Float32Array((gridW + 1) * (gridH + 1));
+
+  for (let iy = 0; iy <= gridH; iy++) {
+    const wz = bounds.minZ + (iy / gridH) * spanZ;
+    for (let ix = 0; ix <= gridW; ix++) {
+      const wx = bounds.minX + (ix / gridW) * spanX;
+      heights[iy * (gridW + 1) + ix] = groundHeightAt(wx, wz);
+    }
+  }
+
+  const img = ctx.createImageData(gridW, gridH);
+  const data = img.data;
+  const dxMeters = spanX / gridW;
+  const dzMeters = spanZ / gridH;
+  const lx = -0.62;
+  const ly = 0.65;
+  const lz = -0.44;
+
+  for (let iy = 0; iy < gridH; iy++) {
+    const wz = bounds.minZ + ((iy + 0.5) / gridH) * spanZ;
+    for (let ix = 0; ix < gridW; ix++) {
+      const wx = bounds.minX + ((ix + 0.5) / gridW) * spanX;
+      const hC = heights[iy * (gridW + 1) + ix];
+      const hE = heights[iy * (gridW + 1) + Math.min(gridW, ix + 1)];
+      const hW = heights[iy * (gridW + 1) + Math.max(0, ix - 1)];
+      const hS = heights[Math.min(gridH, iy + 1) * (gridW + 1) + ix];
+      const hN = heights[Math.max(0, iy - 1) * (gridW + 1) + ix];
+
+      let col: TerrainColorRGB;
+      if (style === 'CLEAN') {
+        const demonBlend = getDemonZoneBlend(wx, wz);
+        if (wz >= -212 && wz <= 2215 && Math.abs(wx - riverCenterX(wz)) < riverHalfWidth(wz) + 2) {
+          col = { r: 162, g: 214, b: 238 };
+        } else if (demonBlend > 0.25) {
+          col = mixRGB({ r: 222, g: 226, b: 220 }, { r: 204, g: 174, b: 170 }, demonBlend);
+        } else if (hC > 95) {
+          col = { r: 232, g: 236, b: 238 };
+        } else if (hC > 22) {
+          col = { r: 205, g: 222, b: 196 };
+        } else {
+          col = { r: 224, g: 232, b: 216 };
+        }
+        // Subtle hillshade hint even in Clean Google-Maps vector mode
+        const dHdx = ((hE - hW) / (2 * dxMeters)) * 0.9;
+        const dHdz = ((hS - hN) / (2 * dzMeters)) * 0.9;
+        const nx = -dHdx;
+        const nz = -dHdz;
+        const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz);
+        const dot = (nx * lx + ly + nz * lz) * inv;
+        const s = 0.88 + dot * 0.16;
+        col = { r: col.r * s, g: col.g * s, b: col.b * s };
+      } else {
+        const dHdx = ((hE - hW) / (2 * dxMeters)) * 2.0;
+        const dHdz = ((hS - hN) / (2 * dzMeters)) * 2.0;
+        const nx = -dHdx;
+        const nz = -dHdz;
+        const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz);
+        const dot = (nx * lx + ly + nz * lz) * inv;
+        const shade = Math.max(0.62, Math.min(1.22, 0.72 + dot * 0.48));
+        const base = biomeColor(wx, wz, hC);
+        col = { r: base.r * shade, g: base.g * shade, b: base.b * shade };
+      }
+
+      const idx = (iy * gridW + ix) * 4;
+      data[idx] = Math.min(255, Math.max(0, col.r));
+      data[idx + 1] = Math.min(255, Math.max(0, col.g));
+      data[idx + 2] = Math.min(255, Math.max(0, col.b));
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  slippyCache.set(key, canvas);
+  return canvas;
+}
+

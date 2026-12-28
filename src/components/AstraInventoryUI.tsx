@@ -65,8 +65,8 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
 
     return (
       <>
-        {/* Compact Isolated Astra Bag Button (tucked cleanly beneath top-right utility row) */}
-        <div className="pointer-events-auto absolute top-[46px] right-2.5 z-20 flex flex-col items-end">
+        {/* Compact Isolated Astra Bag Button (tucked cleanly beneath Mudra badge) */}
+        <div className="pointer-events-auto absolute top-[78px] right-2.5 z-20 flex flex-col items-end">
           <button
             type="button"
             onClick={onToggleBag}
@@ -90,7 +90,7 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute top-[88px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 rounded-md border bg-[#0D1016]/94 px-3 py-2 shadow-lg transition-all duration-200"
+            className="pointer-events-none absolute top-[92px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 rounded-md border bg-[#0D1016]/94 px-3 py-2 shadow-lg transition-all duration-200"
             style={{ borderColor: toast.cssAccent }}
           >
             <AstraIconBadge id={toast.id} size={26} unlocked active />

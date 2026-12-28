@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {
   getDemonZoneBlend,
   groundHeightAt,
+  RISHI_VILLAGE_CENTER_X,
+  RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
   riverHalfWidth,
 } from './worldData';
@@ -159,10 +161,19 @@ function sampleInfiniteHeight(wx: number, wz: number, isOuterRing: boolean): num
   const shInZ = smoothstep(2080, 2240, wz) * (1 - smoothstep(4060, 4280, wz));
   const shMask = shInX * shInZ;
 
-  // Subtle expansive hills far beyond Ayodhya/Demon Village so distant horizons feel alive
+  // Subtle expansive hills ONLY on the distant outer horizon well beyond every playable village
+  // (never add rolling offsets over Tapovan, its Ayodhya trail, Banyans, or plains the hero walks on!)
   const outsideDist = distOutsideCore(wx, wz);
   if (outsideDist > 40) {
     const farBlend = smoothstep(40, 420, outsideDist);
+    // Zero rolling hills across the entire playable valley (Ayodhya, Demon Village, Tapovan & trail to Himalayas)
+    const playableDist = Math.hypot(wx - 600, wz - 600);
+    const farHorizonMask = smoothstep(2350, 2950, playableDist);
+    const rishiDist = Math.hypot(wx - RISHI_VILLAGE_CENTER_X, wz - RISHI_VILLAGE_CENTER_Z);
+    const rishiClearMask = smoothstep(185, 360, rishiDist);
+    const trailZIn = smoothstep(380, 440, wz) * (1 - smoothstep(RISHI_VILLAGE_CENTER_Z, RISHI_VILLAGE_CENTER_Z + 120, wz));
+    const trailClearMask = 1 - (1 - smoothstep(65, 165, Math.abs(wx - RISHI_VILLAGE_CENTER_X))) * trailZIn;
+
     // Keep the river corridor flat along its outer valley floor
     const rDist = wz >= -220 && wz <= 2230 ? Math.abs(wx - riverCenterX(wz)) : 9999;
     const riverValleyMask = smoothstep(riverHalfWidth(wz) + 28, riverHalfWidth(wz) + 180, rDist);
@@ -171,6 +182,9 @@ function sampleInfiniteHeight(wx: number, wz: number, isOuterRing: boolean): num
         Math.sin(wx * 0.0023 - wz * 0.0027) * 18.0 +
         Math.cos(wx * 0.009 + wz * 0.007) * 5.0) *
       farBlend *
+      farHorizonMask *
+      rishiClearMask *
+      trailClearMask *
       riverValleyMask *
       (1 - shMask);
     // Northern Himalayan continuation strictly beyond z = -1040 (never raises Core border!)
@@ -209,8 +223,8 @@ function sampleInfiniteHeight(wx: number, wz: number, isOuterRing: boolean): num
     // Tuck streaming tiles cleanly beneath the dedicated high-resolution Southern Himalaya mesh
     y -= (isOuterRing ? 14.0 : 8.5) * shMask;
   } else if (isOuterRing) {
-    // Tuck outer continental ring gently beneath the inner 5x5 mid-ring
-    y -= 2.4;
+    // Tuck outer continental ring well beneath the inner 5x5 mid-ring so coarse 240m chords never poke through hills or Tapovan
+    y -= 24.0;
   }
 
   return y;
@@ -238,6 +252,7 @@ export function buildInfiniteTerrainStreamer(
   const cSnow = new THREE.Color(0xeef6fc);
   const cTmp = new THREE.Color();
   const nTmp = new THREE.Vector3();
+  let activeMidBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
 
   const populateTile = (
     tile: StreamTile,
@@ -310,8 +325,8 @@ export function buildInfiniteTerrainStreamer(
       bakedLight[i * 2 + 1] = sunVis;
     }
 
-    // Remove coarse streaming triangles inside CORE_TERRAIN_RECT BEFORE adding tile skirts
-    // so ZERO low-resolution terrain mesh slab ever cuts across the palace, houses, river, waterfalls, or mountains.
+    // Remove coarse streaming triangles inside CORE_TERRAIN_RECT (and for outerRing, also inside the active midRing box)
+    // BEFORE adding tile skirts so ZERO duplicate/low-resolution terrain mesh slab ever cuts across villages or Tapovan.
     const rawIdx = geo.getIndex();
     if (rawIdx) {
       const kept: number[] = [];
@@ -326,14 +341,25 @@ export function buildInfiniteTerrainStreamer(
           vz < CORE_TERRAIN_RECT.maxZ - pad
         );
       };
+      const inMidCoverage = (vi: number) => {
+        if (!isOuterRing || !activeMidBounds) return false;
+        const vx = centerX + pos.getX(vi);
+        const vz = centerZ + pos.getZ(vi);
+        return (
+          vx > activeMidBounds.minX + 60 &&
+          vx < activeMidBounds.maxX - 60 &&
+          vz > activeMidBounds.minZ + 60 &&
+          vz < activeMidBounds.maxZ - 60
+        );
+      };
       for (let ti = 0; ti < rawIdx.count; ti += 3) {
         const a = rawIdx.getX(ti);
         const b = rawIdx.getX(ti + 1);
         const c = rawIdx.getX(ti + 2);
-        const aIn = inCoreInterior(a);
-        const bIn = inCoreInterior(b);
-        const cIn = inCoreInterior(c);
-        // Outer ring (240m step) drops ANY triangle touching Core interior (midRing covers the border seam tightly).
+        const aIn = inCoreInterior(a) || inMidCoverage(a);
+        const bIn = inCoreInterior(b) || inMidCoverage(b);
+        const cIn = inCoreInterior(c) || inMidCoverage(c);
+        // Outer ring (240m step) drops ANY triangle touching Core or inner midRing interior.
         // Mid ring (50m step) drops every triangle completely inside Core interior.
         if (isOuterRing ? (aIn || bIn || cIn) : (aIn && bIn && cIn)) {
           continue;
@@ -377,10 +403,10 @@ export function buildInfiniteTerrainStreamer(
     let lastGx = Number.NaN;
     let lastGz = Number.NaN;
 
-    const refresh = (fx: number, fz: number) => {
+    const refresh = (fx: number, fz: number, forceRebuild = false) => {
       const gx = Math.floor(fx / tileSize);
       const gz = Math.floor(fz / tileSize);
-      if (gx === lastGx && gz === lastGz) return;
+      if (!forceRebuild && gx === lastGx && gz === lastGz) return;
       lastGx = gx;
       lastGz = gz;
 
@@ -396,7 +422,7 @@ export function buildInfiniteTerrainStreamer(
       for (let i = 0; i < tiles.length; i++) {
         const t = tiles[i];
         const key = `${t.gridX},${t.gridZ}`;
-        if (!t.dirty && want.has(key)) {
+        if (!forceRebuild && !t.dirty && want.has(key)) {
           want.delete(key);
         } else {
           freeTiles.push(t);
@@ -417,20 +443,39 @@ export function buildInfiniteTerrainStreamer(
     return { refresh };
   };
 
+  const midTileSize = 1200;
+  const midHalfCount = 2;
+  let lastOuterMidGx = Number.NaN;
+  let lastOuterMidGz = Number.NaN;
+  const syncOuterWithMid = (fx: number, fz: number) => {
+    const gx = Math.floor(fx / midTileSize);
+    const gz = Math.floor(fz / midTileSize);
+    activeMidBounds = {
+      minX: (gx - midHalfCount) * midTileSize,
+      maxX: (gx + midHalfCount + 1) * midTileSize,
+      minZ: (gz - midHalfCount) * midTileSize,
+      maxZ: (gz + midHalfCount + 1) * midTileSize,
+    };
+    const changed = gx !== lastOuterMidGx || gz !== lastOuterMidGz;
+    lastOuterMidGx = gx;
+    lastOuterMidGz = gz;
+    outerRing.refresh(fx, fz, changed);
+  };
+
   // Inner mid-ring: 5×5 × 1200m = 6 km × 6 km (step 50m, tight skirts)
-  const midRing = makeRing(1200, 24, 2, 18, false);
-  // Outer continental ring: 3×3 × 4800m = 14.4 km × 14.4 km (step 240m, deep skirts)
-  const outerRing = makeRing(4800, 20, 1, 42, true);
+  const midRing = makeRing(midTileSize, 24, midHalfCount, 18, false);
+  // Outer continental ring: 3×3 × 4800m = 14.4 km × 14.4 km (step 240m, strictly outside midRing)
+  const outerRing = makeRing(4800, 20, 1, 48, true);
 
   // Build initial rings centered around Ayodhya (0, 0) immediately so first frame is 100% seamless
-  outerRing.refresh(0, 0);
   midRing.refresh(0, 0);
+  syncOuterWithMid(0, 0);
 
   return {
     group,
     update(focusX: number, focusZ: number) {
       midRing.refresh(focusX, focusZ);
-      outerRing.refresh(focusX, focusZ);
+      syncOuterWithMid(focusX, focusZ);
     },
   };
 }

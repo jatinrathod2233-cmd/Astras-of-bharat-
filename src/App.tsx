@@ -1178,30 +1178,39 @@ function AppInner() {
           </div>
         )}
 
-        {/* Compact Gold Mudra Balance & Bazaar Shop Proximity Button */}
+        {/* Subtle Gold Mudra Balance (tucked cleanly under top-right bar) */}
         {mode === 'PLAYING' && !worldMapOpen && (
-          <div className="pointer-events-auto fixed top-3 right-36 sm:right-44 z-30 flex items-center gap-2">
-            <div className="flex items-center gap-1 rounded-full border border-amber-300/45 bg-[#0D111A]/85 px-2.5 py-1 shadow-md backdrop-blur-[2px]">
-              <Coins className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              <span className="font-mono-tabular text-[11px] font-bold text-amber-200">
-                {hud.goldMudras ?? 120}
-              </span>
-            </div>
-            {hud.nearBazaarShopId && hud.nearBazaarShopTitle && !bazaarShopOpen && (
+          <div
+            aria-label={`Gold Mudras: ${hud.goldMudras ?? 120}`}
+            className="pointer-events-auto fixed top-[48px] right-2.5 z-20 flex h-6 items-center gap-1 rounded border border-amber-200/20 bg-[#0D1016]/55 px-1.5 opacity-65 hover:opacity-100 transition-opacity"
+          >
+            <Coins className="h-2.5 w-2.5 text-amber-300/80 shrink-0" aria-hidden="true" />
+            <span className="font-mono-tabular text-[9.5px] font-medium text-amber-100/90">
+              {hud.goldMudras ?? 120}
+            </span>
+          </div>
+        )}
+
+        {/* Proximity Bazaar Shop Button (bottom-center so it never collides with HUD buttons) */}
+        {mode === 'PLAYING' &&
+          !worldMapOpen &&
+          hud.nearBazaarShopId &&
+          hud.nearBazaarShopTitle &&
+          !bazaarShopOpen && (
+            <div className="pointer-events-none fixed bottom-[106px] sm:bottom-[86px] left-1/2 -translate-x-1/2 z-20">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setBazaarShopOpen(true);
                 }}
-                className="flex items-center gap-1.5 rounded-full border border-amber-300/65 bg-amber-400 px-3 py-1 text-[11px] font-bold text-[#14110A] shadow-lg hover:bg-amber-300 cursor-pointer"
+                className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-amber-300/75 bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-[#14110A] shadow-lg hover:bg-amber-300 cursor-pointer whitespace-nowrap"
               >
-                <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                <Store className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {hud.nearBazaarShopTitle} Shop
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
         {/* Ayodhya Bazaar Gold Mudra Buy / Sell / Eat Modal */}
         {mode === 'PLAYING' && (
@@ -1257,7 +1266,7 @@ function AppInner() {
 
         {/* Compact In-Game Books of Ramayana Quick Button */}
         {mode === 'PLAYING' && (
-          <div className="pointer-events-auto absolute top-[114px] right-2.5 z-20 flex flex-col items-end">
+          <div className="pointer-events-auto absolute top-[146px] right-2.5 z-20 flex flex-col items-end">
             <button
               type="button"
               onClick={() => setBooksModalOpen(true)}
@@ -1274,7 +1283,7 @@ function AppInner() {
 
         {/* Compact In-Game Multi-Language Switcher (EN / HI / GU / SA / ZH) */}
         {mode === 'PLAYING' && (
-          <div className="pointer-events-auto absolute top-[148px] right-2.5 z-30">
+          <div className="pointer-events-auto absolute top-[180px] right-2.5 z-30">
             <LanguageSelector variant="compact-dropdown" />
           </div>
         )}

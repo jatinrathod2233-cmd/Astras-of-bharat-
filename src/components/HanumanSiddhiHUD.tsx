@@ -96,10 +96,10 @@ export const HanumanSiddhiHUD: React.FC<HanumanSiddhiHUDProps> = React.memo(
 
     return (
       <>
-        {/* Top-Center Compact Sundara Kanda Rescue Mission Tracker */}
+        {/* Top-Center Compact Sundara Kanda Rescue Mission Tracker (below Divine Astras card) */}
         {state.missionActive && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 w-[min(330px,calc(100vw-240px))] min-w-[190px]">
-            <div className="pointer-events-auto rounded-md border border-amber-400/45 bg-[#0D1016]/88 px-2.5 py-1.5 shadow-lg backdrop-blur-sm">
+          <div className="pointer-events-none absolute top-[84px] sm:top-[78px] left-1/2 -translate-x-1/2 z-20 w-[min(330px,calc(100vw-260px))] min-w-[190px]">
+            <div className="pointer-events-auto rounded-md border border-amber-400/45 bg-[#0D1016]/92 px-2.5 py-1.5 shadow-lg">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Sparkles className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
@@ -173,7 +173,7 @@ export const HanumanSiddhiHUD: React.FC<HanumanSiddhiHUDProps> = React.memo(
         )}
 
         {/* Right-Edge Compact Siddhi Size Manipulation Bar */}
-        <div className="pointer-events-auto absolute top-[182px] right-2.5 z-20 flex flex-col items-end gap-1">
+        <div className="pointer-events-auto absolute top-[216px] right-2.5 z-20 flex flex-col items-end gap-1">
           <div className="rounded-md border border-amber-300/35 bg-[#0D1016]/86 p-1 flex flex-col gap-1 shadow-md">
             <div className="px-1 flex items-center justify-between gap-2">
               <span className="text-[8.5px] font-bold uppercase tracking-wider text-amber-300/90">

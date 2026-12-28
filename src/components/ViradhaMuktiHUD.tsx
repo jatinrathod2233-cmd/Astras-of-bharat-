@@ -150,7 +150,7 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
 
         {/* Act 2: Go to Rishi Village / Defeat 6 Guards */}
         {(state.phase === 'GO_TO_VILLAGE' || state.phase === 'CLEAR_GUARDS') && (
-          <div className="fixed top-20 sm:top-20 left-1/2 -translate-x-1/2 px-3 max-w-md w-full flex justify-center">
+          <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 px-3 max-w-md w-full flex justify-center">
             <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-emerald-400/45 bg-[#0A1310]/92 px-3.5 py-2 shadow-xl">
               <div className="min-w-0">
                 <div className="text-[11px] font-bold text-emerald-300 truncate">
@@ -185,8 +185,8 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
                 style={{ opacity: flashAlpha * 0.48 }}
               />
             )}
-            {/* Top Boss HP Bar */}
-            <div className="fixed top-16 sm:top-18 left-1/2 -translate-x-1/2 w-[92vw] max-w-md">
+            {/* Top Boss HP Bar (below Divine Astras objective card) */}
+            <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 w-[min(92vw,calc(100vw-260px))] min-w-[260px] max-w-md">
               <div className="rounded-lg border border-rose-400/55 bg-[#16090C]/92 px-3.5 py-2 shadow-2xl">
                 <div className="flex items-center justify-between gap-2 text-[11px] font-bold mb-1">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -266,7 +266,7 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
 
         {/* Act 6: Victory Badge while visiting the freed Rishi Village */}
         {state.phase === 'COMPLETE' && state.inRishiVillage && (
-          <div className="fixed top-20 left-1/2 -translate-x-1/2 px-3">
+          <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 px-3">
             <div className="flex items-center gap-2 rounded-lg border border-emerald-400/60 bg-[#071A12]/92 px-3.5 py-2 text-xs font-semibold text-emerald-200 shadow-xl">
               <CheckCircle2 className="h-4 w-4 text-emerald-300 shrink-0" aria-hidden="true" />
               <span>Viradha Mukti Complete · All {state.rishisCount} Rishis & Wives Freed!</span>

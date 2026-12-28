@@ -4,9 +4,15 @@ import {
   isRateLimitError,
   isTtsRateLimited,
   markTtsRateLimited,
+  readCachedTtsWav,
+  writeCachedTtsWav,
 } from './ttsQuotaGuard.ts';
 
 export type BrahmaVoiceCue = 'summon' | 'release';
+
+type VoiceFetchResult =
+  | { ok: true; wav: Buffer }
+  | { ok: false; status: number; error: string; retryAfterSec?: number };
 
 interface BrahmaCueSpec {
   text: string;
@@ -32,7 +38,6 @@ const BRAHMA_VOICE_CUES: Record<BrahmaVoiceCue, BrahmaCueSpec> = {
   },
 };
 
-
 // Module-scope v1beta client for Gemini TTS (per gemini-api speech_and_audio guidelines).
 let audioAiClient: GoogleGenAI | null = null;
 function getAudioAiClient(): GoogleGenAI | null {
@@ -53,7 +58,7 @@ function getAudioAiClient(): GoogleGenAI | null {
 }
 
 const wavCache = new Map<BrahmaVoiceCue, Buffer>();
-const inflightRequests = new Map<BrahmaVoiceCue, Promise<Buffer>>();
+const inflightRequests = new Map<BrahmaVoiceCue, Promise<VoiceFetchResult>>();
 
 export function isBrahmaVoiceCue(value: string): value is BrahmaVoiceCue {
   return value === 'summon' || value === 'release';
@@ -61,13 +66,16 @@ export function isBrahmaVoiceCue(value: string): value is BrahmaVoiceCue {
 
 export async function getBrahmaVoiceWav(
   cue: BrahmaVoiceCue
-): Promise<
-  | { ok: true; wav: Buffer }
-  | { ok: false; status: number; error: string; retryAfterSec?: number }
-> {
+): Promise<VoiceFetchResult> {
   const cached = wavCache.get(cue);
   if (cached) {
     return { ok: true, wav: cached };
+  }
+
+  const diskCached = readCachedTtsWav(`brahma_${cue}`);
+  if (diskCached) {
+    wavCache.set(cue, diskCached);
+    return { ok: true, wav: diskCached };
   }
 
   if (isTtsRateLimited()) {
@@ -91,40 +99,64 @@ export async function getBrahmaVoiceWav(
   let pending = inflightRequests.get(cue);
   if (!pending) {
     const spec = BRAHMA_VOICE_CUES[cue];
-    pending = (async (): Promise<Buffer> => {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.8-flash-lite-tts',
-        input: [
-          {
-            type: 'text',
-            text: spec.text,
-            annotations: [
+    pending = (async (): Promise<VoiceFetchResult> => {
+      try {
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.8-flash-lite-tts',
+          input: [
+            {
+              type: 'text',
+              text: spec.text,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style: spec.style,
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
               {
-                type: 'speech_metadata',
-                style: spec.style,
+                language: spec.language,
+                voice: spec.voice,
               },
             ],
           },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: spec.language,
-              voice: spec.voice,
-            },
-          ],
-        },
-        store: false,
-      });
+          store: false,
+        });
 
-      const audio = interaction.output_audio;
-      if (!audio?.data) {
-        throw new Error('EMPTY_AUDIO_RESPONSE');
+        const audio = interaction.output_audio;
+        if (!audio?.data) {
+          return {
+            ok: false,
+            status: 502,
+            error: 'TTS_GENERATION_FAILED',
+          };
+        }
+        const wavBuffer = Buffer.from(audio.data, 'base64');
+        wavCache.set(cue, wavBuffer);
+        writeCachedTtsWav(`brahma_${cue}`, wavBuffer);
+        return { ok: true, wav: wavBuffer };
+      } catch (err) {
+        if (isRateLimitError(err)) {
+          const retryAfterSec = markTtsRateLimited(err, 'brahmastraVoiceService');
+          return {
+            ok: false,
+            status: 429,
+            error: 'TTS_RATE_LIMITED',
+            retryAfterSec,
+          };
+        }
+        const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
+        console.warn(`[brahmastraVoiceService] Failed to synthesize "${cue}": ${msg}`);
+        return {
+          ok: false,
+          status: 502,
+          error: 'TTS_GENERATION_FAILED',
+        };
       }
-      const wavBuffer = Buffer.from(audio.data, 'base64');
-      wavCache.set(cue, wavBuffer);
-      return wavBuffer;
     })();
 
     inflightRequests.set(cue, pending);
@@ -133,25 +165,5 @@ export async function getBrahmaVoiceWav(
     });
   }
 
-  try {
-    const wav = await pending;
-    return { ok: true, wav };
-  } catch (err) {
-    if (isRateLimitError(err)) {
-      const retryAfterSec = markTtsRateLimited(err, 'brahmastraVoiceService');
-      return {
-        ok: false,
-        status: 429,
-        error: 'TTS_RATE_LIMITED',
-        retryAfterSec,
-      };
-    }
-    const msg = err instanceof Error ? err.message : 'TTS_GENERATION_FAILED';
-    console.warn(`[brahmastraVoiceService] Failed to synthesize "${cue}": ${msg}`);
-    return {
-      ok: false,
-      status: 502,
-      error: 'TTS_GENERATION_FAILED',
-    };
-  }
+  return pending;
 }

@@ -39,11 +39,11 @@ export const MissionGuidanceHUD: React.FC<MissionGuidanceHUDProps> = React.memo(
 
     return (
       <>
-        {/* Top-Center Directional Arrow Compass Strip (when not replaced by Sundara tracker) */}
+        {/* Top-Center Directional Arrow Compass Strip (below Divine Astras objective card) */}
         {!hideTopCompass && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[min(340px,calc(100vw-240px))] min-w-[190px]">
+          <div className="pointer-events-none absolute top-[84px] sm:top-[78px] left-1/2 -translate-x-1/2 z-20 max-w-[min(340px,calc(100vw-260px))] min-w-[190px]">
             <div
-              className="pointer-events-auto flex items-center gap-2 rounded-md border bg-[#0D1016]/88 px-2.5 py-1.5 shadow-lg backdrop-blur-sm"
+              className="pointer-events-auto flex items-center gap-2 rounded-md border bg-[#0D1016]/92 px-2.5 py-1.5 shadow-lg"
               style={{ borderColor: `${guide.accentHex}88` }}
             >
               {/* Rotating live directional arrow */}
@@ -111,9 +111,13 @@ export const MissionGuidanceHUD: React.FC<MissionGuidanceHUDProps> = React.memo(
 
         {/* Clear On-Screen Destination Reached Action Instructions Card */}
         {guide.arrived && steps.length > 0 && (
-          <div className="pointer-events-none absolute top-[72px] left-1/2 -translate-x-1/2 z-20 w-[min(360px,calc(100vw-28px))]">
+          <div
+            className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-20 w-[min(360px,calc(100vw-28px))] ${
+              hideTopCompass ? 'top-[152px] sm:top-[146px]' : 'top-[142px] sm:top-[136px]'
+            }`}
+          >
             <div
-              className="pointer-events-auto rounded-lg border-2 bg-[#0D1016]/94 px-3.5 py-2.5 shadow-2xl backdrop-blur-md space-y-1.5"
+              className="pointer-events-auto rounded-lg border-2 bg-[#0D1016]/96 px-3.5 py-2.5 shadow-2xl space-y-1.5"
               style={{ borderColor: guide.accentHex }}
             >
               <div className="flex items-center justify-between gap-2">
