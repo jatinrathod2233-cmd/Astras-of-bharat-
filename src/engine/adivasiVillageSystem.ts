@@ -5,6 +5,7 @@ import {
   groundHeightAt,
 } from './worldData';
 import { soundEngine } from '../utils/audio';
+import { getProceduralPbrBank } from './proceduralPbr';
 
 export interface AdivasiVillageSystem {
   group: THREE.Group;
@@ -22,6 +23,21 @@ const ADIVASI_DIALOGUE_LINES: readonly string[] = [
   'प्रभु श्री राम की जय! हमारे वनवासी समाज का प्रणाम स्वीकार कीजिए।',
 ];
 
+const _dummy = new THREE.Object3D();
+
+const _u32Test = new Uint32Array([0x04030201]);
+const IS_LE = new Uint8Array(_u32Test.buffer)[0] === 0x01;
+
+function packRGBA(r: number, g: number, b: number, a = 255): number {
+  return IS_LE
+    ? ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
+    : ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+}
+
+function clampB(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
+}
+
 function makeRng(seed: number): () => number {
   let s = Math.max(1, seed | 0);
   return () => {
@@ -30,101 +46,127 @@ function makeRng(seed: number): () => number {
   };
 }
 
-/**
- * Generates High-Graphic Tertiary PBR Skin Texture Set (512x512):
- *  - Albedo (SRGBColorSpace): warm sun-bronzed skin tone with subtle vascular/blush variation & pores
- *  - Bump / Micro-relief (NoColorSpace): skin pores, fine wrinkles, muscle striation micro-grain
- *  - Roughness (NoColorSpace): realistic oil sheen variation across brow/cheeks/shoulders
- */
-function createSculptedSkinPbrTextures(baseRgb: [number, number, number]): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const rng = makeRng(44112);
+function hash2(x: number, y: number, seed: number): number {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
+  return ((h ^ (h >>> 16)) >>> 0) * 2.3283064365386963e-10;
+}
 
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
-  const actx = albedoCanvas.getContext('2d')!;
-  actx.fillStyle = `rgb(${baseRgb[0]}, ${baseRgb[1]}, ${baseRgb[2]})`;
-  actx.fillRect(0, 0, size, size);
+function dampAngle(cur: number, target: number, lambda: number, dt: number): number {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * (1 - Math.exp(-lambda * dt));
+}
 
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const bctx = bumpCanvas.getContext('2d')!;
-  bctx.fillStyle = 'rgb(128,128,128)';
-  bctx.fillRect(0, 0, size, size);
+function dampValue(cur: number, target: number, lambda: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+}
 
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rctx = roughCanvas.getContext('2d')!;
-  rctx.fillStyle = 'rgb(142,142,142)';
-  rctx.fillRect(0, 0, size, size);
-
-  // Subtle muscle-fiber contour striations + fine skin wrinkles
-  for (let y = 0; y < size; y += 6) {
-    const shade = Math.sin(y * 0.14) * 10;
-    bctx.strokeStyle = `rgba(${128 + shade}, ${128 + shade}, ${128 + shade}, 0.25)`;
-    bctx.lineWidth = 1.6;
-    bctx.beginPath();
-    bctx.moveTo(0, y);
-    bctx.bezierCurveTo(size * 0.3, y + Math.sin(y) * 3, size * 0.7, y - Math.cos(y) * 3, size, y);
-    bctx.stroke();
+function buildNormalFromHeight(h: Float32Array, size: number, strength: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const d = new Uint32Array(img.data.buffer);
+  const mask = size - 1;
+  for (let y = 0; y < size; y++) {
+    const yp = ((y - 1) & mask) * size;
+    const yc = y * size;
+    const yn = ((y + 1) & mask) * size;
+    for (let x = 0; x < size; x++) {
+      const xp = (x - 1) & mask;
+      const xn = (x + 1) & mask;
+      const dx = h[yp + xn] + 2 * h[yc + xn] + h[yn + xn] - (h[yp + xp] + 2 * h[yc + xp] + h[yn + xp]);
+      const dy = h[yn + xp] + 2 * h[yn + x] + h[yn + xn] - (h[yp + xp] + 2 * h[yp + x] + h[yp + xn]);
+      const nx = -dx * strength;
+      const ny = -dy * strength;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      d[yc + x] = packRGBA(
+        clampB((nx * inv * 0.5 + 0.5) * 255),
+        clampB((ny * inv * 0.5 + 0.5) * 255),
+        clampB((inv * 0.5 + 0.5) * 255)
+      );
+    }
   }
-
-  // Tertiary micro skin pores & slight melanin freckle variance
-  for (let i = 0; i < 4200; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 0.6 + rng() * 1.4;
-    const delta = (rng() - 0.5) * 18;
-    actx.fillStyle = `rgba(${Math.max(0, Math.min(255, baseRgb[0] + delta))}, ${Math.max(
-      0,
-      Math.min(255, baseRgb[1] + delta * 0.85)
-    )}, ${Math.max(0, Math.min(255, baseRgb[2] + delta * 0.7))}, 0.26)`;
-    actx.beginPath();
-    actx.arc(x, y, r, 0, Math.PI * 2);
-    actx.fill();
-
-    const bv = rng() > 0.45 ? 102 : 148;
-    bctx.fillStyle = `rgba(${bv},${bv},${bv},0.35)`;
-    bctx.fillRect(x, y, 1.4, 1.4);
-
-    const rv = 112 + Math.floor(rng() * 58);
-    rctx.fillStyle = `rgba(${rv},${rv},${rv},0.28)`;
-    rctx.fillRect(x, y, 2.2, 2.2);
-  }
-
-  const map = new THREE.CanvasTexture(albedoCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-
-  return { map, bumpMap, roughnessMap };
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
- * Generates High-Graphic Tertiary PBR Handloom Tribal Fabric Weave Texture Set:
- *  - Crisp warp & weft cross-threads
- *  - Traditional Warli / Adivasi triangular geometric woven border
+ * Fast Uint32Array PBR Skin texture set (< 2ms startup vs slow canvas arcs!).
+ * Produces warm sun-bronzed epidermis albedo, micro-pore normal map, and oil-sheen roughness.
+ */
+function createFastSkinPbrTextures(baseRgb: [number, number, number], seed: number): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 128;
+  const albedoC = document.createElement('canvas');
+  albedoC.width = size;
+  albedoC.height = size;
+  const actx = albedoC.getContext('2d')!;
+  const aImg = actx.createImageData(size, size);
+  const ad = new Uint32Array(aImg.data.buffer);
+
+  const roughC = document.createElement('canvas');
+  roughC.width = size;
+  roughC.height = size;
+  const rctx = roughC.getContext('2d')!;
+  const rImg = rctx.createImageData(size, size);
+  const rd = new Uint32Array(rImg.data.buffer);
+
+  const h = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const pore = hash2(x, y, seed);
+      const striation = Math.sin(y * 0.28 + Math.sin(x * 0.14) * 1.1) * 0.5 + 0.5;
+      const vascular = hash2(x >> 2, y >> 2, seed + 19);
+      const tone = 0.94 + vascular * 0.08 + (pore - 0.5) * 0.04;
+      ad[idx] = packRGBA(
+        clampB(baseRgb[0] * (tone + (vascular - 0.5) * 0.04)),
+        clampB(baseRgb[1] * (tone - (vascular - 0.5) * 0.02)),
+        clampB(baseRgb[2] * (tone - (vascular - 0.5) * 0.04))
+      );
+      h[idx] = 0.5 + (pore - 0.5) * 0.36 + (striation - 0.5) * 0.18;
+      const rv = clampB((0.46 + (1 - striation) * 0.12 + pore * 0.1) * 255);
+      rd[idx] = packRGBA(rv, rv, rv);
+    }
+  }
+  actx.putImageData(aImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = buildNormalFromHeight(h, size, 0.72);
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Handloom Tribal Fabric PBR Texture Set with crisp Warli border bands & thread normal map.
  */
 function createTribalFabricPbrTextures(
   primaryHex: string,
   accentHex: string
 ): {
   map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 } {
-  const size = 256;
+  const size = 128;
   const albedo = document.createElement('canvas');
   albedo.width = size;
   albedo.height = size;
@@ -132,43 +174,41 @@ function createTribalFabricPbrTextures(
   ctx.fillStyle = primaryHex;
   ctx.fillRect(0, 0, size, size);
 
-  const bump = document.createElement('canvas');
-  bump.width = size;
-  bump.height = size;
-  const bctx = bump.getContext('2d')!;
-  bctx.fillStyle = 'rgb(120,120,120)';
-  bctx.fillRect(0, 0, size, size);
-
-  // Handloom warp & weft thread grid
-  for (let i = 0; i < size; i += 4) {
-    ctx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.09)';
-    ctx.fillRect(i, 0, 2, size);
-    ctx.fillRect(0, i, size, 2);
-
-    bctx.fillStyle = i % 8 === 0 ? 'rgb(168,168,168)' : 'rgb(96,96,96)';
-    bctx.fillRect(i, 0, 2, size);
-    bctx.fillStyle = i % 8 === 0 ? 'rgba(182,182,182,0.55)' : 'rgba(84,84,84,0.55)';
-    bctx.fillRect(0, i, size, 2);
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warp = Math.sin((y / size) * Math.PI * 32) * 0.5 + 0.5;
+      const weft = Math.sin((x / size) * Math.PI * 32) * 0.5 + 0.5;
+      const alt = ((x >> 1) + (y >> 1)) & 1;
+      h[y * size + x] = alt ? warp : weft;
+    }
   }
 
-  // Traditional Warli geometric woven border bands
+  // Subtle loom striping
+  for (let i = 0; i < size; i += 4) {
+    ctx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(i, 0, 1, size);
+    ctx.fillRect(0, i, size, 1);
+  }
+
+  // Traditional Warli woven geometric border bands
   ctx.fillStyle = accentHex;
-  ctx.fillRect(0, size - 48, size, 6);
-  ctx.fillRect(0, size - 16, size, 6);
-  ctx.fillRect(0, 20, size, 5);
-  for (let x = 0; x < size; x += 24) {
+  ctx.fillRect(0, size - 24, size, 3);
+  ctx.fillRect(0, size - 8, size, 3);
+  ctx.fillRect(0, 10, size, 2.5);
+  for (let x = 0; x < size; x += 12) {
     ctx.beginPath();
-    ctx.moveTo(x + 2, size - 20);
-    ctx.lineTo(x + 12, size - 40);
-    ctx.lineTo(x + 22, size - 20);
+    ctx.moveTo(x + 1, size - 10);
+    ctx.lineTo(x + 6, size - 20);
+    ctx.lineTo(x + 11, size - 10);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(x + 12, 26);
-    ctx.lineTo(x + 19, 36);
-    ctx.lineTo(x + 12, 46);
-    ctx.lineTo(x + 5, 36);
+    ctx.moveTo(x + 6, 13);
+    ctx.lineTo(x + 9.5, 18);
+    ctx.lineTo(x + 6, 23);
+    ctx.lineTo(x + 2.5, 18);
     ctx.closePath();
     ctx.fill();
   }
@@ -177,250 +217,401 @@ function createTribalFabricPbrTextures(
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
 
-  const bumpMap = new THREE.CanvasTexture(bump);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-
-  return { map, bumpMap };
+  const normalMap = buildNormalFromHeight(h, size, 0.9);
+  return { map, normalMap };
 }
 
 /**
- * Generates Warli-art hand-painted terracotta mud wall PBR textures for all 20 tribal houses
+ * Hand-painted Warli terracotta mud wall PBR textures for all 20 tribal houses.
  */
 function createWarliMudWallTextures(): {
   map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 } {
-  const size = 512;
-  const rng = makeRng(88421);
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#9c5634';
-  ctx.fillRect(0, 0, size, size);
+  const img = ctx.createImageData(size, size);
+  const d = new Uint32Array(img.data.buffer);
+  const h = new Float32Array(size * size);
 
-  const b = document.createElement('canvas');
-  b.width = size;
-  b.height = size;
-  const bctx = b.getContext('2d')!;
-  bctx.fillStyle = 'rgb(128,128,128)';
-  bctx.fillRect(0, 0, size, size);
-
-  // Hand-plastered clay stipple texture
-  for (let i = 0; i < 6500; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 1 + rng() * 2.5;
-    const v = Math.floor((rng() - 0.5) * 24);
-    ctx.fillStyle = `rgba(${156 + v}, ${86 + v * 0.7}, ${52 + v * 0.5}, 0.25)`;
-    ctx.fillRect(x, y, r, r);
-    const bv = 128 + v * 1.4;
-    bctx.fillStyle = `rgba(${bv},${bv},${bv},0.3)`;
-    bctx.fillRect(x, y, r, r);
+  // Fast plastered terracotta clay base
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const macro = hash2(x >> 3, y >> 3, 881);
+      const stip = hash2(x, y, 887);
+      const v = (macro - 0.5) * 18 + (stip - 0.5) * 14;
+      d[idx] = packRGBA(clampB(156 + v), clampB(86 + v * 0.7), clampB(52 + v * 0.5));
+      h[idx] = 0.5 + (macro - 0.5) * 0.35 + (stip - 0.5) * 0.25;
+    }
   }
+  ctx.putImageData(img, 0, 0);
 
   // Crisp traditional white rice-paste Warli folk art motifs
   ctx.strokeStyle = '#f8f2e2';
   ctx.fillStyle = '#f8f2e2';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 1.6;
 
-  // Geometric upper & lower borders
-  for (let x = 0; x < size; x += 28) {
+  for (let x = 0; x < size; x += 16) {
     ctx.beginPath();
-    ctx.moveTo(x, 66);
-    ctx.lineTo(x + 14, 42);
-    ctx.lineTo(x + 28, 66);
+    ctx.moveTo(x, 34);
+    ctx.lineTo(x + 8, 21);
+    ctx.lineTo(x + 16, 34);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(x, size - 44);
-    ctx.lineTo(x + 14, size - 68);
-    ctx.lineTo(x + 28, size - 44);
+    ctx.moveTo(x, size - 22);
+    ctx.lineTo(x + 8, size - 35);
+    ctx.lineTo(x + 16, size - 22);
     ctx.closePath();
     ctx.fill();
   }
 
-  // Iconic dancing Warli human stick-triangle figures
   for (let i = 0; i < 6; i++) {
-    const fx = 52 + i * 78;
-    const fy = 265 + (i % 2 === 0 ? 0 : 12);
+    const fx = 26 + i * 39;
+    const fy = 132 + (i % 2 === 0 ? 0 : 6);
     ctx.beginPath();
-    ctx.arc(fx, fy - 42, 9, 0, Math.PI * 2);
+    ctx.arc(fx, fy - 21, 4.5, 0, Math.PI * 2);
     ctx.fill();
-    // Upper torso triangle
     ctx.beginPath();
-    ctx.moveTo(fx - 16, fy - 28);
-    ctx.lineTo(fx + 16, fy - 28);
-    ctx.lineTo(fx, fy - 6);
+    ctx.moveTo(fx - 8, fy - 14);
+    ctx.lineTo(fx + 8, fy - 14);
+    ctx.lineTo(fx, fy - 3);
     ctx.closePath();
     ctx.fill();
-    // Lower skirt/waist triangle
     ctx.beginPath();
-    ctx.moveTo(fx, fy - 6);
-    ctx.lineTo(fx - 15, fy + 20);
-    ctx.lineTo(fx + 15, fy + 20);
+    ctx.moveTo(fx, fy - 3);
+    ctx.lineTo(fx - 7.5, fy + 10);
+    ctx.lineTo(fx + 7.5, fy + 10);
     ctx.closePath();
     ctx.fill();
-    // Linked arms & dancing legs
     ctx.beginPath();
-    ctx.moveTo(fx - 30, fy - 12);
-    ctx.lineTo(fx - 14, fy - 24);
-    ctx.moveTo(fx + 14, fy - 24);
-    ctx.lineTo(fx + 30, fy - 12);
-    ctx.moveTo(fx - 8, fy + 20);
-    ctx.lineTo(fx - 14, fy + 44);
-    ctx.moveTo(fx + 8, fy + 20);
-    ctx.lineTo(fx + 16, fy + 42);
+    ctx.moveTo(fx - 15, fy - 6);
+    ctx.lineTo(fx - 7, fy - 12);
+    ctx.moveTo(fx + 7, fy - 12);
+    ctx.lineTo(fx + 15, fy - 6);
+    ctx.moveTo(fx - 4, fy + 10);
+    ctx.lineTo(fx - 7, fy + 22);
+    ctx.moveTo(fx + 4, fy + 10);
+    ctx.lineTo(fx + 8, fy + 21);
     ctx.stroke();
   }
 
   // Sacred Sun motif
   ctx.beginPath();
-  ctx.arc(size * 0.5, 132, 22, 0, Math.PI * 2);
+  ctx.arc(size * 0.5, 66, 11, 0, Math.PI * 2);
   ctx.fill();
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(size * 0.5 + Math.cos(a) * 26, 132 + Math.sin(a) * 26);
-    ctx.lineTo(size * 0.5 + Math.cos(a) * 40, 132 + Math.sin(a) * 40);
+    ctx.moveTo(size * 0.5 + Math.cos(a) * 13, 66 + Math.sin(a) * 13);
+    ctx.lineTo(size * 0.5 + Math.cos(a) * 20, 66 + Math.sin(a) * 20);
     ctx.stroke();
   }
 
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const bumpMap = new THREE.CanvasTexture(b);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  return { map, bumpMap };
+  const normalMap = buildNormalFromHeight(h, size, 1.3);
+  return { map, normalMap };
 }
 
 /**
- * Generates layered dried palm-thatch roof PBR texture
+ * Layered dried palm-thatch roof PBR texture set.
  */
 function createThatchRoofTextures(): {
   map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 } {
-  const size = 256;
-  const rng = makeRng(11923);
+  const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#8b6a35';
-  ctx.fillRect(0, 0, size, size);
+  const img = ctx.createImageData(size, size);
+  const d = new Uint32Array(img.data.buffer);
+  const h = new Float32Array(size * size);
 
-  const b = document.createElement('canvas');
-  b.width = size;
-  b.height = size;
-  const bctx = b.getContext('2d')!;
-  bctx.fillStyle = 'rgb(110,110,110)';
-  bctx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 1400; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const len = 18 + rng() * 28;
-    const shade = Math.floor((rng() - 0.5) * 44);
-    ctx.strokeStyle = `rgb(${145 + shade}, ${112 + shade * 0.8}, ${56 + shade * 0.5})`;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (rng() - 0.5) * 4, y + len);
-    ctx.stroke();
-
-    const bv = 128 + shade * 1.4;
-    bctx.strokeStyle = `rgb(${bv},${bv},${bv})`;
-    bctx.lineWidth = 1.6;
-    bctx.beginPath();
-    bctx.moveTo(x, y);
-    bctx.lineTo(x, y + len);
-    bctx.stroke();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const stalk = Math.sin(x * 1.15 + hash2(x, y >> 4, 211) * 2.2) * 0.5 + 0.5;
+      const tier = Math.sin(y * 0.35) * 0.25 + 0.75;
+      const grain = hash2(x, y, 223);
+      const val = stalk * 0.55 + tier * 0.25 + grain * 0.2;
+      h[idx] = val;
+      d[idx] = packRGBA(
+        clampB(108 + val * 68),
+        clampB(82 + val * 54),
+        clampB(38 + val * 32)
+      );
+    }
   }
+  ctx.putImageData(img, 0, 0);
 
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.repeat.set(2, 2);
 
-  const bumpMap = new THREE.CanvasTexture(b);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(2, 2);
-  return { map, bumpMap };
+  const normalMap = buildNormalFromHeight(h, size, 1.8);
+  normalMap.repeat.set(2, 2);
+  return { map, normalMap };
 }
 
-/**
- * Shared Sculpted Muscle-Group LatheGeometry profiles (Primary ZBrush-style silhouette!)
- * Every limb/torso curves anatomically with tapered waist, deltoid fullness, calf contour & thigh taper.
- */
+/* ============================================================================
+ *  PROCEDURAL SCULPTED ANATOMY (LatheGeometry / ExtrudeGeometry / TubeGeometry)
+ * ============================================================================ */
+
 function createSculptedTorsoGeo(isFemale: boolean): THREE.LatheGeometry {
   const pts = isFemale
     ? [
         new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.145, 0.02),
-        new THREE.Vector2(0.17, 0.1), // sculpted hips
-        new THREE.Vector2(0.122, 0.25), // slender waist
-        new THREE.Vector2(0.148, 0.38), // ribcage
-        new THREE.Vector2(0.165, 0.48), // upper chest
-        new THREE.Vector2(0.178, 0.56), // broad shoulders
-        new THREE.Vector2(0.095, 0.62), // trapezius taper
-        new THREE.Vector2(0.0, 0.63),
+        new THREE.Vector2(0.14, 0.015),
+        new THREE.Vector2(0.172, 0.09), // iliac / hips
+        new THREE.Vector2(0.122, 0.24), // slender waist
+        new THREE.Vector2(0.15, 0.37), // ribcage
+        new THREE.Vector2(0.168, 0.46), // upper chest
+        new THREE.Vector2(0.176, 0.55), // shoulder line
+        new THREE.Vector2(0.092, 0.61), // trapezius slope
+        new THREE.Vector2(0.056, 0.635), // collar base
       ]
     : [
         new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.135, 0.02),
-        new THREE.Vector2(0.155, 0.1), // athletic pelvis
-        new THREE.Vector2(0.138, 0.24), // tapered abs/obliques
-        new THREE.Vector2(0.185, 0.4), // serratus / lower pec
-        new THREE.Vector2(0.218, 0.5), // sculpted pectorals
-        new THREE.Vector2(0.228, 0.57), // broad warrior deltoid shelf
-        new THREE.Vector2(0.11, 0.64), // trapezius slope
-        new THREE.Vector2(0.0, 0.65),
+        new THREE.Vector2(0.132, 0.015),
+        new THREE.Vector2(0.155, 0.095), // pelvis
+        new THREE.Vector2(0.138, 0.24), // obliques / waist
+        new THREE.Vector2(0.184, 0.39), // lower pectorals / lats
+        new THREE.Vector2(0.214, 0.49), // chest fullness
+        new THREE.Vector2(0.222, 0.56), // broad deltoid shelf
+        new THREE.Vector2(0.105, 0.625), // trapezius taper
+        new THREE.Vector2(0.062, 0.65), // neck base
       ];
   const geo = new THREE.LatheGeometry(pts, 14);
+  geo.scale(1.0, 1.0, 0.78); // natural elliptical human ribcage depth
   geo.computeVertexNormals();
   return geo;
 }
 
-function createSculptedLimbGeo(topR: number, midR: number, botR: number, len: number): THREE.LatheGeometry {
-  // Inverted so origin is at top socket (y=0) extending downward to y=-len
+function createSculptedPelvisGeo(isFemale: boolean): THREE.LatheGeometry {
+  const w = isFemale ? 0.168 : 0.156;
+  const pts = [
+    new THREE.Vector2(0.0, -0.095),
+    new THREE.Vector2(w * 0.72, -0.075),
+    new THREE.Vector2(w * 0.98, -0.01),
+    new THREE.Vector2(w * 0.95, 0.065),
+    new THREE.Vector2(w * 0.82, 0.11),
+    new THREE.Vector2(0.0, 0.115),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 12);
+  geo.scale(1.0, 1.0, 0.78);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedNeckGeo(): THREE.LatheGeometry {
+  // Anatomical tapered neck cylinder with gentle sternocleidomastoid base flare
+  const pts = [
+    new THREE.Vector2(0.068, 0.0),
+    new THREE.Vector2(0.056, 0.035),
+    new THREE.Vector2(0.052, 0.095),
+    new THREE.Vector2(0.058, 0.14),
+    new THREE.Vector2(0.0, 0.145),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 10);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedLimbGeo(
+  topR: number,
+  midR: number,
+  botR: number,
+  len: number
+): THREE.LatheGeometry {
+  // Origin at top socket (y=0), extending smoothly downward to y=-len
   const pts = [
     new THREE.Vector2(0.004, -len),
     new THREE.Vector2(botR, -len * 0.94),
-    new THREE.Vector2(botR * 1.06, -len * 0.72),
-    new THREE.Vector2(midR, -len * 0.44), // sculpted quad / calf / bicep bulge!
-    new THREE.Vector2(topR * 1.04, -len * 0.16),
+    new THREE.Vector2(botR * 1.08, -len * 0.74),
+    new THREE.Vector2(midR, -len * 0.42), // quad / calf / bicep muscle belly
+    new THREE.Vector2(topR * 1.05, -len * 0.14),
     new THREE.Vector2(topR, 0),
     new THREE.Vector2(0.004, 0),
   ];
-  const geo = new THREE.LatheGeometry(pts, 12);
+  const geo = new THREE.LatheGeometry(pts, 10);
   geo.computeVertexNormals();
   return geo;
 }
 
-function createSculptedHeadGeo(): THREE.LatheGeometry {
-  // Anatomical cranium -> jaw taper -> chin (secondary facial sculpting base)
+function createSculptedHeadGeo(): THREE.BufferGeometry {
+  // Anatomical cranium -> brow -> cheekbones -> tapered jawline -> rounded chin
+  // with subtle recessed eye orbital sockets so eyes sit naturally inside the skull!
   const pts = [
-    new THREE.Vector2(0.0, -0.145), // chin
-    new THREE.Vector2(0.068, -0.12), // jawline
-    new THREE.Vector2(0.108, -0.055), // cheekbone lower
-    new THREE.Vector2(0.126, 0.01), // zygomatic fullness
-    new THREE.Vector2(0.132, 0.075), // temple / brow
-    new THREE.Vector2(0.118, 0.132), // upper cranium
-    new THREE.Vector2(0.065, 0.165),
-    new THREE.Vector2(0.0, 0.172),
+    new THREE.Vector2(0.0, -0.142), // chin tip
+    new THREE.Vector2(0.054, -0.125), // chin pad
+    new THREE.Vector2(0.088, -0.084), // lower jaw
+    new THREE.Vector2(0.112, -0.034), // cheeks / zygomatic
+    new THREE.Vector2(0.122, 0.018), // eye line
+    new THREE.Vector2(0.128, 0.072), // supraorbital brow / temple
+    new THREE.Vector2(0.118, 0.124), // forehead crown
+    new THREE.Vector2(0.076, 0.158),
+    new THREE.Vector2(0.0, 0.168),
   ];
-  const geo = new THREE.LatheGeometry(pts, 16);
-  geo.scale(0.96, 1.0, 1.05);
+  const geo = new THREE.LatheGeometry(pts, 18);
+  geo.scale(0.95, 1.0, 1.04);
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    let z = pos.getZ(i);
+    if (z > 0.02) {
+      // Gently recess bilateral orbital sockets around (±0.042, 0.018)
+      const dxL = x + 0.042;
+      const dxR = x - 0.042;
+      const dy = y - 0.018;
+      const dL = (dxL * dxL) / 0.0012 + (dy * dy) / 0.00075;
+      const dR = (dxR * dxR) / 0.0012 + (dy * dy) / 0.00075;
+      const recess = Math.exp(-dL) + Math.exp(-dR);
+      z -= 0.0125 * recess;
+
+      // Subtle brow ridge projection above sockets
+      const browY = (y - 0.052) / 0.018;
+      const browX = x / 0.072;
+      z += 0.0045 * Math.exp(-browY * browY - browX * browX * 0.5);
+
+      // Slight nasal bridge center ridge
+      const nx = x / 0.018;
+      const ny = (y - 0.012) / 0.028;
+      z += 0.004 * Math.exp(-nx * nx - ny * ny);
+      pos.setZ(i, z);
+    }
+  }
   geo.computeVertexNormals();
   return geo;
+}
+
+function createSculptedNoseGeo(): THREE.BufferGeometry {
+  // Anatomical nose bridge tapering cleanly from radix to rounded tip (not a carrot cone!)
+  const pts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.016, 0.006), // soft nostrils / alae width
+    new THREE.Vector2(0.015, 0.018), // nose tip roundness
+    new THREE.Vector2(0.011, 0.036), // bridge mid
+    new THREE.Vector2(0.009, 0.054), // radix bridge root
+    new THREE.Vector2(0.0, 0.058),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 8);
+  geo.scale(0.95, 1.0, 0.72);
+  geo.rotateX(0.32); // angle forward cleanly down the face
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedLipGeo(): THREE.BufferGeometry {
+  // Arched Cupid's-bow lips following mouth curve across the maxilla
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.028, 0.003, -0.008),
+    new THREE.Vector3(-0.013, 0.0045, 0.002),
+    new THREE.Vector3(0.0, 0.002, 0.004),
+    new THREE.Vector3(0.013, 0.0045, 0.002),
+    new THREE.Vector3(0.028, 0.003, -0.008),
+  ]);
+  const geo = new THREE.TubeGeometry(curve, 10, 0.0072, 6, false);
+  geo.scale(1.0, 0.85, 0.85);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedFootGeo(): THREE.BufferGeometry {
+  // Anatomical foot: rounded heel -> subtle medial arch -> wider forefoot & tapered toes
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.028, -0.055); // heel back left
+  shape.quadraticCurveTo(0.0, -0.068, 0.028, -0.055); // rounded heel
+  shape.quadraticCurveTo(0.036, 0.01, 0.042, 0.075); // outer lateral blade
+  shape.quadraticCurveTo(0.044, 0.135, 0.015, 0.146); // forefoot outer toes
+  shape.quadraticCurveTo(-0.016, 0.152, -0.034, 0.132); // big toe curve
+  shape.quadraticCurveTo(-0.032, 0.06, -0.024, 0.0); // inner arch
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.038,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+  });
+  geo.rotateX(Math.PI / 2); // lie flat along Y, toes pointing +Z
+  geo.translate(0, 0.046, 0.01); // sole flush at y = 0
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedHandGeo(): THREE.BufferGeometry {
+  // Sculpted tapered palm + curled fingers silhouette (origin at wrist)
+  const pts = [
+    new THREE.Vector2(0.0, -0.095),
+    new THREE.Vector2(0.02, -0.082),
+    new THREE.Vector2(0.028, -0.052),
+    new THREE.Vector2(0.03, -0.022),
+    new THREE.Vector2(0.022, 0.0),
+    new THREE.Vector2(0.0, 0.004),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 8);
+  geo.scale(1.05, 1.0, 0.56);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedFeatherGeo(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(0.028, 0.09, 0.024, 0.2);
+  shape.quadraticCurveTo(0.012, 0.27, 0, 0.3);
+  shape.quadraticCurveTo(-0.012, 0.27, -0.024, 0.2);
+  shape.quadraticCurveTo(-0.028, 0.09, 0, 0);
+  const geo = new THREE.ShapeGeometry(shape, 5);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    pos.setZ(i, -Math.pow(y / 0.3, 1.8) * 0.05); // gentle organic backward feather arch
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedBrowGeo(side: -1 | 1): THREE.TubeGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(side * 0.018, 0.044, 0.123),
+    new THREE.Vector3(side * 0.042, 0.053, 0.121),
+    new THREE.Vector3(side * 0.064, 0.046, 0.106),
+  ]);
+  return new THREE.TubeGeometry(curve, 8, 0.0048, 5, false);
+}
+
+function createSculptedEyelidArcGeo(isUpper: boolean): THREE.TubeGeometry {
+  const yEnd = isUpper ? 0.0 : -0.001;
+  const yMid = isUpper ? 0.014 : -0.011;
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.017, yEnd, 0.002),
+    new THREE.Vector3(0.0, yMid, 0.015),
+    new THREE.Vector3(0.017, yEnd, 0.002),
+  ]);
+  return new THREE.TubeGeometry(curve, 8, isUpper ? 0.0038 : 0.0024, 5, false);
 }
 
 interface AdivasiAgent {
   root: THREE.Group;
-  body: THREE.Group;
+  body: THREE.Group; // pelvis root (contains torso, head, arms AND legs so nothing detaches!)
+  torsoGroup: THREE.Group; // upper spine pivot for realistic counter-twist & lean
   head: THREE.Group;
+  leftLid: THREE.Mesh;
+  rightLid: THREE.Mesh;
+  lips: THREE.Mesh;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftElbow: THREE.Group;
@@ -429,6 +620,8 @@ interface AdivasiAgent {
   rightLeg: THREE.Group;
   leftKnee: THREE.Group;
   rightKnee: THREE.Group;
+  leftAnkle: THREE.Group;
+  rightAnkle: THREE.Group;
   homeX: number;
   homeZ: number;
   x: number;
@@ -438,12 +631,21 @@ interface AdivasiAgent {
   targetZ: number;
   waitTimer: number;
   walkSpeed: number;
+  walkBlend: number;
   phase: number;
+  blinkTimer: number;
+  blinkProgress: number;
+  talkTimer: number;
+  talkTargetX: number;
+  talkTargetZ: number;
   baseY: number;
   isDancer: boolean;
   isDrummer: boolean;
   isFemale: boolean;
   hipY: number;
+  thighLen: number;
+  shinLen: number;
+  legLen: number;
 }
 
 export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSystem {
@@ -455,77 +657,172 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
 
   const circleColliders: Array<{ x: number; z: number; r: number }> = [];
   const rng = makeRng(993377);
+  const pbrBank = getProceduralPbrBank(isMobile ? 2 : 4);
 
   const cx = ADIVASI_VILLAGE_CENTER_X;
   const cz = ADIVASI_VILLAGE_CENTER_Z;
   const baseY = groundHeightAt(cx, cz);
 
-  // High-Graphic Procedural PBR Texture Sets
+  // Fast Procedural PBR Texture Sets
   const warliTex = createWarliMudWallTextures();
   const thatchTex = createThatchRoofTextures();
-  const skinDarkTex = createSculptedSkinPbrTextures([148, 92, 58]);
-  const skinWarmTex = createSculptedSkinPbrTextures([172, 112, 74]);
+  const skinDarkTex = createFastSkinPbrTextures([152, 95, 60], 4411);
+  const skinWarmTex = createFastSkinPbrTextures([178, 118, 78], 4493);
   const fabricSets = [
     createTribalFabricPbrTextures('#9e2a2b', '#f4ede2'),
     createTribalFabricPbrTextures('#1e3a5f', '#f3c65f'),
     createTribalFabricPbrTextures('#c86d25', '#f8f0dc'),
     createTribalFabricPbrTextures('#1c5e54', '#f7d08a'),
   ];
+  const localTextures: THREE.Texture[] = [
+    warliTex.map,
+    warliTex.normalMap,
+    thatchTex.map,
+    thatchTex.normalMap,
+    skinDarkTex.map,
+    skinDarkTex.normalMap,
+    skinDarkTex.roughnessMap,
+    skinWarmTex.map,
+    skinWarmTex.normalMap,
+    skinWarmTex.roughnessMap,
+    ...fabricSets.flatMap((fs) => [fs.map, fs.normalMap]),
+  ];
 
   // Shared PBR Materials
+  const stonePack = pbrBank.packs.STONE_MUD;
+  const woodPack = pbrBank.packs.WOOD_BARK;
+  const clayPack = pbrBank.packs.FRUIT_CERAMIC;
+  const fabricPack = pbrBank.packs.FABRIC;
+
   const mudWallMat = new THREE.MeshStandardMaterial({
     map: warliTex.map,
-    bumpMap: warliTex.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.92,
+    normalMap: warliTex.normalMap,
+    normalScale: new THREE.Vector2(0.62, 0.62),
+    roughnessMap: stonePack.roughnessMap,
+    roughness: 0.98,
+    metalness: 0.0,
   });
   const thatchMat = new THREE.MeshStandardMaterial({
     map: thatchTex.map,
-    bumpMap: thatchTex.bumpMap,
-    bumpScale: 0.14,
+    normalMap: thatchTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: woodPack.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+  });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0x6f685f,
+    normalMap: stonePack.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: stonePack.roughnessMap,
+    roughness: 1.0,
+  });
+  const bambooMat = new THREE.MeshStandardMaterial({
+    color: 0x8a6539,
+    normalMap: woodPack.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: woodPack.roughnessMap,
     roughness: 0.95,
   });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x6f685f, roughness: 0.88 });
-  const bambooMat = new THREE.MeshStandardMaterial({ color: 0x7a5733, roughness: 0.8 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x3b2517, roughness: 0.84 });
-  const clayPotMat = new THREE.MeshStandardMaterial({ color: 0xb34b2a, roughness: 0.72 });
-  const boneBeadMat = new THREE.MeshStandardMaterial({ color: 0xefe6d5, roughness: 0.42 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2517,
+    normalMap: woodPack.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: woodPack.roughnessMap,
+    roughness: 0.98,
+  });
+  const clayPotMat = new THREE.MeshStandardMaterial({
+    color: 0xb84f2c,
+    normalMap: clayPack.normalMap,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughnessMap: clayPack.roughnessMap,
+    roughness: 0.88,
+  });
+  const boneBeadMat = new THREE.MeshStandardMaterial({
+    color: 0xf1e8d6,
+    normalMap: clayPack.normalMap,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    roughness: 0.42,
+    metalness: 0.05,
+  });
   const featherMats = [
-    new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.65 }),
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.65 }),
-    new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.65 }),
+    new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.62, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.62, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.62, side: THREE.DoubleSide }),
   ];
   const skinDarkMat = new THREE.MeshStandardMaterial({
     map: skinDarkTex.map,
-    bumpMap: skinDarkTex.bumpMap,
-    bumpScale: 0.032,
+    normalMap: skinDarkTex.normalMap,
+    normalScale: new THREE.Vector2(0.32, 0.32),
     roughnessMap: skinDarkTex.roughnessMap,
-    roughness: 0.58,
-    metalness: 0.04,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: 0.82,
   });
   const skinWarmMat = new THREE.MeshStandardMaterial({
     map: skinWarmTex.map,
-    bumpMap: skinWarmTex.bumpMap,
-    bumpScale: 0.03,
+    normalMap: skinWarmTex.normalMap,
+    normalScale: new THREE.Vector2(0.3, 0.3),
     roughnessMap: skinWarmTex.roughnessMap,
-    roughness: 0.56,
-    metalness: 0.04,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: 0.82,
   });
   const fabricMats = fabricSets.map(
     (fs) =>
       new THREE.MeshStandardMaterial({
         map: fs.map,
-        bumpMap: fs.bumpMap,
-        bumpScale: 0.06,
-        roughness: 0.86,
+        normalMap: fs.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: fabricPack.roughnessMap,
+        roughness: 1.0,
         side: THREE.DoubleSide,
       })
   );
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161211, roughness: 0.8 });
-  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-  const lipMat = new THREE.MeshStandardMaterial({ color: 0x7a3a30, roughness: 0.62 });
-  const courtyardMat = new THREE.MeshStandardMaterial({ color: 0x8e6b47, roughness: 0.94 });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x171210,
+    normalMap: woodPack.normalMap,
+    normalScale: new THREE.Vector2(0.4, 0.4),
+    roughness: 0.68,
+    metalness: 0.06,
+  });
+  const lipMat = new THREE.MeshStandardMaterial({
+    color: 0x823b32,
+    roughness: 0.46,
+    metalness: 0.02,
+  });
+  lipMat.userData.__skipUniversalPbr = true;
+  const scleraMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f1eb,
+    roughness: 0.18,
+    metalness: 0.0,
+  });
+  scleraMat.userData.__skipUniversalPbr = true;
+  const irisMat = new THREE.MeshStandardMaterial({
+    map: pbrBank.irisMap,
+    roughness: 0.16,
+    metalness: 0.05,
+  });
+  irisMat.userData.__skipUniversalPbr = true;
+  const pupilMat = new THREE.MeshStandardMaterial({
+    color: 0x050507,
+    roughness: 0.08,
+    metalness: 0.1,
+  });
+  pupilMat.userData.__skipUniversalPbr = true;
+  const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const lashMat = new THREE.MeshStandardMaterial({ color: 0x120d0a, roughness: 0.72 });
+  lashMat.userData.__skipUniversalPbr = true;
+  const courtyardMat = new THREE.MeshStandardMaterial({
+    color: 0x8e6b47,
+    normalMap: stonePack.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: stonePack.roughnessMap,
+    roughness: 1.0,
+  });
+  const diyaGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff7b00 });
+  const flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
   // 1. Packed Red-Earth Tribal Village Courtyard flush with terrain
   const plaza = new THREE.Mesh(
@@ -536,7 +833,7 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
   plaza.receiveShadow = true;
   group.add(plaza);
 
-  // Central Community Hearth Bonfire (warm glow & crackling flames)
+  // Central Community Hearth Bonfire
   const hearthRing = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.42, 7, 16), stoneMat);
   hearthRing.rotation.x = Math.PI / 2;
   hearthRing.position.set(cx, baseY + 0.16, cz);
@@ -550,17 +847,11 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
   fireLogs.position.set(cx, baseY + 0.28, cz);
   group.add(fireLogs);
 
-  const flameOuter = new THREE.Mesh(
-    new THREE.ConeGeometry(0.95, 2.35, 8),
-    new THREE.MeshBasicMaterial({ color: 0xff7b00 })
-  );
+  const flameOuter = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.35, 8), flameOuterMat);
   flameOuter.position.set(cx, baseY + 1.25, cz);
   group.add(flameOuter);
 
-  const flameInner = new THREE.Mesh(
-    new THREE.ConeGeometry(0.5, 1.55, 7),
-    new THREE.MeshBasicMaterial({ color: 0xfde047 })
-  );
+  const flameInner = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.55, 7), flameInnerMat);
   flameInner.position.set(cx, baseY + 0.95, cz);
   group.add(flameInner);
 
@@ -568,11 +859,12 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
   fireLight.position.set(cx, baseY + 2.4, cz);
   group.add(fireLight);
 
-  circleColliders.push({ x: cx, z: cz, r: 2.6 });
+  circleColliders.push({ x: cx, z: cz, r: 2.8 });
 
-  // 2. Shared Procedural Geometries for ALL 20 Curved Warli Mud & Thatch Adivasi Houses
-  const hutSeg = isMobile ? 10 : 14;
-  const hutPlinthGeo = new THREE.CylinderGeometry(4.2, 4.6, 0.48, isMobile ? 8 : 12);
+  // 2. INSTANCED 20 Curved Warli Mud & Thatch Adivasi Houses (~10 draw calls total instead of ~180!)
+  const TOTAL_HOUSES = 20;
+  const hutSeg = isMobile ? 12 : 16;
+  const hutPlinthGeo = new THREE.CylinderGeometry(4.2, 4.6, 0.48, isMobile ? 10 : 12);
   const hutWallGeo = new THREE.CylinderGeometry(3.45, 3.65, 3.1, hutSeg);
   const hutRoofGeo = new THREE.ConeGeometry(4.95, 3.45, hutSeg);
   const hutRoofCapGeo = new THREE.SphereGeometry(0.32, 7, 5);
@@ -582,8 +874,50 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
   const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 3.2, 6);
   const gourdGeo = new THREE.SphereGeometry(0.18, 6, 5);
 
-  // Build EXACTLY 20 Adivasi Houses in two organic crescent rings around the hearth!
-  const TOTAL_HOUSES = 20;
+  const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number) => {
+    const inst = new THREE.InstancedMesh(geo, mat, count);
+    inst.frustumCulled = true;
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+    group.add(inst);
+    return inst;
+  };
+
+  const plinthInst = makeInst(hutPlinthGeo, stoneMat, TOTAL_HOUSES);
+  const wallInst = makeInst(hutWallGeo, mudWallMat, TOTAL_HOUSES);
+  const roofInst = makeInst(hutRoofGeo, thatchMat, TOTAL_HOUSES);
+  const capInst = makeInst(hutRoofCapGeo, clayPotMat, TOTAL_HOUSES);
+  const dFrameInst = makeInst(doorFrameGeo, bambooMat, TOTAL_HOUSES);
+  const dVoidInst = makeInst(doorOpenGeo, darkWoodMat, TOTAL_HOUSES);
+  const poleInst = makeInst(poleGeo, bambooMat, TOTAL_HOUSES * 2);
+  const potInst = makeInst(potGeo, clayPotMat, TOTAL_HOUSES);
+  const gourdInst = makeInst(gourdGeo, featherMats[1], TOTAL_HOUSES);
+  const diyaInst = makeInst(gourdGeo, diyaGlowMat, Math.ceil(TOTAL_HOUSES / 2));
+
+  const placeRelative = (
+    inst: THREE.InstancedMesh,
+    idx: number,
+    hx: number,
+    hy: number,
+    hz: number,
+    rotY: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    sx = 1,
+    sy = 1,
+    sz = 1
+  ) => {
+    const sinY = Math.sin(rotY);
+    const cosY = Math.cos(rotY);
+    _dummy.position.set(hx + lx * cosY + lz * sinY, hy + ly, hz - lx * sinY + lz * cosY);
+    _dummy.rotation.set(0, rotY, 0);
+    _dummy.scale.set(sx, sy, sz);
+    _dummy.updateMatrix();
+    inst.setMatrixAt(idx, _dummy.matrix);
+  };
+
+  let diyaIdx = 0;
   for (let i = 0; i < TOTAL_HOUSES; i++) {
     const isInner = i < 8;
     const countInRing = isInner ? 8 : 12;
@@ -593,68 +927,30 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
     const hx = cx + Math.cos(ang) * rad;
     const hz = cz + Math.sin(ang) * rad;
     const hy = groundHeightAt(hx, hz);
+    const rotY = Math.atan2(cx - hx, cz - hz);
 
-    const hut = new THREE.Group();
-    hut.position.set(hx, hy, hz);
-    hut.rotation.y = Math.atan2(cx - hx, cz - hz);
-
-    const plinth = new THREE.Mesh(hutPlinthGeo, stoneMat);
-    plinth.position.y = 0.2;
-    plinth.receiveShadow = true;
-    hut.add(plinth);
-
-    const wall = new THREE.Mesh(hutWallGeo, mudWallMat);
-    wall.position.y = 1.92;
-    wall.castShadow = !isMobile && i < 8;
-    wall.receiveShadow = true;
-    hut.add(wall);
-
-    const roof = new THREE.Mesh(hutRoofGeo, thatchMat);
-    roof.position.y = 4.9;
-    roof.castShadow = !isMobile && i < 8;
-    hut.add(roof);
-
-    const cap = new THREE.Mesh(hutRoofCapGeo, clayPotMat);
-    cap.position.y = 6.65;
-    hut.add(cap);
-
-    // Carved wooden doorway facing courtyard
-    const dFrame = new THREE.Mesh(doorFrameGeo, bambooMat);
-    dFrame.position.set(0, 1.48, 3.42);
-    hut.add(dFrame);
-    const dVoid = new THREE.Mesh(doorOpenGeo, darkWoodMat);
-    dVoid.position.set(0, 1.4, 3.44);
-    hut.add(dVoid);
-
-    // Porch bamboo posts + clay water pots + hanging gourds
-    for (const sx of [-1.4, 1.4]) {
-      const p = new THREE.Mesh(poleGeo, bambooMat);
-      p.position.set(sx, 1.65, 4.1);
-      hut.add(p);
-    }
-    const pot1 = new THREE.Mesh(potGeo, clayPotMat);
-    pot1.scale.set(1.0, 0.88, 1.0);
-    pot1.position.set(1.75, 0.62, 3.6);
-    hut.add(pot1);
-    const gourd = new THREE.Mesh(gourdGeo, featherMats[1]);
-    gourd.scale.set(0.85, 1.25, 0.85);
-    gourd.position.set(-1.38, 2.75, 4.15);
-    hut.add(gourd);
-
-    // Warm glowing doorway earthen diya lamp
-    if (i % 2 === 0) {
-      const diya = new THREE.Mesh(
-        gourdGeo,
-        new THREE.MeshBasicMaterial({ color: 0xffd166 })
-      );
-      diya.scale.setScalar(0.55);
-      diya.position.set(0.95, 0.72, 3.85);
-      hut.add(diya);
+    placeRelative(plinthInst, i, hx, hy, hz, rotY, 0, 0.2, 0);
+    placeRelative(wallInst, i, hx, hy, hz, rotY, 0, 1.92, 0);
+    placeRelative(roofInst, i, hx, hy, hz, rotY, 0, 4.9, 0);
+    placeRelative(capInst, i, hx, hy, hz, rotY, 0, 6.65, 0);
+    placeRelative(dFrameInst, i, hx, hy, hz, rotY, 0, 1.48, 3.42);
+    placeRelative(dVoidInst, i, hx, hy, hz, rotY, 0, 1.4, 3.44);
+    placeRelative(poleInst, i * 2, hx, hy, hz, rotY, -1.4, 1.65, 4.1);
+    placeRelative(poleInst, i * 2 + 1, hx, hy, hz, rotY, 1.4, 1.65, 4.1);
+    placeRelative(potInst, i, hx, hy, hz, rotY, 1.75, 0.62, 3.6, 1.0, 0.88, 1.0);
+    placeRelative(gourdInst, i, hx, hy, hz, rotY, -1.38, 2.75, 4.15, 0.85, 1.25, 0.85);
+    if (i % 2 === 0 && diyaIdx < diyaInst.count) {
+      placeRelative(diyaInst, diyaIdx++, hx, hy, hz, rotY, 0.95, 0.72, 3.85, 0.55, 0.55, 0.55);
     }
 
-    group.add(hut);
-    circleColliders.push({ x: hx, z: hz, r: 4.2 });
+    circleColliders.push({ x: hx, z: hz, r: 4.5 });
   }
+  [plinthInst, wallInst, roofInst, capInst, dFrameInst, dVoidInst, poleInst, potInst, gourdInst, diyaInst].forEach(
+    (inst) => {
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+    }
+  );
 
   // Carved Wooden Tribal Entry Totem Arch facing Tapovan trail
   const archGroup = new THREE.Group();
@@ -678,64 +974,83 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
   archGroup.add(cross);
   group.add(archGroup);
 
-  // 3. Shared High-Poly Sculpted Anatomical Geometries (Primary ZBrush-style Muscle Groups!)
+  // 3. Shared Sculpted Anatomical Geometries
   const maleTorsoGeo = createSculptedTorsoGeo(false);
   const femaleTorsoGeo = createSculptedTorsoGeo(true);
+  const malePelvisGeo = createSculptedPelvisGeo(false);
+  const femalePelvisGeo = createSculptedPelvisGeo(true);
+  const neckGeo = createSculptedNeckGeo();
   const headGeo = createSculptedHeadGeo();
-  const thighGeo = createSculptedLimbGeo(0.078, 0.068, 0.052, 0.42);
-  const shinGeo = createSculptedLimbGeo(0.052, 0.054, 0.036, 0.39);
-  const upperArmGeo = createSculptedLimbGeo(0.054, 0.056, 0.04, 0.28);
-  const foreArmGeo = createSculptedLimbGeo(0.042, 0.044, 0.03, 0.25);
+  const noseGeo = createSculptedNoseGeo();
+  const lipGeo = createSculptedLipGeo();
+  const footGeo = createSculptedFootGeo();
+  const handGeo = createSculptedHandGeo();
+  const earGeo = new THREE.SphereGeometry(0.025, 7, 6);
+  const socketRimGeo = new THREE.SphereGeometry(0.023, 8, 6);
+  const scleraGeo = new THREE.SphereGeometry(0.019, 10, 8);
+  const irisGeo = new THREE.CircleGeometry(0.0112, 12);
+  const pupilGeo = new THREE.CircleGeometry(0.0056, 10);
+  const catchlightGeo = new THREE.CircleGeometry(0.0024, 6);
+  const upperLidGeo = new THREE.SphereGeometry(0.0215, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  const upperLashGeo = createSculptedEyelidArcGeo(true);
+  const lowerLidGeo = createSculptedEyelidArcGeo(false);
+  const leftBrowGeo = createSculptedBrowGeo(-1);
+  const rightBrowGeo = createSculptedBrowGeo(1);
+
+  const thighGeo = createSculptedLimbGeo(0.078, 0.07, 0.052, 0.42);
+  const shinGeo = createSculptedLimbGeo(0.053, 0.056, 0.036, 0.39);
+  const upperArmGeo = createSculptedLimbGeo(0.054, 0.055, 0.039, 0.28);
+  const foreArmGeo = createSculptedLimbGeo(0.041, 0.043, 0.029, 0.25);
   const jointBallGeo = new THREE.SphereGeometry(1.0, 9, 7);
-  const footGeo = new THREE.BoxGeometry(0.08, 0.055, 0.2);
-  const browRidgeGeo = new THREE.BoxGeometry(0.16, 0.022, 0.042);
-  const noseBridgeGeo = new THREE.ConeGeometry(0.024, 0.068, 6);
-  const earGeo = new THREE.SphereGeometry(0.028, 6, 5);
-  const eyeWhiteGeo = new THREE.SphereGeometry(0.02, 7, 5);
-  const pupilGeo = new THREE.SphereGeometry(0.011, 6, 5);
-  const lipGeo = new THREE.BoxGeometry(0.058, 0.018, 0.028);
-  const wrapGeo = new THREE.CylinderGeometry(0.168, 0.255, 0.48, 12, 1, true);
-  const necklaceGeo = new THREE.TorusGeometry(0.125, 0.016, 6, 14);
-  const armletGeo = new THREE.TorusGeometry(0.054, 0.011, 5, 10);
-  const featherGeo = new THREE.ConeGeometry(0.032, 0.28, 5);
+  const hairCapGeo = new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const wrapGeo = new THREE.CylinderGeometry(0.172, 0.268, 0.46, 14, 1, true);
+  const necklaceGeo = new THREE.TorusGeometry(0.118, 0.014, 6, 14);
+  const armletGeo = new THREE.TorusGeometry(0.05, 0.01, 5, 10);
+  const featherGeo = createSculptedFeatherGeo();
   const drumGeo = new THREE.CylinderGeometry(0.22, 0.16, 0.56, 12);
+  const drumFaceLGeo = new THREE.CircleGeometry(0.18, 10);
+  const drumFaceRGeo = new THREE.CircleGeometry(0.21, 10);
 
   const buildSculptedAdivasi = (
     isFemale: boolean,
     isDrummer: boolean,
     variantIdx: number
-  ): {
-    root: THREE.Group;
-    body: THREE.Group;
-    head: THREE.Group;
-    leftArm: THREE.Group;
-    rightArm: THREE.Group;
-    leftElbow: THREE.Group;
-    rightElbow: THREE.Group;
-    leftLeg: THREE.Group;
-    rightLeg: THREE.Group;
-    leftKnee: THREE.Group;
-    rightKnee: THREE.Group;
-    hipY: number;
-  } => {
+  ) => {
     const s = isFemale ? 0.94 : 1.03;
     const skinMat = variantIdx % 2 === 0 ? skinDarkMat : skinWarmMat;
     const fabricMat = fabricMats[variantIdx % fabricMats.length];
 
     const thighLen = 0.42 * s;
     const shinLen = 0.39 * s;
-    const footH = 0.055 * s;
+    const footH = 0.046 * s;
     const hipY = thighLen + shinLen + footH;
-    const hipHalfW = (isFemale ? 0.095 : 0.102) * s;
-    const shoulderHalfW = (isFemale ? 0.168 : 0.208) * s;
+    const hipHalfW = (isFemale ? 0.094 : 0.1) * s;
+    const shoulderHalfW = (isFemale ? 0.164 : 0.204) * s;
 
     const root = new THREE.Group();
 
+    // PELVIS ROOT: Legs, Torso, Arms & Head are ALL attached inside `body`
+    // so the skeleton NEVER detaches at the waist or hips during ANY animation!
+    const body = new THREE.Group();
+    body.position.y = hipY;
+    root.add(body);
+
+    const pelvis = new THREE.Mesh(
+      isFemale ? femalePelvisGeo : malePelvisGeo,
+      fabricMat
+    );
+    pelvis.scale.setScalar(s);
+    pelvis.position.y = -0.02 * s;
+    body.add(pelvis);
+
     const makeLeg = (side: -1 | 1) => {
       const hip = new THREE.Group();
-      hip.position.set(side * hipHalfW, hipY, 0);
+      hip.rotation.order = 'YXZ';
+      hip.position.set(side * hipHalfW, 0, 0);
+
+      // Embedded spherical hip joint sealing pelvis cleanly
       const hipSocket = new THREE.Mesh(jointBallGeo, fabricMat);
-      hipSocket.scale.setScalar(0.072 * s);
+      hipSocket.scale.setScalar(0.074 * s);
       hip.add(hipSocket);
 
       const thigh = new THREE.Mesh(thighGeo, isFemale ? fabricMat : skinMat);
@@ -744,151 +1059,233 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
 
       const knee = new THREE.Group();
       knee.position.set(0, -thighLen, 0);
+
       const kneeCap = new THREE.Mesh(jointBallGeo, skinMat);
-      kneeCap.scale.setScalar(0.05 * s);
+      kneeCap.scale.setScalar(0.052 * s);
       knee.add(kneeCap);
 
       const shin = new THREE.Mesh(shinGeo, skinMat);
       shin.scale.setScalar(s);
       knee.add(shin);
 
-      // Ankle bead band
       const anklet = new THREE.Mesh(armletGeo, boneBeadMat);
       anklet.scale.setScalar(0.76 * s);
       anklet.rotation.x = Math.PI / 2;
-      anklet.position.y = -shinLen + 0.03 * s;
+      anklet.position.y = -shinLen + 0.032 * s;
       knee.add(anklet);
+
+      // Articulated Ankle Joint + Sculpted Anatomical Foot
+      const ankle = new THREE.Group();
+      ankle.position.set(0, -shinLen, 0);
+
+      const ankleBall = new THREE.Mesh(jointBallGeo, skinMat);
+      ankleBall.scale.setScalar(0.035 * s);
+      ankle.add(ankleBall);
 
       const foot = new THREE.Mesh(footGeo, skinMat);
       foot.scale.setScalar(s);
-      foot.position.set(0, -shinLen - footH * 0.5, 0.055 * s);
-      knee.add(foot);
+      foot.position.set(0, -footH, 0.02 * s);
+      ankle.add(foot);
 
+      knee.add(ankle);
       hip.add(knee);
-      root.add(hip);
-      return { hip, knee };
+      body.add(hip);
+      return { hip, knee, ankle };
     };
 
     const lLeg = makeLeg(-1);
     const rLeg = makeLeg(1);
 
-    // Sculpted Primary Muscle-Group Torso
-    const body = new THREE.Group();
-    body.position.y = hipY;
-    root.add(body);
+    // Flared Handloom Dhoti / Saree wrap anchored cleanly to pelvis
+    const wrap = new THREE.Mesh(wrapGeo, fabricMat);
+    wrap.scale.set(s, (isFemale ? 0.96 : 0.68) * s, 0.88 * s);
+    wrap.position.y = (isFemale ? -0.22 : -0.15) * s;
+    body.add(wrap);
+
+    // UPPER TORSO (Spine pivot for natural walk counter-twist & lean)
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.y = 0.02 * s;
+    body.add(torsoGroup);
 
     const torso = new THREE.Mesh(
       isFemale ? femaleTorsoGeo : maleTorsoGeo,
       isFemale ? fabricMat : skinMat
     );
     torso.scale.setScalar(s);
-    torso.position.y = -0.06 * s;
-    body.add(torso);
+    torso.position.y = -0.05 * s;
+    torsoGroup.add(torso);
 
-    // Handloom woven tribal waist wrap (dhoti / saree drape with Warli border)
-    const wrap = new THREE.Mesh(wrapGeo, fabricMat);
-    wrap.scale.set(s, (isFemale ? 1.0 : 0.72) * s, 0.84 * s);
-    wrap.position.y = (isFemale ? -0.25 : -0.18) * s;
-    body.add(wrap);
-
-    // Carved Bone & Seed Tribal Necklace
+    // Carved Bone & Seed Tribal Necklace resting flush on clavicles
     const necklace = new THREE.Mesh(necklaceGeo, boneBeadMat);
-    necklace.scale.setScalar(s);
+    necklace.scale.set(s, s * 0.88, s);
     necklace.rotation.x = Math.PI * 0.44;
-    necklace.position.set(0, 0.5 * s, 0.04 * s);
-    body.add(necklace);
+    necklace.position.set(0, 0.49 * s, 0.036 * s);
+    torsoGroup.add(necklace);
 
-    // Neck connecting chest cleanly into sculpted cranium
-    const neck = new THREE.Mesh(upperArmGeo, skinMat);
-    neck.scale.set(1.15 * s, 0.48 * s, 1.1 * s);
-    neck.position.set(0, 0.7 * s, 0);
-    body.add(neck);
+    // Proper anatomical tapered neck connecting chest flush into skull base
+    const neck = new THREE.Mesh(neckGeo, skinMat);
+    neck.scale.setScalar(s);
+    neck.position.set(0, 0.56 * s, 0);
+    torsoGroup.add(neck);
 
-    // Secondary Sculpted Facial Features (Brow Ridge, Recessed Eyes, Nose Bridge, Cheekbones, Ears, Lips, Chin)
+    // HERO-GRADE HEAD, FACE, EYES, IRIS, PUPILS (kiki), EYELIDS & EYEBROWS
     const head = new THREE.Group();
-    head.position.set(0, 0.76 * s, 0);
+    head.position.set(0, 0.74 * s, 0.005 * s);
+
     const skull = new THREE.Mesh(headGeo, skinMat);
     skull.scale.setScalar(s);
     head.add(skull);
 
-    const brow = new THREE.Mesh(browRidgeGeo, skinMat);
-    brow.scale.setScalar(s);
-    brow.position.set(0, 0.048 * s, 0.118 * s);
-    head.add(brow);
-
+    // Ears embedded cleanly at jaw/temple sides
     for (const sx of [-1, 1]) {
       const ear = new THREE.Mesh(earGeo, skinMat);
-      ear.scale.set(0.65 * s, 1.25 * s, 0.85 * s);
-      ear.position.set(sx * 0.128 * s, 0.005 * s, -0.01 * s);
+      ear.scale.set(0.58 * s, 1.32 * s, 0.82 * s);
+      ear.position.set(sx * 0.116 * s, 0.008 * s, -0.008 * s);
       head.add(ear);
-
-      const eyeW = new THREE.Mesh(eyeWhiteGeo, eyeWhiteMat);
-      eyeW.scale.setScalar(s);
-      eyeW.position.set(sx * 0.044 * s, 0.02 * s, 0.116 * s);
-      head.add(eyeW);
-
-      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.scale.setScalar(s);
-      pupil.position.set(sx * 0.044 * s, 0.02 * s, 0.132 * s);
-      head.add(pupil);
     }
 
-    const nose = new THREE.Mesh(noseBridgeGeo, skinMat);
+    const createEye = (side: -1 | 1) => {
+      const eyeGroup = new THREE.Group();
+      eyeGroup.position.set(side * 0.041 * s, 0.018 * s, 0.106 * s);
+      eyeGroup.rotation.y = side * 0.16;
+
+      // Subtle dark crease framing orbital depth
+      const rim = new THREE.Mesh(socketRimGeo, lipMat);
+      rim.scale.set(1.06 * s, 0.86 * s, 0.4 * s);
+      rim.position.z = -0.004 * s;
+      eyeGroup.add(rim);
+
+      // Glossy off-white sclera seated inside socket
+      const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+      sclera.scale.set(1.02 * s, 0.86 * s, 0.72 * s);
+      eyeGroup.add(sclera);
+
+      // Textured warm-brown radial iris + dark limbal ring
+      const iris = new THREE.Mesh(irisGeo, irisMat);
+      iris.scale.setScalar(s);
+      iris.position.set(0, 0, 0.0138 * s);
+      eyeGroup.add(iris);
+
+      // Crisp glossy black pupil (kiki)
+      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+      pupil.scale.setScalar(s);
+      pupil.position.set(0, 0, 0.0144 * s);
+      eyeGroup.add(pupil);
+
+      // Tiny corneal specular catchlight (brings face to life!)
+      const catchlight = new THREE.Mesh(catchlightGeo, catchlightMat);
+      catchlight.scale.setScalar(s);
+      catchlight.position.set(0.0038 * s, 0.0042 * s, 0.015 * s);
+      eyeGroup.add(catchlight);
+
+      // Animated blinking upper eyelid skin cap
+      const upperLid = new THREE.Mesh(upperLidGeo, skinMat);
+      upperLid.scale.set(1.02 * s, 0.36 * s, 0.78 * s);
+      upperLid.rotation.x = -0.25;
+      upperLid.position.set(0, 0.004 * s, 0.002 * s);
+      eyeGroup.add(upperLid);
+
+      // Dark lash line & soft lower lid rim
+      const uLash = new THREE.Mesh(upperLashGeo, lashMat);
+      uLash.scale.setScalar(s);
+      uLash.position.set(0, 0.002 * s, 0.004 * s);
+      eyeGroup.add(uLash);
+
+      const lLid = new THREE.Mesh(lowerLidGeo, skinMat);
+      lLid.scale.setScalar(s);
+      lLid.position.set(0, -0.001 * s, 0.003 * s);
+      eyeGroup.add(lLid);
+
+      head.add(eyeGroup);
+      return upperLid;
+    };
+
+    const leftLid = createEye(-1);
+    const rightLid = createEye(1);
+
+    // Arched tapered eyebrows following supraorbital bone
+    const lBrow = new THREE.Mesh(leftBrowGeo, hairMat);
+    lBrow.scale.setScalar(s);
+    head.add(lBrow);
+    const rBrow = new THREE.Mesh(rightBrowGeo, hairMat);
+    rBrow.scale.setScalar(s);
+    head.add(rBrow);
+
+    // Anatomical sculpted nose bridge (NO carrot cone!)
+    const nose = new THREE.Mesh(noseGeo, skinMat);
     nose.scale.setScalar(s);
-    nose.rotation.x = Math.PI * 0.5;
-    nose.position.set(0, -0.01 * s, 0.145 * s);
+    nose.position.set(0, -0.025 * s, 0.125 * s);
     head.add(nose);
 
+    // Sculpted Cupid's-bow lips (animates when talking!)
     const lips = new THREE.Mesh(lipGeo, lipMat);
     lips.scale.setScalar(s);
-    lips.position.set(0, -0.058 * s, 0.122 * s);
+    lips.position.set(0, -0.064 * s, 0.111 * s);
     head.add(lips);
 
-    // Traditional Tribal Hair Crown + Beaded Headband + Feathered Crest
-    const hair = new THREE.Mesh(
-      jointBallGeo,
-      hairMat
-    );
-    hair.scale.set(0.134 * s, 0.115 * s, 0.142 * s);
-    hair.position.set(0, 0.088 * s, -0.015 * s);
+    // Natural sculpted hair crown + temples + bun/topknot + headband + curved feathers
+    const hair = new THREE.Mesh(hairCapGeo, hairMat);
+    hair.scale.set(1.0 * s, 1.12 * s, 1.08 * s);
+    hair.position.set(0, 0.048 * s, -0.018 * s);
     head.add(hair);
 
+    if (isFemale) {
+      const bun = new THREE.Mesh(jointBallGeo, hairMat);
+      bun.scale.set(0.068 * s, 0.064 * s, 0.064 * s);
+      bun.position.set(0, 0.01 * s, -0.145 * s);
+      head.add(bun);
+      const gajra = new THREE.Mesh(armletGeo, boneBeadMat);
+      gajra.scale.setScalar(1.22 * s);
+      gajra.position.set(0, 0.01 * s, -0.132 * s);
+      head.add(gajra);
+    } else {
+      const topknot = new THREE.Mesh(jointBallGeo, hairMat);
+      topknot.scale.set(0.056 * s, 0.068 * s, 0.056 * s);
+      topknot.position.set(0, 0.175 * s, -0.045 * s);
+      head.add(topknot);
+    }
+
     const headband = new THREE.Mesh(necklaceGeo, boneBeadMat);
-    headband.scale.set(1.06 * s, 1.06 * s, 0.8 * s);
+    headband.scale.set(1.08 * s, 1.12 * s, 0.8 * s);
     headband.rotation.x = Math.PI / 2;
-    headband.position.set(0, 0.082 * s, -0.005 * s);
+    headband.position.set(0, 0.088 * s, -0.008 * s);
     head.add(headband);
 
     for (let f = -1; f <= 1; f++) {
-      const feather = new THREE.Mesh(featherGeo, featherMats[(variantIdx + f + 3) % featherMats.length]);
-      feather.scale.setScalar(s * (f === 0 ? 1.15 : 0.92));
-      feather.position.set(f * 0.058 * s, 0.22 * s, -0.065 * s);
-      feather.rotation.set(-0.26, 0, -f * 0.34);
+      const feather = new THREE.Mesh(
+        featherGeo,
+        featherMats[(variantIdx + f + 3) % featherMats.length]
+      );
+      feather.scale.setScalar(s * (f === 0 ? 1.05 : 0.86));
+      feather.position.set(f * 0.048 * s, 0.115 * s, -0.125 * s);
+      feather.rotation.set(-0.22, 0, -f * 0.34);
       head.add(feather);
     }
-    body.add(head);
 
-    // Articulated Sculpted Arms (deltoid shoulder cap embedded flush into chest flank!)
+    torsoGroup.add(head);
+
+    // ARTICULATED ARMS (Shoulder deltoid -> Upper Arm -> Elbow ball -> Forearm -> Wrist ball -> Sculpted Hand)
     const makeArm = (side: -1 | 1) => {
       const arm = new THREE.Group();
-      arm.position.set(side * shoulderHalfW, 0.51 * s, 0);
+      arm.position.set(side * shoulderHalfW, 0.49 * s, 0);
 
       const deltoid = new THREE.Mesh(jointBallGeo, isFemale ? fabricMat : skinMat);
-      deltoid.scale.set(0.064 * s, 0.066 * s, 0.062 * s);
+      deltoid.scale.set(0.062 * s, 0.064 * s, 0.058 * s);
       arm.add(deltoid);
 
-      const upper = new THREE.Mesh(upperArmGeo, skinMat);
+      const upper = new THREE.Mesh(upperArmGeo, isFemale ? fabricMat : skinMat);
       upper.scale.setScalar(s);
       arm.add(upper);
 
       const armlet = new THREE.Mesh(armletGeo, boneBeadMat);
-      armlet.scale.setScalar(s);
+      armlet.scale.setScalar(0.95 * s);
       armlet.rotation.x = Math.PI / 2;
-      armlet.position.y = -0.14 * s;
+      armlet.position.y = -0.135 * s;
       arm.add(armlet);
 
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.28 * s, 0);
+
       const eBall = new THREE.Mesh(jointBallGeo, skinMat);
       eBall.scale.setScalar(0.04 * s);
       elbow.add(eBall);
@@ -897,13 +1294,19 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       fore.scale.setScalar(s);
       elbow.add(fore);
 
-      const hand = new THREE.Mesh(jointBallGeo, skinMat);
-      hand.scale.set(0.03 * s, 0.045 * s, 0.022 * s);
-      hand.position.y = -0.275 * s;
+      // Wrist joint ball + sculpted palm hand
+      const wristBall = new THREE.Mesh(jointBallGeo, skinMat);
+      wristBall.scale.setScalar(0.026 * s);
+      wristBall.position.y = -0.25 * s;
+      elbow.add(wristBall);
+
+      const hand = new THREE.Mesh(handGeo, skinMat);
+      hand.scale.setScalar(s);
+      hand.position.y = -0.245 * s;
       elbow.add(hand);
 
       arm.add(elbow);
-      body.add(arm);
+      torsoGroup.add(arm);
       return { arm, elbow };
     };
 
@@ -911,32 +1314,31 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
     const rArm = makeArm(1);
 
     if (isDrummer) {
-      // Slung traditional Mandal / Dhol drum across chest
       const drum = new THREE.Mesh(drumGeo, darkWoodMat);
       drum.rotation.z = Math.PI / 2;
       drum.scale.setScalar(s);
-      drum.position.set(0, 0.14 * s, 0.25 * s);
-      body.add(drum);
-      const drumFaceL = new THREE.Mesh(
-        new THREE.CircleGeometry(0.18 * s, 10),
-        boneBeadMat
-      );
+      drum.position.set(0, 0.16 * s, 0.25 * s);
+      torsoGroup.add(drum);
+      const drumFaceL = new THREE.Mesh(drumFaceLGeo, boneBeadMat);
       drumFaceL.rotation.y = -Math.PI / 2;
-      drumFaceL.position.set(-0.29 * s, 0.14 * s, 0.25 * s);
-      body.add(drumFaceL);
-      const drumFaceR = new THREE.Mesh(
-        new THREE.CircleGeometry(0.21 * s, 10),
-        boneBeadMat
-      );
+      drumFaceL.scale.setScalar(s);
+      drumFaceL.position.set(-0.29 * s, 0.16 * s, 0.25 * s);
+      torsoGroup.add(drumFaceL);
+      const drumFaceR = new THREE.Mesh(drumFaceRGeo, boneBeadMat);
       drumFaceR.rotation.y = Math.PI / 2;
-      drumFaceR.position.set(0.29 * s, 0.14 * s, 0.25 * s);
-      body.add(drumFaceR);
+      drumFaceR.scale.setScalar(s);
+      drumFaceR.position.set(0.29 * s, 0.16 * s, 0.25 * s);
+      torsoGroup.add(drumFaceR);
     }
 
     return {
       root,
       body,
+      torsoGroup,
       head,
+      leftLid,
+      rightLid,
+      lips,
       leftArm: lArm.arm,
       rightArm: rArm.arm,
       leftElbow: lArm.elbow,
@@ -945,25 +1347,45 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       rightLeg: rLeg.hip,
       leftKnee: lLeg.knee,
       rightKnee: rLeg.knee,
+      leftAnkle: lLeg.ankle,
+      rightAnkle: rLeg.ankle,
       hipY,
+      thighLen,
+      shinLen,
+      legLen: thighLen + shinLen,
     };
   };
 
-  // Spawn 28 High-Graphic Sculpted Adivasi Residents (dancers around hearth, drummers & strolling villagers)
+  // Helper to verify a wandering target avoids the central bonfire & all 20 huts
+  const isWalkTargetClear = (tx: number, tz: number): boolean => {
+    const dCenter = Math.hypot(tx - cx, tz - cz);
+    if (dCenter < 10.5 || dCenter > 62) return false;
+    for (let i = 0; i < circleColliders.length; i++) {
+      const c = circleColliders[i];
+      if (Math.hypot(tx - c.x, tz - c.z) < c.r + 1.8) return false;
+    }
+    return true;
+  };
+
+  // Spawn Sculpted Adivasi Residents (dancers, drummers & strolling villagers)
   const agents: AdivasiAgent[] = [];
-  const totalNpcs = isMobile ? 18 : 28;
+  const totalNpcs = isMobile ? 16 : 26;
+  const dancerCount = isMobile ? 8 : 12;
+
   for (let i = 0; i < totalNpcs; i++) {
-    const isDancer = i < (isMobile ? 8 : 12);
-    const isDrummer = !isDancer && i < (isMobile ? 10 : 15);
+    const isDancer = i < dancerCount;
+    const isDrummer = !isDancer && i < dancerCount + (isMobile ? 2 : 3);
     const isFemale = isDancer ? i % 2 === 1 : !isDrummer && i % 2 === 0;
 
     const rig = buildSculptedAdivasi(isFemale, isDrummer, i);
-    const ang = isDancer
-      ? (i / (isMobile ? 8 : 12)) * Math.PI * 2
-      : rng() * Math.PI * 2;
-    const rad = isDancer ? 7.2 : isDrummer ? 5.2 : 16 + rng() * 24;
-    const nx = cx + Math.cos(ang) * rad;
-    const nz = cz + Math.sin(ang) * rad;
+    const ang = isDancer ? (i / dancerCount) * Math.PI * 2 : rng() * Math.PI * 2;
+    const rad = isDancer ? 7.2 : isDrummer ? 4.8 : 15 + rng() * 22;
+    let nx = cx + Math.cos(ang) * rad;
+    let nz = cz + Math.sin(ang) * rad;
+    if (!isDancer && !isDrummer && !isWalkTargetClear(nx, nz)) {
+      nx = cx + Math.cos(ang + 0.5) * 18;
+      nz = cz + Math.sin(ang + 0.5) * 18;
+    }
     const ny = groundHeightAt(nx, nz);
     const yaw = isDancer ? -ang : Math.atan2(cx - nx, cz - nz);
 
@@ -974,7 +1396,11 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
     agents.push({
       root: rig.root,
       body: rig.body,
+      torsoGroup: rig.torsoGroup,
       head: rig.head,
+      leftLid: rig.leftLid,
+      rightLid: rig.rightLid,
+      lips: rig.lips,
       leftArm: rig.leftArm,
       rightArm: rig.rightArm,
       leftElbow: rig.leftElbow,
@@ -983,6 +1409,8 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       rightLeg: rig.rightLeg,
       leftKnee: rig.leftKnee,
       rightKnee: rig.rightKnee,
+      leftAnkle: rig.leftAnkle,
+      rightAnkle: rig.rightAnkle,
       homeX: nx,
       homeZ: nz,
       x: nx,
@@ -991,13 +1419,22 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       targetX: nx,
       targetZ: nz,
       waitTimer: 1.5 + rng() * 4.5,
-      walkSpeed: 0.95 + rng() * 0.45,
+      walkSpeed: 1.05 + rng() * 0.4,
+      walkBlend: 0,
       phase: rng() * Math.PI * 2,
+      blinkTimer: 1.2 + rng() * 4.2,
+      blinkProgress: 0,
+      talkTimer: 0,
+      talkTargetX: nx,
+      talkTargetZ: nz,
       baseY: ny,
       isDancer,
       isDrummer,
       isFemale,
       hipY: rig.hipY,
+      thighLen: rig.thighLen,
+      shinLen: rig.shinLen,
+      legLen: rig.legLen,
     });
   }
 
@@ -1005,8 +1442,9 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
     group,
     circleColliders,
     update(dt: number, elapsed: number, playerX: number, playerZ: number): void {
+      const safeDt = Math.min(0.05, Math.max(0.001, dt));
       const dist = Math.hypot(playerX - cx, playerZ - cz);
-      const visible = dist < 380;
+      const visible = dist < 360;
       detailGroup.visible = visible;
       if (!visible) {
         fireLight.intensity = 0;
@@ -1019,14 +1457,59 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       flameInner.scale.set(flick * 0.92, 0.9 + Math.sin(elapsed * 15) * 0.24, flick * 0.92);
       fireLight.intensity = 2.4 + Math.sin(elapsed * 11) * 0.45;
 
-      // Animate sculpted villagers only when within 170m
-      if (dist > 170) return;
+      // Distance LOD: skip full skeleton IK beyond 175m
+      if (dist > 175) return;
+      const nearDetail = dist < 85;
 
-      const dancerCount = isMobile ? 8 : 12;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i];
+
+        // Natural randomized eye blinking (only within close camera distance)
+        if (nearDetail) {
+          a.blinkTimer -= safeDt;
+          if (a.blinkTimer <= 0) {
+            a.blinkProgress += safeDt * 7.5;
+            const lidScale =
+              a.blinkProgress < 1
+                ? 0.36 + a.blinkProgress * 0.95
+                : Math.max(0.36, 1.31 - (a.blinkProgress - 1) * 0.95);
+            a.leftLid.scale.y = lidScale;
+            a.rightLid.scale.y = lidScale;
+            if (a.blinkProgress >= 2) {
+              a.blinkProgress = 0;
+              a.blinkTimer = 2.4 + rng() * 3.8;
+              a.leftLid.scale.y = 0.36;
+              a.rightLid.scale.y = 0.36;
+            }
+          }
+        }
+
+        // Talking turn-to-player + lip & nod motion
+        if (a.talkTimer > 0) {
+          a.talkTimer = Math.max(0, a.talkTimer - safeDt);
+          const faceYaw = Math.atan2(a.talkTargetX - a.x, a.talkTargetZ - a.z);
+          a.yaw = dampAngle(a.yaw, faceYaw, 8, safeDt);
+          a.root.rotation.y = a.yaw;
+          a.lips.scale.y = 0.9 + Math.abs(Math.sin(elapsed * 14 + a.phase)) * 1.15;
+          a.head.rotation.x = Math.sin(elapsed * 5.5 + a.phase) * 0.08;
+          a.rightArm.rotation.x = dampValue(a.rightArm.rotation.x, -0.52 + Math.sin(elapsed * 4.5) * 0.12, 8, safeDt);
+          a.rightElbow.rotation.x = dampValue(a.rightElbow.rotation.x, -0.78, 8, safeDt);
+          a.leftArm.rotation.x = dampValue(a.leftArm.rotation.x, -0.18, 8, safeDt);
+          a.leftElbow.rotation.x = dampValue(a.leftElbow.rotation.x, -0.35, 8, safeDt);
+          a.leftLeg.rotation.x = dampValue(a.leftLeg.rotation.x, 0, 8, safeDt);
+          a.rightLeg.rotation.x = dampValue(a.rightLeg.rotation.x, 0, 8, safeDt);
+          a.leftKnee.rotation.x = dampValue(a.leftKnee.rotation.x, 0, 8, safeDt);
+          a.rightKnee.rotation.x = dampValue(a.rightKnee.rotation.x, 0, 8, safeDt);
+          a.leftAnkle.rotation.x = dampValue(a.leftAnkle.rotation.x, 0, 8, safeDt);
+          a.rightAnkle.rotation.x = dampValue(a.rightAnkle.rotation.x, 0, 8, safeDt);
+          a.body.position.y = dampValue(a.body.position.y, a.hipY, 10, safeDt);
+          continue;
+        } else {
+          a.lips.scale.y = 0.85;
+        }
+
         if (a.isDancer) {
-          // Graceful circular Warli folk dance holding hands rhythmically around the hearth!
+          // Graceful circular Warli folk dance around the hearth with grounded stance drop!
           const orbitAng = (i / dancerCount) * Math.PI * 2 + elapsed * 0.28;
           const ox = cx + Math.cos(orbitAng) * 7.2;
           const oz = cz + Math.sin(orbitAng) * 7.2;
@@ -1034,77 +1517,158 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
           a.z = oz;
           a.baseY = groundHeightAt(ox, oz);
           a.yaw = -orbitAng;
-          const beat = elapsed * 5.2 + a.phase;
+
+          const beat = elapsed * 5.0 + a.phase;
+          const lHip = Math.sin(beat) * 0.34;
+          const rHip = -lHip;
+          const lKnee = Math.max(0, Math.sin(beat + 0.9)) * 0.46;
+          const rKnee = Math.max(0, Math.sin(beat + Math.PI + 0.9)) * 0.46;
+          // Drop pelvis to follow stance leg so feet stay firmly planted on the earth
+          const stanceDrop = a.legLen * (1 - Math.cos(Math.abs(lHip) * 0.72));
+          const bounce = Math.abs(Math.sin(beat)) * 0.022;
+
           a.root.position.set(ox, a.baseY, oz);
           a.root.rotation.y = a.yaw;
-          a.body.position.y = a.hipY + Math.abs(Math.sin(beat)) * 0.04;
-          a.leftLeg.rotation.x = Math.sin(beat) * 0.32;
-          a.rightLeg.rotation.x = -Math.sin(beat) * 0.32;
-          a.leftKnee.rotation.x = Math.max(0, -Math.cos(beat)) * 0.42;
-          a.rightKnee.rotation.x = Math.max(0, Math.cos(beat)) * 0.42;
-          a.leftArm.rotation.set(-0.65, 0, -0.58);
-          a.rightArm.rotation.set(-0.65, 0, 0.58);
-          a.leftElbow.rotation.x = -0.5;
-          a.rightElbow.rotation.x = -0.5;
+          a.body.position.y = a.hipY - stanceDrop + bounce;
+          a.body.rotation.z = Math.sin(beat) * 0.045;
+          a.torsoGroup.rotation.y = Math.sin(beat) * 0.1;
+          a.torsoGroup.rotation.x = 0.05;
+
+          a.leftLeg.rotation.x = lHip;
+          a.rightLeg.rotation.x = rHip;
+          a.leftKnee.rotation.x = lKnee;
+          a.rightKnee.rotation.x = rKnee;
+          a.leftAnkle.rotation.x = -lHip * 0.45 - lKnee * 0.25;
+          a.rightAnkle.rotation.x = -rHip * 0.45 - rKnee * 0.25;
+
+          a.leftArm.rotation.set(-0.62 + Math.sin(beat) * 0.08, 0, -0.58);
+          a.rightArm.rotation.set(-0.62 - Math.sin(beat) * 0.08, 0, 0.58);
+          a.leftElbow.rotation.x = -0.46;
+          a.rightElbow.rotation.x = -0.46;
           a.head.rotation.y = Math.sin(beat * 0.5) * 0.14;
+          a.head.rotation.x = Math.sin(beat) * 0.04;
         } else if (a.isDrummer) {
           const beat = elapsed * 6.4 + a.phase;
           a.leftArm.rotation.x = -0.78 + Math.sin(beat) * 0.28;
           a.rightArm.rotation.x = -0.78 - Math.sin(beat) * 0.28;
-          a.leftElbow.rotation.x = -0.82;
-          a.rightElbow.rotation.x = -0.82;
-          a.body.position.y = a.hipY + Math.abs(Math.sin(beat * 0.5)) * 0.025;
-          a.head.rotation.x = Math.sin(beat * 0.5) * 0.12;
+          a.leftArm.rotation.z = -0.14;
+          a.rightArm.rotation.z = 0.14;
+          a.leftElbow.rotation.x = -0.82 - Math.max(0, Math.sin(beat)) * 0.25;
+          a.rightElbow.rotation.x = -0.82 - Math.max(0, -Math.sin(beat)) * 0.25;
+          a.torsoGroup.rotation.x = 0.08 + Math.abs(Math.sin(beat * 0.5)) * 0.04;
+          a.torsoGroup.rotation.y = Math.sin(beat * 0.5) * 0.08;
+          a.body.position.y = a.hipY - Math.abs(Math.sin(beat * 0.5)) * 0.018;
+          a.head.rotation.x = Math.sin(beat * 0.5) * 0.11;
+          a.leftKnee.rotation.x = 0.08 + Math.max(0, Math.sin(beat)) * 0.08;
+          a.rightKnee.rotation.x = 0.08 + Math.max(0, -Math.sin(beat)) * 0.08;
         } else {
-          // Natural strolling village life across the 20 houses
-          a.waitTimer -= dt;
+          // Natural strolling village life with obstacle avoidance & true IK-inspired walk cycle
+          a.waitTimer -= safeDt;
           if (a.waitTimer <= 0) {
-            const ang = rng() * Math.PI * 2;
-            const d = 4 + rng() * 14;
-            a.targetX = a.homeX + Math.cos(ang) * d;
-            a.targetZ = a.homeZ + Math.sin(ang) * d;
-            a.waitTimer = 4.5 + rng() * 6;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              const ang = rng() * Math.PI * 2;
+              const d = 5 + rng() * 15;
+              const tx = a.homeX + Math.cos(ang) * d;
+              const tz = a.homeZ + Math.sin(ang) * d;
+              if (isWalkTargetClear(tx, tz)) {
+                a.targetX = tx;
+                a.targetZ = tz;
+                break;
+              }
+            }
+            a.waitTimer = 4.5 + rng() * 6.5;
           }
+
           const dx = a.targetX - a.x;
           const dz = a.targetZ - a.z;
           const d = Math.hypot(dx, dz);
-          if (d > 0.45) {
-            const step = Math.min(d, a.walkSpeed * dt);
-            a.x += (dx / d) * step;
-            a.z += (dz / d) * step;
-            a.baseY = groundHeightAt(a.x, a.z);
-            const targetYaw = Math.atan2(dx, dz);
-            let diff = targetYaw - a.yaw;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            a.yaw += diff * Math.min(1, dt * 5);
-            a.phase += dt * 4.8;
-            const sw = Math.sin(a.phase);
-            a.leftLeg.rotation.x = sw * 0.36;
-            a.rightLeg.rotation.x = -sw * 0.36;
-            a.leftKnee.rotation.x = Math.max(0, -Math.cos(a.phase)) * 0.45;
-            a.rightKnee.rotation.x = Math.max(0, Math.cos(a.phase)) * 0.45;
-            a.leftArm.rotation.x = -sw * 0.3;
-            a.rightArm.rotation.x = sw * 0.3;
-            a.leftElbow.rotation.x = -0.22;
-            a.rightElbow.rotation.x = -0.22;
-            a.body.position.y = a.hipY + Math.abs(Math.cos(a.phase)) * 0.028;
-            a.root.position.set(a.x, a.baseY, a.z);
-            a.root.rotation.y = a.yaw;
-          } else {
-            a.leftLeg.rotation.x *= 0.85;
-            a.rightLeg.rotation.x *= 0.85;
-            a.leftKnee.rotation.x *= 0.85;
-            a.rightKnee.rotation.x *= 0.85;
-            a.leftArm.rotation.x *= 0.85;
-            a.rightArm.rotation.x *= 0.85;
-            a.body.position.y = a.hipY + Math.sin(elapsed * 2 + a.phase) * 0.012;
+          const isMoving = d > 0.45;
+
+          a.walkBlend = dampValue(a.walkBlend, isMoving ? 1 : 0, 7, safeDt);
+
+          if (isMoving) {
+            const step = Math.min(d, a.walkSpeed * safeDt);
+            const nx = a.x + (dx / d) * step;
+            const nz = a.z + (dz / d) * step;
+            // Gentle bonfire/hut collision guard
+            let blocked = Math.hypot(nx - cx, nz - cz) < 9.5;
+            if (!blocked) {
+              for (let ci = 1; ci < circleColliders.length; ci++) {
+                const c = circleColliders[ci];
+                if (Math.hypot(nx - c.x, nz - c.z) < c.r + 1.2) {
+                  blocked = true;
+                  break;
+                }
+              }
+            }
+            if (!blocked) {
+              a.x = nx;
+              a.z = nz;
+              a.baseY = groundHeightAt(a.x, a.z);
+              a.yaw = dampAngle(a.yaw, Math.atan2(dx, dz), 6.2, safeDt);
+              a.phase += safeDt * 4.9 * (a.walkSpeed / 1.1);
+            } else {
+              a.waitTimer = 0; // pick a new clear target next frame
+            }
           }
+
+          const w = a.walkBlend;
+          const p = a.phase;
+          const sw = Math.sin(p);
+          const hipAmp = a.isFemale ? 0.31 : 0.42;
+
+          const lHip = sw * hipAmp * w;
+          const rHip = -sw * hipAmp * w;
+          // Knee bends naturally during swing phase (forward pass)
+          const lKnee = Math.max(0, Math.sin(p + 1.15)) * (a.isFemale ? 0.42 : 0.56) * w;
+          const rKnee = Math.max(0, Math.sin(p + Math.PI + 1.15)) * (a.isFemale ? 0.42 : 0.56) * w;
+          // Heel-strike -> flat -> toe-off ankle roll
+          const lAnkle = (-lHip * 0.55 - lKnee * 0.3) * w;
+          const rAnkle = (-rHip * 0.55 - rKnee * 0.3) * w;
+
+          // True stance-leg pelvis height compensation (feet stay glued to terrain!)
+          const maxHipAngle = Math.max(Math.abs(lHip), Math.abs(rHip));
+          const strideDrop = a.legLen * (1 - Math.cos(maxHipAngle * 0.78)) * w;
+          const breath = Math.sin(elapsed * 2.1 + a.phase) * 0.008;
+
+          a.root.position.set(a.x, a.baseY, a.z);
+          a.root.rotation.y = a.yaw;
+          a.body.position.y = a.hipY - strideDrop + breath;
+          a.body.rotation.z = sw * 0.036 * w; // natural pelvic sway
+          a.torsoGroup.rotation.y = -sw * 0.1 * w; // contralateral shoulder twist
+          a.torsoGroup.rotation.x = 0.045 * w + Math.sin(elapsed * 2.1 + a.phase) * 0.012;
+
+          a.leftLeg.rotation.x = lHip;
+          a.rightLeg.rotation.x = rHip;
+          a.leftKnee.rotation.x = lKnee;
+          a.rightKnee.rotation.x = rKnee;
+          a.leftAnkle.rotation.x = lAnkle;
+          a.rightAnkle.rotation.x = rAnkle;
+
+          // Contralateral arm swing + natural elbow flexion on forward swing
+          a.leftArm.rotation.x = -sw * 0.34 * w;
+          a.rightArm.rotation.x = sw * 0.34 * w;
+          a.leftArm.rotation.z = -0.065;
+          a.rightArm.rotation.z = 0.065;
+          a.leftElbow.rotation.x = (-0.18 - Math.max(0, -sw) * 0.38) * w - 0.12 * (1 - w);
+          a.rightElbow.rotation.x = (-0.18 - Math.max(0, sw) * 0.38) * w - 0.12 * (1 - w);
+
+          // Head counter-stabilization & gentle gaze towards nearby player
+          let headYaw = sw * 0.06 * w + Math.sin(elapsed * 0.7 + a.phase) * 0.08 * (1 - w);
+          if (nearDetail && Math.hypot(playerX - a.x, playerZ - a.z) < 10) {
+            const toPlayer = Math.atan2(playerX - a.x, playerZ - a.z);
+            let rel = toPlayer - a.yaw;
+            while (rel > Math.PI) rel -= Math.PI * 2;
+            while (rel < -Math.PI) rel += Math.PI * 2;
+            headYaw = Math.max(-0.55, Math.min(0.55, rel));
+          }
+          a.head.rotation.y = dampValue(a.head.rotation.y, headYaw, 5, safeDt);
+          a.head.rotation.x = dampValue(a.head.rotation.x, -0.02 * w, 5, safeDt);
         }
       }
     },
     talkToNearestAdivasi(playerX: number, playerZ: number): string | null {
-      let bestD = 9.0;
+      let bestD = 9.5;
       let chosen: AdivasiAgent | null = null;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i];
@@ -1115,7 +1679,9 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
         }
       }
       if (!chosen) return null;
-      chosen.yaw = Math.atan2(playerX - chosen.x, playerZ - chosen.z);
+      chosen.talkTimer = 4.6;
+      chosen.talkTargetX = playerX;
+      chosen.talkTargetZ = playerZ;
       const line =
         ADIVASI_DIALOGUE_LINES[Math.floor(Math.random() * ADIVASI_DIALOGUE_LINES.length)];
       soundEngine.speakDivineHindiVoice(line, {
@@ -1125,13 +1691,24 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       return line;
     },
     dispose(): void {
+      const disposedGeo = new Set<THREE.BufferGeometry>();
+      const disposedMat = new Set<THREE.Material>();
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
+          if (!disposedGeo.has(obj.geometry)) {
+            disposedGeo.add(obj.geometry);
+            obj.geometry.dispose();
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (!disposedMat.has(m)) {
+              disposedMat.add(m);
+              m.dispose();
+            }
+          }
         }
       });
+      for (const t of localTextures) t.dispose();
     },
   };
 }

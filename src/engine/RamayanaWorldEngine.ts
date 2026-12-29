@@ -306,6 +306,10 @@ import {
   type AdivasiVillageSystem,
 } from './adivasiVillageSystem';
 import {
+  applyUniversalPbrUpgrade,
+  getProceduralPbrBank,
+} from './proceduralPbr';
+import {
   CinematicColorGradingShader,
   createHeroContactShadow,
   createSacredEmissiveMaps,
@@ -2659,7 +2663,8 @@ export class RamayanaWorldEngine {
           this.emitHud();
         },
         onPickupToast: (toast) => {
-          // Auto-equip newly picked-up Astra into transient slot so Shoot Astra (X) lights up immediately
+          // Permanently unlock & auto-equip the claimed Astra immediately — zero mission gates!
+          this.astraQuest?.claimAstraDirectly(toast.id);
           this.equippedInventoryAstra = toast.id;
           this.input.selectedAstra = toast.id;
           if (toast.id === 'BRAHMASTRA') {
@@ -2670,6 +2675,12 @@ export class RamayanaWorldEngine {
         },
       });
       this.resetWorldEntities();
+      // Upgrade every untextured material & Lambert/Phong prop across the entire scene
+      // to tactile procedural PBR (normal + roughness + metalness) ONCE before shader compile!
+      applyUniversalPbrUpgrade(
+        this.scene,
+        this.qualityManager.getProfile().anisotropyCap
+      );
       // Register scene & pool materials and immediately enforce hardware-appropriate shader level before compileAsync
       this.dynamicScaler.registerObjectTree(this.scene, true);
       this.applyQualityProfile(this.qualityManager.getProfile());
@@ -12442,7 +12453,16 @@ export class RamayanaWorldEngine {
   }
 
   public collectNearbyAstra(): boolean {
-    return this.astraPickupSystem?.collectNearby() ?? false;
+    const claimed = this.astraPickupSystem?.collectNearby() ?? false;
+    if (claimed) {
+      this.emitHud();
+      return true;
+    }
+    if (this.astraQuest?.handleInteract()) {
+      this.emitHud();
+      return true;
+    }
+    return false;
   }
 
   public clearAstraInventory(): void {
@@ -14763,7 +14783,7 @@ export class RamayanaWorldEngine {
     // 2. Explicit Interact (Quest Altar/Pearl/Moon-Dial -> Simhasana Throne OR Mount / Dismount)
     if (this.input.interactPressed) {
       this.input.interactPressed = false;
-      if (this.astraQuest?.handleInteract()) {
+      if (this.astraPickupSystem?.collectNearby() || this.astraQuest?.handleInteract()) {
         this.emitHud();
       } else if (this.seatedOnThrone) {
         this.seatedOnThrone = false;
@@ -20717,6 +20737,11 @@ export class RamayanaWorldEngine {
     this.scene.environment = null;
     this.textures?.dispose();
     this.textures = null;
+    try {
+      getProceduralPbrBank().dispose();
+    } catch {
+      // Ignore if PBR bank was already disposed
+    }
     this.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints) {
         const renderObj = obj as THREE.Mesh | THREE.Points;

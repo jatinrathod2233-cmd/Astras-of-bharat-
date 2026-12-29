@@ -198,10 +198,14 @@ export function buildMountainFloraAndCherries(
   }
 
   const grassGeo = createGrassClumpGeometry();
-  const grassMat = new THREE.MeshLambertMaterial({
+  const grassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    roughness: 0.84,
+    metalness: 0.0,
+    envMapIntensity: 0.45,
     side: THREE.DoubleSide,
   });
+  grassMat.userData.__skipUniversalPbr = true;
   const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPositions.length);
   grassInst.frustumCulled = false;
 

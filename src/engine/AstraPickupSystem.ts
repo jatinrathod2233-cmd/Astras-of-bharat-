@@ -112,9 +112,9 @@ function buildPickupNodeConfigs(): PickupNodeConfig[] {
       y: vaGround + 1.85,
       z: vaOrbZ,
       groundY: vaGround + 0.62,
-      triggerRadius: 11.5,
+      triggerRadius: 14.0,
       sourceShrineLabel: 'Sarayu Sunken Shrine',
-      renderVisualOrb: false,
+      renderVisualOrb: true,
     },
     {
       id: 'VAYAVYASTRA',
@@ -122,9 +122,9 @@ function buildPickupNodeConfigs(): PickupNodeConfig[] {
       y: vyPlatTopY + 1.4,
       z: vyPlatZ,
       groundY: vyPlatTopY + 0.14,
-      triggerRadius: 11.5,
+      triggerRadius: 14.0,
       sourceShrineLabel: 'Celestial Wind Spire',
-      renderVisualOrb: false,
+      renderVisualOrb: true,
     },
     {
       id: 'NAGASTRA',
@@ -142,9 +142,9 @@ function buildPickupNodeConfigs(): PickupNodeConfig[] {
       y: brGround + 1.85,
       z: br.z,
       groundY: brGround + 0.18,
-      triggerRadius: 8.5,
+      triggerRadius: 12.0,
       sourceShrineLabel: 'Mahadev Sanctuary Altar',
-      renderVisualOrb: false,
+      renderVisualOrb: true,
     },
   ];
 }

@@ -103,7 +103,7 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     journalStory:
       'Forged in the sacred hearth of Agni, this blazing arrow bursts into a warm solar fireball that pushes back hostile forces.',
     journalHint:
-      'Visit the ruined Fire Temple beside the eastern volcanoes. Light the four fire bowls in glowing rune order while sidestepping the sparks.',
+      'Go directly to the Ruined Fire Temple beside the eastern volcanoes and tap Claim.',
   },
   VARUNASTRA: {
     id: 'VARUNASTRA',
@@ -135,7 +135,7 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     journalStory:
       'Blessed by Varuna, Lord of Celestial Waters, this arrow sends out a clear ocean wave that moves opponents back and clears fire hazards.',
     journalHint:
-      'Dive into the Sarayu River channel south of the northern bridge. Tap the three glowing pearl switches before surfacing to open the sunken shrine.',
+      'Go directly to the Sarayu Sunken Shrine south of the northern bridge and tap Claim.',
   },
   VAYAVYASTRA: {
     id: 'VAYAVYASTRA',
@@ -167,7 +167,7 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     journalStory:
       'Invoking Vayu, Lord of the Winds, this arrow opens a bright whirlwind that pulls nearby rivals together and lifts them off their feet.',
     journalHint:
-      'Climb the floating Wind Spire northwest of Panchavati using the glowing updraft pillars before the timer wraps up.',
+      'Ascend the Wind Spire northwest of Panchavati using the updraft pillars and tap Claim.',
   },
   NAGASTRA: {
     id: 'NAGASTRA',
@@ -199,7 +199,7 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     journalStory:
       'Shaped by the ancient serpent sages, this arrow divides mid-flight into glowing green serpents that seek out targets and slow them down.',
     journalHint:
-      'Visit the Serpent Temple in southern Panchavati. Its stone gate opens after sunset—clear the guardian test inside.',
+      'Go directly to the Serpent Temple in southern Panchavati and tap Claim.',
   },
   BRAHMASTRA: {
     id: 'BRAHMASTRA',
@@ -230,7 +230,7 @@ export const ASTRA_CONFIG: Record<AstraId, AstraPowerConfig> = {
     oneLineStory: 'The radiant lotus of Brahma, called through mantra and light to restore balance.',
     journalStory:
       'A famed celestial weapon summoned with steady focus and bright thunder. Its golden beam quickly settles even the toughest encounters.',
-    journalHint: 'The crowning trial at Ayodhya’s central sanctum.',
+    journalHint: 'Go directly to Ayodhya’s Central Mahadev Sanctum and tap Claim.',
   },
 };
 

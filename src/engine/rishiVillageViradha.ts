@@ -13,6 +13,7 @@ import {
   RISHI_VILLAGE_CENTER_Z,
 } from './worldData';
 import { soundEngine } from '../utils/audio';
+import { getProceduralPbrBank } from './proceduralPbr';
 
 export const VIRADHA_ARENA_X = RISHI_VILLAGE_CENTER_X;
 export const VIRADHA_ARENA_Z = RISHI_VILLAGE_CENTER_Z + 18;
@@ -341,10 +342,71 @@ function makeRng(seed: number): () => number {
 }
 
 // Shared low-overhead sculpted geometries reused across ALL 110 Tapovan humans, 28+ animals, guards & flowers (zero per-NPC BufferGeometry churn!)
-const _sharedEyeWhiteGeo = new THREE.SphereGeometry(0.022, 6, 5);
-const _sharedPupilGeo = new THREE.SphereGeometry(0.012, 5, 4);
-const _sharedNoseGeo = new THREE.ConeGeometry(0.02, 0.06, 5);
-const _sharedMouthGeo = new THREE.BoxGeometry(0.056, 0.014, 0.02);
+const _sharedEyeWhiteGeo = new THREE.SphereGeometry(0.0195, 8, 6);
+const _sharedIrisGeo = new THREE.CircleGeometry(0.0112, 10);
+const _sharedPupilGeo = new THREE.CircleGeometry(0.0056, 8);
+const _sharedCatchlightGeo = new THREE.CircleGeometry(0.0024, 6);
+const _sharedNoseGeo = (() => {
+  const pts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.0155, 0.006),
+    new THREE.Vector2(0.0145, 0.018),
+    new THREE.Vector2(0.0108, 0.036),
+    new THREE.Vector2(0.0086, 0.052),
+    new THREE.Vector2(0.0, 0.056),
+  ];
+  const g = new THREE.LatheGeometry(pts, 7);
+  g.scale(0.95, 1.0, 0.72);
+  g.rotateX(0.32);
+  g.computeVertexNormals();
+  return g;
+})();
+const _sharedMouthGeo = (() => {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.026, 0.0025, -0.007),
+    new THREE.Vector3(-0.012, 0.004, 0.002),
+    new THREE.Vector3(0.0, 0.002, 0.004),
+    new THREE.Vector3(0.012, 0.004, 0.002),
+    new THREE.Vector3(0.026, 0.0025, -0.007),
+  ]);
+  const g = new THREE.TubeGeometry(curve, 8, 0.0068, 5, false);
+  g.scale(1.0, 0.85, 0.85);
+  g.computeVertexNormals();
+  return g;
+})();
+const _sharedBrowLeftGeo = new THREE.TubeGeometry(
+  new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.018, 0.044, 0.123),
+    new THREE.Vector3(-0.042, 0.053, 0.121),
+    new THREE.Vector3(-0.064, 0.046, 0.106),
+  ]),
+  7,
+  0.0044,
+  5,
+  false
+);
+const _sharedBrowRightGeo = new THREE.TubeGeometry(
+  new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.018, 0.044, 0.123),
+    new THREE.Vector3(0.042, 0.053, 0.121),
+    new THREE.Vector3(0.064, 0.046, 0.106),
+  ]),
+  7,
+  0.0044,
+  5,
+  false
+);
+const _sharedLashGeo = new THREE.TubeGeometry(
+  new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.016, 0.0, 0.002),
+    new THREE.Vector3(0.0, 0.012, 0.013),
+    new THREE.Vector3(0.016, 0.0, 0.002),
+  ]),
+  7,
+  0.0032,
+  4,
+  false
+);
 const _sharedEarGeo = new THREE.SphereGeometry(0.028, 6, 5);
 const _sharedJointGeo = new THREE.SphereGeometry(1.0, 7, 5);
 const _sharedUnitSphere8 = new THREE.SphereGeometry(1.0, 8, 7);
@@ -361,14 +423,17 @@ const _sharedUnitTorus10 = new THREE.TorusGeometry(1.0, 0.14, 5, 10);
 const _sharedUnitTorus12 = new THREE.TorusGeometry(1.0, 0.11, 5, 12);
 const _sharedWingGeo = new THREE.PlaneGeometry(0.28, 0.22);
 
-const _sharedEyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-const _sharedDarkMat = new THREE.MeshBasicMaterial({ color: 0x161212 });
-const _sharedBindiMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
-const _sharedTilakMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
-const _sharedMouthMat = new THREE.MeshStandardMaterial({ color: 0x8a453c, roughness: 0.7 });
-const _sharedGajraMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.75 });
-const _sharedHoofMat = new THREE.MeshStandardMaterial({ color: 0x201a17, roughness: 0.65 });
-const _sharedPinkMat = new THREE.MeshStandardMaterial({ color: 0xe6a8a2, roughness: 0.8 });
+const _sharedEyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f1eb, roughness: 0.18, metalness: 0.0 });
+let _sharedIrisMat: THREE.MeshStandardMaterial | null = null;
+const _sharedPupilMat = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.08, metalness: 0.1 });
+const _sharedCatchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const _sharedDarkMat = new THREE.MeshStandardMaterial({ color: 0x161212, roughness: 0.68, metalness: 0.02 });
+const _sharedBindiMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
+const _sharedTilakMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.55 });
+const _sharedMouthMat = new THREE.MeshStandardMaterial({ color: 0x8a453c, roughness: 0.48 });
+const _sharedGajraMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.72 });
+const _sharedHoofMat = new THREE.MeshStandardMaterial({ color: 0x201a17, roughness: 0.58 });
+const _sharedPinkMat = new THREE.MeshStandardMaterial({ color: 0xe6a8a2, roughness: 0.74 });
 
 interface BuiltHumanRig {
   group: THREE.Group;
@@ -404,14 +469,19 @@ function buildHumanResident(
   // Tucked shoulder sockets embedded inside the chest flanks so arms never detach
   const shoulderHalfW = (isWife ? 0.168 : 0.194) * s;
 
+  // Pelvis / Waist Group (Legs are children of body so hip joints NEVER detach during walk bounce!)
+  const body = new THREE.Group();
+  body.position.y = hipY;
+  g.add(body);
+
   const makeLeg = (side: -1 | 1): HumanLimb => {
     const hip = new THREE.Group();
     hip.rotation.order = 'YXZ';
-    hip.position.set(side * hipHalfW, hipY, 0);
+    hip.position.set(side * hipHalfW, 0, 0);
 
     // Embedded rounded hip ball joint prevents pelvis gap during stride bob
     const hipBall = new THREE.Mesh(_sharedJointGeo, robeMat);
-    hipBall.scale.setScalar(0.068 * s);
+    hipBall.scale.setScalar(0.072 * s);
     hip.add(hipBall);
 
     const thigh = new THREE.Mesh(_sharedUnitTaperCyl, robeMat);
@@ -452,17 +522,12 @@ function buildHumanResident(
     }
 
     hip.add(knee);
-    g.add(hip);
+    body.add(hip);
     return { hip, knee };
   };
 
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
-
-  // Pelvis / Waist Group (moves cleanly with walking stride bob & seated crouch)
-  const body = new THREE.Group();
-  body.position.y = hipY;
-  g.add(body);
 
   // Rounded pelvis socket core sealing both hip balls seamlessly
   const pelvis = new THREE.Mesh(_sharedUnitCyl8, robeMat);
@@ -533,31 +598,65 @@ function buildHumanResident(
   skull.scale.set(0.128 * s, 0.144 * s, 0.134 * s);
   head.add(skull);
 
+  if (!_sharedIrisMat) {
+    _sharedIrisMat = new THREE.MeshStandardMaterial({
+      map: getProceduralPbrBank(2).irisMap,
+      roughness: 0.16,
+      metalness: 0.05,
+    });
+  }
+
   for (const sx of [-1, 1]) {
     const ear = new THREE.Mesh(_sharedEarGeo, skinMat);
-    ear.scale.set(0.65 * s, 1.25 * s, 0.85 * s);
-    ear.position.set(sx * 0.124 * s, 0.0, -0.01 * s);
+    ear.scale.set(0.62 * s, 1.28 * s, 0.85 * s);
+    ear.position.set(sx * 0.122 * s, 0.0, -0.01 * s);
     head.add(ear);
 
-    const eyeW = new THREE.Mesh(_sharedEyeWhiteGeo, _sharedEyeWhiteMat);
-    eyeW.scale.setScalar(s);
-    eyeW.position.set(sx * 0.044 * s, 0.018 * s, 0.116 * s);
-    head.add(eyeW);
+    const eyeGrp = new THREE.Group();
+    eyeGrp.position.set(sx * 0.042 * s, 0.018 * s, 0.114 * s);
+    eyeGrp.rotation.y = sx * 0.16;
 
-    const pupil = new THREE.Mesh(_sharedPupilGeo, _sharedDarkMat);
+    const eyeW = new THREE.Mesh(_sharedEyeWhiteGeo, _sharedEyeWhiteMat);
+    eyeW.scale.set(1.0 * s, 0.84 * s, 0.72 * s);
+    eyeGrp.add(eyeW);
+
+    const iris = new THREE.Mesh(_sharedIrisGeo, _sharedIrisMat);
+    iris.scale.setScalar(s);
+    iris.position.set(0, 0, 0.0142 * s);
+    eyeGrp.add(iris);
+
+    const pupil = new THREE.Mesh(_sharedPupilGeo, _sharedPupilMat);
     pupil.scale.setScalar(s);
-    pupil.position.set(sx * 0.044 * s, 0.018 * s, 0.132 * s);
-    head.add(pupil);
+    pupil.position.set(0, 0, 0.0148 * s);
+    eyeGrp.add(pupil);
+
+    const catchL = new THREE.Mesh(_sharedCatchlightGeo, _sharedCatchlightMat);
+    catchL.scale.setScalar(s);
+    catchL.position.set(0.0036 * s, 0.0038 * s, 0.0154 * s);
+    eyeGrp.add(catchL);
+
+    const lash = new THREE.Mesh(_sharedLashGeo, _sharedDarkMat);
+    lash.scale.setScalar(s);
+    lash.position.set(0, 0.003 * s, 0.004 * s);
+    eyeGrp.add(lash);
+
+    head.add(eyeGrp);
   }
+  const lBrow = new THREE.Mesh(_sharedBrowLeftGeo, hairMat);
+  lBrow.scale.setScalar(s);
+  head.add(lBrow);
+  const rBrow = new THREE.Mesh(_sharedBrowRightGeo, hairMat);
+  rBrow.scale.setScalar(s);
+  head.add(rBrow);
+
   const nose = new THREE.Mesh(_sharedNoseGeo, skinMat);
   nose.scale.setScalar(s);
-  nose.rotation.x = Math.PI * 0.5;
-  nose.position.set(0, -0.012 * s, 0.142 * s);
+  nose.position.set(0, -0.028 * s, 0.132 * s);
   head.add(nose);
 
   const mouth = new THREE.Mesh(_sharedMouthGeo, _sharedMouthMat);
   mouth.scale.setScalar(s);
-  mouth.position.set(0, -0.056 * s, 0.122 * s);
+  mouth.position.set(0, -0.062 * s, 0.121 * s);
   head.add(mouth);
 
   if (isWife) {
@@ -591,9 +690,9 @@ function buildHumanResident(
     beard.rotation.x = Math.PI + 0.1;
     beard.position.set(0, -0.14 * s, 0.086 * s);
     head.add(beard);
-    const tilak = new THREE.Mesh(_sharedMouthGeo, _sharedTilakMat);
-    tilak.scale.set(0.32 * s, 2.8 * s, 0.6 * s);
-    tilak.position.set(0, 0.058 * s, 0.124 * s);
+    const tilak = new THREE.Mesh(_sharedUnitBox, _sharedTilakMat);
+    tilak.scale.set(0.014 * s, 0.036 * s, 0.008 * s);
+    tilak.position.set(0, 0.058 * s, 0.126 * s);
     head.add(tilak);
   } else {
     const hair = new THREE.Mesh(_sharedUnitHairCap, hairMat);
@@ -606,8 +705,8 @@ function buildHumanResident(
     shikha.rotation.x = -0.5;
     head.add(shikha);
     const tilak = new THREE.Mesh(_sharedPupilGeo, _sharedTilakMat);
-    tilak.scale.setScalar(s * 0.9);
-    tilak.position.set(0, 0.052 * s, 0.126 * s);
+    tilak.scale.setScalar(s * 1.4);
+    tilak.position.set(0, 0.052 * s, 0.128 * s);
     head.add(tilak);
   }
   body.add(head);
@@ -832,8 +931,8 @@ function buildQuadrupedAnimal(
   head.add(noseTip);
 
   for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(_sharedPupilGeo, _sharedDarkMat);
-    eye.scale.setScalar(headR * 14);
+    const eye = new THREE.Mesh(_sharedUnitSphere8, _sharedPupilMat);
+    eye.scale.setScalar(headR * 0.16);
     eye.position.set(sx * headR * 0.72, headR * 0.16, headR * 0.52);
     head.add(eye);
   }
@@ -2997,13 +3096,14 @@ export function buildRishiVillageAndViradhaSystem(
             continue;
           }
 
+          const expDamp = Math.exp(-9 * dt);
           if (captured) {
             // Huddled gently trembling while awaiting rescue
             r.head.rotation.y = Math.sin(elapsed * 2.2 + r.phase) * 0.22;
-            r.leftLeg.hip.rotation.x *= 0.85;
-            r.rightLeg.hip.rotation.x *= 0.85;
-            r.leftLeg.knee.rotation.x *= 0.85;
-            r.rightLeg.knee.rotation.x *= 0.85;
+            r.leftLeg.hip.rotation.x *= expDamp;
+            r.rightLeg.hip.rotation.x *= expDamp;
+            r.leftLeg.knee.rotation.x *= expDamp;
+            r.rightLeg.knee.rotation.x *= expDamp;
             r.leftArm.rotation.x = -1.55;
             r.rightArm.rotation.x = -1.55;
             r.leftElbow.rotation.x = -0.7;
@@ -3055,40 +3155,46 @@ export function buildRishiVillageAndViradhaSystem(
               let diff = desiredYaw - r.yaw;
               while (diff > Math.PI) diff -= Math.PI * 2;
               while (diff < -Math.PI) diff += Math.PI * 2;
-              r.yaw += diff * Math.min(1, dt * 5.2);
+              r.yaw += diff * (1 - Math.exp(-5.6 * dt));
               r.phase += dt * 4.8 * (r.walkSpeed / 1.05);
 
-              // Smooth 2-segment human stride (slightly smaller hip swing for saree-clad Rishi Patnis so skirt never clips)
+              // Smooth 2-segment human stride with grounded pelvis drop (legs attached inside body!)
               const stride = Math.sin(r.phase);
-              const hipAmp = r.isWife ? 0.26 : 0.42;
-              r.leftLeg.hip.rotation.x = stride * hipAmp;
-              r.rightLeg.hip.rotation.x = -stride * hipAmp;
-              r.leftLeg.knee.rotation.x = Math.max(0, -Math.cos(r.phase)) * (r.isWife ? 0.36 : 0.54);
-              r.rightLeg.knee.rotation.x = Math.max(0, Math.cos(r.phase)) * (r.isWife ? 0.36 : 0.54);
+              const hipAmp = r.isWife ? 0.28 : 0.42;
+              const lHip = stride * hipAmp;
+              const rHip = -lHip;
+              r.leftLeg.hip.rotation.x = lHip;
+              r.rightLeg.hip.rotation.x = rHip;
+              r.leftLeg.knee.rotation.x = Math.max(0, Math.sin(r.phase + 1.1)) * (r.isWife ? 0.36 : 0.52);
+              r.rightLeg.knee.rotation.x = Math.max(0, Math.sin(r.phase + Math.PI + 1.1)) * (r.isWife ? 0.36 : 0.52);
               r.leftArm.rotation.x = -stride * 0.32;
               r.rightArm.rotation.x = stride * 0.32;
-              r.leftArm.rotation.y *= 0.8;
-              r.rightArm.rotation.y *= 0.8;
-              r.leftArm.rotation.z *= 0.8;
-              r.rightArm.rotation.z *= 0.8;
-              r.leftElbow.rotation.x = -0.25 - Math.max(0, stride) * 0.2;
-              r.rightElbow.rotation.x = -0.25 - Math.max(0, -stride) * 0.2;
+              r.leftArm.rotation.y *= expDamp;
+              r.rightArm.rotation.y *= expDamp;
+              r.leftArm.rotation.z *= expDamp;
+              r.rightArm.rotation.z *= expDamp;
+              r.leftElbow.rotation.x = -0.24 - Math.max(0, -stride) * 0.28;
+              r.rightElbow.rotation.x = -0.24 - Math.max(0, stride) * 0.28;
               r.group.position.set(r.x, r.baseY, r.z);
               r.group.rotation.y = r.yaw;
-              r.body.position.y = (r.isWife ? 0.785 : 0.852) + Math.abs(Math.cos(r.phase)) * 0.032;
+              const baseHipY = r.isWife ? 0.785 : 0.852;
+              const stanceDrop = (r.isWife ? 0.73 : 0.79) * (1 - Math.cos(Math.abs(lHip) * 0.75));
+              r.body.position.y = baseHipY - stanceDrop;
+              r.body.rotation.z = stride * 0.032;
               r.head.rotation.y = Math.sin(elapsed * 0.8 + r.phase) * 0.1;
               continue;
             }
           }
 
           // Idle / Praying / Conversing pose with natural hand gestures & head nods
-          r.leftLeg.hip.rotation.x *= 0.85;
-          r.rightLeg.hip.rotation.x *= 0.85;
-          r.leftLeg.knee.rotation.x *= 0.85;
-          r.rightLeg.knee.rotation.x *= 0.85;
+          r.leftLeg.hip.rotation.x *= expDamp;
+          r.rightLeg.hip.rotation.x *= expDamp;
+          r.leftLeg.knee.rotation.x *= expDamp;
+          r.rightLeg.knee.rotation.x *= expDamp;
+          r.body.rotation.z *= expDamp;
           r.group.position.set(r.x, r.baseY, r.z);
           r.group.rotation.y = r.yaw;
-          r.body.position.y = (r.isWife ? 0.785 : 0.852) + Math.sin(elapsed * 2.0 + r.phase) * 0.012;
+          r.body.position.y = (r.isWife ? 0.785 : 0.852) + Math.sin(elapsed * 2.0 + r.phase) * 0.01;
 
           if (r.isTalkingTimer > 0) {
             // Expressive conversational speaking gestures

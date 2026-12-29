@@ -132,16 +132,16 @@ export class AstraQuestSystem {
   private lavaGeysers: LavaGeyser[] = [];
   private lavaDamageCooldown = 0;
 
-  // 2. Varunastra Challenge State
+  // 2. Varunastra Shrine State (always open — no mission needed)
   private pearls: PearlSwitch[] = [];
   private varunaDoorMesh!: THREE.Mesh;
-  private varunaDoorOpen = false;
+  private varunaDoorOpen = true;
   private varunaPedestalPos = new THREE.Vector3();
   private varunaOrbMesh!: THREE.Mesh;
   public underwaterBreath: number | null = null;
   private drownTick = 0;
 
-  // 3. Vayavyastra Challenge State
+  // 3. Vayavyastra Sky Spire State (no timer — updrafts remain active for easy climb)
   private skyPlatforms: SkyPlatform[] = [];
   private windUpdrafts: WindUpdraft[] = [];
   private windTrialActive = false;
@@ -149,9 +149,9 @@ export class AstraQuestSystem {
   private vayuPedestalPos = new THREE.Vector3();
   private vayuOrbMesh!: THREE.Mesh;
 
-  // 4. Nagastra Challenge State
+  // 4. Nagastra Serpent Temple State (always open day & night — no guardian boss)
   private nagaGateMesh!: THREE.Mesh;
-  private nagaDoorOpen = false;
+  private nagaDoorOpen = true;
   private chandraAltarPos = new THREE.Vector3();
   private nagaBossId: string | null = null;
   private nagaBossSpawned = false;
@@ -325,32 +325,57 @@ export class AstraQuestSystem {
     this.questHintTimer = duration;
   }
 
+  private getNearestUnclaimedAstra(px: number, pz: number, maxDist: number): AstraId | null {
+    const locations: Array<[AstraId, number, number]> = [
+      ['AGNEYASTRA', ASTRA_CHALLENGE_LOCATIONS.AGNEYASTRA_TEMPLE.x, ASTRA_CHALLENGE_LOCATIONS.AGNEYASTRA_TEMPLE.z],
+      ['VARUNASTRA', ASTRA_CHALLENGE_LOCATIONS.VARUNASTRA_SHRINE.x, ASTRA_CHALLENGE_LOCATIONS.VARUNASTRA_SHRINE.z],
+      ['VAYAVYASTRA', this.vayuPedestalPos.x, this.vayuPedestalPos.z],
+      ['NAGASTRA', ASTRA_CHALLENGE_LOCATIONS.NAGASTRA_TEMPLE.x, ASTRA_CHALLENGE_LOCATIONS.NAGASTRA_TEMPLE.z],
+      ['BRAHMASTRA', this.brahmaAltarPos.x, this.brahmaAltarPos.z],
+    ];
+    let bestId: AstraId | null = null;
+    let bestD = maxDist;
+    for (let i = 0; i < locations.length; i++) {
+      const [id, lx, lz] = locations[i];
+      if (this.unlocked[id]) continue;
+      const d = Math.hypot(px - lx, pz - lz);
+      if (d <= bestD) {
+        bestD = d;
+        bestId = id;
+      }
+    }
+    return bestId;
+  }
+
   public getPromptHint(): string | null {
     if (this.questHintTimer > 0 && this.questHintOverride) {
       return this.questHintOverride;
     }
     const p = this.bridge.getPlayerPos();
-    if (!this.unlocked.NAGASTRA) {
-      if (Math.hypot(p.x - this.chandraAltarPos.x, p.z - this.chandraAltarPos.z) < 3.6 && this.bridge.getNightFactor() < 0.45) {
-        return 'Chandra Moon-Dial — Press E to invoke Nightfall & open Serpent Temple';
-      }
-    }
-    if (!this.unlocked.VARUNASTRA) {
-      for (let i = 0; i < this.pearls.length; i++) {
-        const pr = this.pearls[i];
-        if (!pr.activated && Math.hypot(p.x - pr.x, p.z - pr.z) < 2.8 && Math.abs(p.y - pr.y) < 2.6) {
-          return 'Glowing Pearl Switch — Press E or shoot to activate';
-        }
-      }
-    }
-    if (!this.unlocked.BRAHMASTRA && this.brahmaTrialStage === 0) {
-      if (Math.hypot(p.x - this.brahmaAltarPos.x, p.z - this.brahmaAltarPos.z) < 3.8) {
-        return this.areAllFirstFourUnlocked()
-          ? 'Central Sanctum — Press E to begin the Brahmastra Final Trial'
-          : 'Brahmastra Sanctum Sealed — Collect all 4 elemental Astras first';
-      }
+    const nearId = this.getNearestUnclaimedAstra(p.x, p.z, 14.0);
+    if (nearId) {
+      return `${ASTRA_CONFIG[nearId].name} — Tap Claim or press E to take it`;
     }
     return null;
+  }
+
+  public claimAstraDirectly(id: AstraId): boolean {
+    if (this.unlocked[id]) return false;
+    this.unlockAstra(id);
+    if (id === 'VARUNASTRA' && this.varunaOrbMesh) this.varunaOrbMesh.visible = false;
+    if (id === 'VAYAVYASTRA' && this.vayuOrbMesh) this.vayuOrbMesh.visible = false;
+    if (id === 'BRAHMASTRA' && this.brahmaAltarOrb) this.brahmaAltarOrb.visible = false;
+    if (id === 'AGNEYASTRA') {
+      for (let i = 0; i < this.fireBowls.length; i++) {
+        this.fireBowls[i].markerMesh.visible = false;
+        this.fireBowls[i].flameMesh.visible = true;
+      }
+      for (let i = 0; i < this.lavaGeysers.length; i++) {
+        this.lavaGeysers[i].ringMesh.visible = false;
+        this.lavaGeysers[i].colMesh.visible = false;
+      }
+    }
+    return true;
   }
 
   private unlockAstra(id: AstraId): void {
@@ -502,6 +527,7 @@ export class AstraQuestSystem {
       new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.72 })
     );
     this.varunaDoorMesh.position.set(0, 2.15, 2.8);
+    this.varunaDoorMesh.visible = false; // Open directly — no mission gate
     varGroup.add(this.varunaDoorMesh);
 
     this.varunaPedestalPos.set(varLoc.x, varFloorY + 1.5, varLoc.z - 1.2);
@@ -633,6 +659,7 @@ export class AstraQuestSystem {
       new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.65 })
     );
     this.nagaGateMesh.position.set(10.2, 2.3, 0);
+    this.nagaGateMesh.visible = false; // Open directly day & night — no mission gate
     ngGroup.add(this.nagaGateMesh);
 
     // Chandra Moon-Dial outside east entrance
@@ -719,38 +746,10 @@ export class AstraQuestSystem {
 
   public handleInteract(): boolean {
     const p = this.bridge.getPlayerPos();
-
-    // 1. Varunastra Underwater Pearls
-    if (!this.unlocked.VARUNASTRA) {
-      for (let i = 0; i < this.pearls.length; i++) {
-        const pr = this.pearls[i];
-        if (!pr.activated && Math.hypot(p.x - pr.x, p.z - pr.z) < 3.0 && Math.abs(p.y - pr.y) < 3.0) {
-          this.activatePearl(i);
-          return true;
-        }
-      }
+    const nearId = this.getNearestUnclaimedAstra(p.x, p.z, 14.0);
+    if (nearId) {
+      return this.claimAstraDirectly(nearId);
     }
-
-    // 2. Nagastra Chandra Moon-Dial
-    if (!this.unlocked.NAGASTRA && Math.hypot(p.x - this.chandraAltarPos.x, p.z - this.chandraAltarPos.z) < 4.0) {
-      this.bridge.advanceToNight();
-      this.setTempHint('Nightfall descends — The Serpent Temple gate opens!', 3.6);
-      soundEngine.playMissionChime();
-      return true;
-    }
-
-    // 3. Brahmastra Final Trial Altar
-    if (!this.unlocked.BRAHMASTRA && this.brahmaTrialStage === 0) {
-      if (Math.hypot(p.x - this.brahmaAltarPos.x, p.z - this.brahmaAltarPos.z) < 4.2) {
-        if (!this.areAllFirstFourUnlocked()) {
-          this.setTempHint('Collect Agneyastra, Varunastra, Vayavyastra, and Nagastra first!', 3.5);
-          return true;
-        }
-        this.startBrahmaTrialStage1();
-        return true;
-      }
-    }
-
     return false;
   }
 
@@ -986,139 +985,47 @@ export class AstraQuestSystem {
       this.vfx.setObjectiveBeacon(false, 0, 0, 0, 0xffd27a);
     }
 
-    // 1. Update Agneyastra Fire Temple Lava Bursts
-    this.lavaDamageCooldown = Math.max(0, this.lavaDamageCooldown - dt);
-    if (!this.unlocked.AGNEYASTRA) {
-      for (let i = 0; i < this.lavaGeysers.length; i++) {
-        const lg = this.lavaGeysers[i];
-        if (lg.extinguishedTimer > 0) {
-          lg.extinguishedTimer -= dt;
-          lg.colMesh.visible = false;
-          continue;
-        }
-        const cycle = (elapsed + lg.phaseOffset) % 4.5;
-        const warning = cycle >= 2.2 && cycle < 3.4;
-        const erupting = cycle >= 3.4;
-        lg.ringMesh.visible = warning || erupting;
-        lg.ringMesh.scale.setScalar(erupting ? 1.15 : 0.65 + ((cycle - 2.2) / 1.2) * 0.45);
-        lg.colMesh.visible = erupting;
-        if (erupting && this.lavaDamageCooldown <= 0 && Math.hypot(p.x - lg.x, p.z - lg.z) < 2.15 && Math.abs(p.y - lg.y) < 5.5) {
-          this.lavaDamageCooldown = 0.85;
-          this.bridge.damagePlayer(14, 0);
-        }
-      }
-      for (let i = 0; i < this.fireBowls.length; i++) {
-        if (this.fireBowls[i].markerMesh.visible) {
-          this.fireBowls[i].markerMesh.rotation.y = elapsed * 2.6;
-        }
-      }
+    // 1. Keep Agneyastra Fire Temple shrines calm & open (no lava traps or bowl order mission)
+    for (let i = 0; i < this.lavaGeysers.length; i++) {
+      this.lavaGeysers[i].ringMesh.visible = false;
+      this.lavaGeysers[i].colMesh.visible = false;
+    }
+    for (let i = 0; i < this.fireBowls.length; i++) {
+      this.fireBowls[i].markerMesh.visible = false;
+      this.fireBowls[i].flameMesh.visible = true;
     }
 
-    // 2. Update Varunastra Underwater Shrine & Breath Meter
-    if (!this.unlocked.VARUNASTRA) {
-      const distShrine = Math.hypot(
-        p.x - ASTRA_CHALLENGE_LOCATIONS.VARUNASTRA_SHRINE.x,
-        p.z - ASTRA_CHALLENGE_LOCATIONS.VARUNASTRA_SHRINE.z
-      );
-      const submergedDeep = p.swimming && p.y < -1.9 && distShrine < 34;
-      if (submergedDeep || this.underwaterBreath !== null) {
-        if (this.underwaterBreath === null) this.underwaterBreath = 100;
-        if (p.swimming && p.y < -1.75) {
-          this.underwaterBreath = Math.max(0, this.underwaterBreath - dt * 3.8);
-          if (this.underwaterBreath <= 0) {
-            this.drownTick += dt;
-            if (this.drownTick >= 1.1) {
-              this.drownTick = 0;
-              this.bridge.damagePlayer(9, 0);
-            }
-          }
-        } else {
-          this.underwaterBreath = Math.min(100, this.underwaterBreath + dt * 28);
-          if (this.underwaterBreath >= 99.5 && distShrine > 36) {
-            this.underwaterBreath = null;
-          }
-        }
-      }
-
+    // 2. Varunastra Sunken Shrine open directly (no pearl puzzle or drown trap)
+    this.varunaDoorOpen = true;
+    this.varunaDoorMesh.visible = false;
+    this.underwaterBreath = null;
+    this.varunaOrbMesh.visible = !this.unlocked.VARUNASTRA;
+    if (this.varunaOrbMesh.visible) {
       this.varunaOrbMesh.rotation.y = elapsed * 1.8;
-      if (this.varunaDoorOpen && Math.hypot(p.x - this.varunaPedestalPos.x, p.z - this.varunaPedestalPos.z) < 2.6 && Math.abs(p.y - this.varunaPedestalPos.y) < 3.0) {
-        this.underwaterBreath = null;
-        this.varunaOrbMesh.visible = false;
-        this.unlockAstra('VARUNASTRA');
-      }
-    } else {
-      this.underwaterBreath = null;
     }
 
-    // 3. Update Vayavyastra Sky Platforms & Wind Updrafts
-    if (!this.unlocked.VAYAVYASTRA) {
+    // 3. Vayavyastra Sky Spire — keep helpful wind updrafts active, no countdown timer
+    this.vayuOrbMesh.visible = !this.unlocked.VAYAVYASTRA;
+    if (this.vayuOrbMesh.visible) {
       this.vayuOrbMesh.rotation.y = elapsed * 2.4;
-      const startPlat = this.skyPlatforms[0];
-      if (!this.windTrialActive && Math.hypot(p.x - startPlat.x, p.z - startPlat.z) < 3.6 && Math.abs(p.y - startPlat.y) < 2.5) {
-        this.windTrialActive = true;
-        this.windTrialTimer = 42.0;
-        soundEngine.playCycloneWind(1.5);
-        this.setTempHint('Celestial Wind Ascent started! Ride updrafts to the summit!', 3.2);
-      }
-
-      for (let i = 0; i < this.windUpdrafts.length; i++) {
-        const wd = this.windUpdrafts[i];
-        wd.ringGroup.rotation.y += dt * 4.0;
-        if (Math.hypot(p.x - wd.x, p.z - wd.z) <= wd.radius && p.y >= wd.y - 1.5 && p.y <= wd.topY) {
-          this.bridge.setPlayerVelY(14.5);
-          if (!this.windTrialActive) {
-            this.windTrialActive = true;
-            this.windTrialTimer = 42.0;
-          }
-        }
-      }
-
-      if (this.windTrialActive) {
-        this.windTrialTimer -= dt;
-        if (Math.hypot(p.x - this.vayuPedestalPos.x, p.z - this.vayuPedestalPos.z) < 3.4 && Math.abs(p.y - this.vayuPedestalPos.y) < 3.5) {
-          this.windTrialActive = false;
-          this.vayuOrbMesh.visible = false;
-          this.unlockAstra('VAYAVYASTRA');
-        } else if (this.windTrialTimer <= 0) {
-          this.windTrialActive = false;
-          this.setTempHint('Sky Timer expired! Step onto the Wind Seal to retry.', 3.2);
-        }
+    }
+    for (let i = 0; i < this.windUpdrafts.length; i++) {
+      const wd = this.windUpdrafts[i];
+      wd.ringGroup.rotation.y += dt * 4.0;
+      if (Math.hypot(p.x - wd.x, p.z - wd.z) <= wd.radius && p.y >= wd.y - 1.5 && p.y <= wd.topY) {
+        this.bridge.setPlayerVelY(14.5);
       }
     }
 
-    // 4. Update Nagastra Night Temple & Takshaka Naga Guardian Boss
-    if (!this.unlocked.NAGASTRA) {
-      const isNight = this.bridge.getNightFactor() >= 0.45;
-      this.nagaDoorOpen = isNight;
-      this.nagaGateMesh.visible = !isNight;
-      const ngLoc = ASTRA_CHALLENGE_LOCATIONS.NAGASTRA_TEMPLE;
-      if (isNight && !this.nagaBossSpawned && Math.hypot(p.x - ngLoc.x, p.z - ngLoc.z) < 16) {
-        this.nagaBossSpawned = true;
-        this.nagaBossId = this.bridge.spawnTrialEnemy(
-          ngLoc.x - 3.5,
-          ngLoc.z,
-          true,
-          'SORCERER_HUMAN',
-          2.6,
-          'nagastra_takshaka',
-          1.45
-        );
-        soundEngine.playThunderClap(0.6);
-        this.setTempHint('Takshaka Naga Guardian awakens in the dark shrine!', 3.6);
-      }
-      if (this.nagaBossSpawned && this.nagaBossId) {
-        const info = this.bridge.getTaggedEnemyInfo('nagastra_takshaka');
-        if (!info) {
-          this.unlockAstra('NAGASTRA');
-        }
-      }
-    } else {
-      this.nagaGateMesh.visible = false;
-    }
+    // 4. Nagastra Serpent Temple open directly day & night (no guardian boss)
+    this.nagaDoorOpen = true;
+    this.nagaGateMesh.visible = false;
 
-    // 5. Update Brahmastra 4-Stage Trial
-    this.brahmaAltarOrb.visible = !this.unlocked.BRAHMASTRA && this.brahmaTrialStage === 0;
-    this.brahmaAltarOrb.rotation.y = elapsed * 1.9;
+    // 5. Brahmastra Altar orb open directly (no 4-stage trial gate)
+    this.brahmaAltarOrb.visible = !this.unlocked.BRAHMASTRA;
+    if (this.brahmaAltarOrb.visible) {
+      this.brahmaAltarOrb.rotation.y = elapsed * 1.9;
+    }
     if (this.brahmaTrialStage > 0) {
       // Leaving arena forfeits no-checkpoint trial
       if (Math.hypot(p.x, p.z - 18) > 58) {
@@ -1229,45 +1136,20 @@ export class AstraQuestSystem {
     let challengeTimerSec: number | null = null;
 
     if (nextId === 'AGNEYASTRA') {
-      objectiveTitle = 'Trial of Fire: Agneyastra';
-      objectiveDetail = 'Light the 4 ancient fire bowls in rune order near the Eastern Volcanoes.';
-      challengeSubProgress = `Fire Bowls: ${this.fireStep}/4`;
+      objectiveTitle = 'Claim Agneyastra';
+      objectiveDetail = 'Go directly to the Ruined Fire Temple near the eastern volcanoes and tap Claim.';
     } else if (nextId === 'VARUNASTRA') {
-      objectiveTitle = 'Trial of Waters: Varunastra';
-      objectiveDetail = 'Dive into the deep Sarayu River & awaken 3 glowing pearls before breath runs out.';
-      const lit = this.pearls.filter((x) => x.activated).length;
-      challengeSubProgress = this.varunaDoorOpen ? 'Shrine Open — Enter' : `Pearls: ${lit}/3`;
+      objectiveTitle = 'Claim Varunastra';
+      objectiveDetail = 'Go directly to the Sarayu Sunken Shrine south of the northern bridge and tap Claim.';
     } else if (nextId === 'VAYAVYASTRA') {
-      objectiveTitle = 'Trial of Winds: Vayavyastra';
-      objectiveDetail = 'Ascend the Celestial Sky Platforms via wind updrafts before time runs out.';
-      if (this.windTrialActive) {
-        challengeTimerSec = Math.max(0, Math.ceil(this.windTrialTimer));
-        challengeSubProgress = 'Reach Summit';
-      }
+      objectiveTitle = 'Claim Vayavyastra';
+      objectiveDetail = 'Ride the updraft pillars to the Wind Spire summit and tap Claim.';
     } else if (nextId === 'NAGASTRA') {
-      objectiveTitle = 'Trial of Serpents: Nagastra';
-      objectiveDetail = this.nagaDoorOpen
-        ? 'Enter the Night Temple & vanquish Takshaka Naga Guardian.'
-        : 'Serpent Temple opens only at night (or use Chandra Moon-Dial outside).';
-      challengeSubProgress = this.nagaDoorOpen ? 'Gate Open' : 'Sealed by Day';
+      objectiveTitle = 'Claim Nagastra';
+      objectiveDetail = 'Go directly to the Serpent Temple in southern Panchavati and tap Claim.';
     } else if (nextId === 'BRAHMASTRA') {
-      objectiveTitle = 'Final Trial: Brahmastra';
-      if (this.brahmaTrialStage === 0) {
-        objectiveDetail = 'Approach the Central Mahadev Sanctum (No checkpoints between stages).';
-      } else if (this.brahmaTrialStage === 1) {
-        objectiveDetail = 'Stage 1/4: Vanquish buffed Demon waves (Healing Disabled).';
-        challengeSubProgress = `Wave ${this.brahmaStage1Wave}/2`;
-      } else if (this.brahmaTrialStage === 2) {
-        objectiveDetail = 'Stage 2/4: Strike Fire -> Water -> Wind -> Serpent seals in order!';
-        challengeSubProgress = `Seals ${this.brahmaSealOrderIdx}/4`;
-        challengeTimerSec = Math.max(0, Math.ceil(this.brahmaStage2Timer));
-      } else if (this.brahmaTrialStage === 3) {
-        objectiveDetail = 'Stage 3/4: Survive Shadow Darkness & defeat all Stalkers!';
-        challengeSubProgress = 'Shadow Gauntlet';
-      } else if (this.brahmaTrialStage === 4) {
-        objectiveDetail = 'Stage 4/4: Defeat Maha-Asura & interrupt his Brahmastra summon!';
-        challengeSubProgress = 'Final Boss';
-      }
+      objectiveTitle = 'Claim Brahmastra';
+      objectiveDetail = 'Go directly to the Central Mahadev Sanctum and tap Claim.';
     }
 
     const astras: AstraStatusEntry[] = ASTRA_ORDER.map((id) => {

@@ -101,10 +101,10 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
                   style={{ color: toast.cssAccent }}
                   aria-hidden="true"
                 />
-                <span>Added {toast.name} to Inventory</span>
+                <span>Claimed {toast.name}!</span>
               </div>
               <div className="text-[9px] text-[#C9C1B2]">
-                Equipped for Shoot (X) · Core save unchanged
+                Ready to use now · Equipped for Shoot (X)
               </div>
             </div>
           </div>
@@ -118,13 +118,13 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
             }`}
           >
             {nearbyAstra.collected ? (
-              <div className="flex items-center gap-2 rounded-md border border-amber-300/30 bg-[#0D1016]/88 px-3 py-1.5 text-[#F7F1E3]">
+              <div className="flex items-center gap-2 rounded-md border border-emerald-400/40 bg-[#0D1016]/90 px-3 py-1.5 text-[#F7F1E3]">
                 <AstraIconBadge id={nearbyAstra.id} size={22} unlocked />
                 <div className="leading-tight">
                   <div className="text-[10px] font-semibold">{nearbyAstra.name}</div>
                   <div className="flex items-center gap-1 text-[8.5px] text-emerald-300">
                     <Check className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                    <span>Already in Inventory</span>
+                    <span>Claimed</span>
                   </div>
                 </div>
               </div>
@@ -132,8 +132,8 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
               <button
                 type="button"
                 onClick={onTapCollectPrompt}
-                aria-label={`Tap to collect ${nearbyAstra.name} into inventory`}
-                className="pointer-events-auto flex items-center gap-2.5 rounded-md border bg-[#0D1016]/94 px-3.5 py-2 text-left cursor-pointer active:scale-[0.97] transition-transform"
+                aria-label={`Claim ${nearbyAstra.name}`}
+                className="pointer-events-auto flex items-center gap-2.5 rounded-md border bg-[#0D1016]/94 px-3.5 py-2 text-left cursor-pointer active:scale-[0.97] transition-transform shadow-xl"
                 style={{ borderColor: nearbyAstra.cssAccent }}
               >
                 <AstraIconBadge id={nearbyAstra.id} size={26} unlocked active />
@@ -142,14 +142,14 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
                     {nearbyAstra.name}
                   </div>
                   <div className="text-[8.5px] text-[#C9C1B2] truncate">
-                    Tap the Astra orb or this prompt
+                    No mission needed — tap Claim or press E
                   </div>
                 </div>
                 <span
-                  className="ml-1 rounded px-2 py-1 text-[9.5px] font-bold uppercase tracking-wide text-[#0D1016] shrink-0"
+                  className="ml-1 rounded px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-wide text-[#0D1016] shrink-0"
                   style={{ backgroundColor: nearbyAstra.cssAccent }}
                 >
-                  Collect
+                  Claim
                 </span>
               </button>
             )}
@@ -178,7 +178,7 @@ export const AstraInventoryUI: React.FC<AstraInventoryUIProps> = React.memo(
                       Astra Inventory
                     </h2>
                     <p className="mt-1 text-[10px] text-[#C9C1B2] leading-tight">
-                      Separate pickup bag · Quest progress &amp; stats stay unchanged
+                      Visit any Astra shrine directly and tap Claim — no missions needed
                     </p>
                   </div>
                 </div>

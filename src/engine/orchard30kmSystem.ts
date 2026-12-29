@@ -14,6 +14,7 @@ import {
   riverCenterX,
   riverHalfWidth,
 } from './worldData';
+import { getProceduralPbrBank } from './proceduralPbr';
 
 /**
  * Streaming 30 km circular GPU-instanced orchard & sacred Banyan ecosystem
@@ -175,27 +176,113 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
 
   const fruitGeo = new THREE.SphereGeometry(0.22, 6, 5);
 
-  // Shared PBR Materials (react naturally to world HDRI + daylight/night grading)
-  const vadBarkMat = new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.92 });
-  const warmBarkMat = new THREE.MeshStandardMaterial({ color: 0x6b472a, roughness: 0.9 });
-  const lightBarkMat = new THREE.MeshStandardMaterial({ color: 0x876a4b, roughness: 0.86 });
-  const vadLeafMat = new THREE.MeshStandardMaterial({ color: 0x1c5e2c, roughness: 0.82 });
-  const appleLeafMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.8 });
-  const mangoLeafMat = new THREE.MeshStandardMaterial({ color: 0x1b6e2f, roughness: 0.78 });
-  const guavaLeafMat = new THREE.MeshStandardMaterial({ color: 0x4b8f3a, roughness: 0.82 });
-  const bananaStemMat = new THREE.MeshStandardMaterial({ color: 0x5b8a36, roughness: 0.72 });
+  // Shared PBR Materials with tactile normal & roughness maps (zero extra draw calls!)
+  const pbr = getProceduralPbrBank(isMobile ? 2 : 4);
+  const barkPack = pbr.packs.WOOD_BARK;
+  const leafPack = pbr.packs.FOLIAGE;
+  const fruitPack = pbr.packs.FRUIT_CERAMIC;
+
+  const vadBarkMat = new THREE.MeshStandardMaterial({
+    color: 0x5c4632,
+    normalMap: barkPack.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: barkPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const warmBarkMat = new THREE.MeshStandardMaterial({
+    color: 0x6b472a,
+    normalMap: barkPack.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: barkPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const lightBarkMat = new THREE.MeshStandardMaterial({
+    color: 0x876a4b,
+    normalMap: barkPack.normalMap,
+    normalScale: new THREE.Vector2(0.52, 0.52),
+    roughnessMap: barkPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const vadLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x1c5e2c,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const appleLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x2f7d32,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const mangoLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x1b6e2f,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const guavaLeafMat = new THREE.MeshStandardMaterial({
+    color: 0x4b8f3a,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 1.0,
+  });
+  const bananaStemMat = new THREE.MeshStandardMaterial({
+    color: 0x5b8a36,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 0.96,
+  });
   const bananaLeafMat = new THREE.MeshStandardMaterial({
     color: 0x3f912e,
-    roughness: 0.62,
+    normalMap: leafPack.normalMap,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: leafPack.roughnessMap,
+    roughness: 0.88,
     side: THREE.DoubleSide,
   });
 
-  // Bright unmistakable fruits (Teta figs, Safarjan apples, Keri mangoes, Kela bunches, Jamrukh guavas)
-  const tetaMat = new THREE.MeshStandardMaterial({ color: 0xe34a27, roughness: 0.52 });
-  const appleMat = new THREE.MeshStandardMaterial({ color: 0xd91f2b, roughness: 0.36 });
-  const mangoMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
-  const bananaBunchMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.52 });
-  const guavaMat = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.48 });
+  // Bright glossy PBR fruits (Teta figs, Safarjan apples, Keri mangoes, Kela bunches, Jamrukh guavas)
+  const tetaMat = new THREE.MeshStandardMaterial({
+    color: 0xe34a27,
+    normalMap: fruitPack.normalMap,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    roughnessMap: fruitPack.roughnessMap,
+    roughness: 0.95,
+  });
+  const appleMat = new THREE.MeshStandardMaterial({
+    color: 0xd91f2b,
+    normalMap: fruitPack.normalMap,
+    normalScale: new THREE.Vector2(0.2, 0.2),
+    roughnessMap: fruitPack.roughnessMap,
+    roughness: 0.78,
+  });
+  const mangoMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    normalMap: fruitPack.normalMap,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    roughnessMap: fruitPack.roughnessMap,
+    roughness: 0.82,
+  });
+  const bananaBunchMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    normalMap: fruitPack.normalMap,
+    normalScale: new THREE.Vector2(0.26, 0.26),
+    roughnessMap: fruitPack.roughnessMap,
+    roughness: 0.92,
+  });
+  const guavaMat = new THREE.MeshStandardMaterial({
+    color: 0x84cc16,
+    normalMap: fruitPack.normalMap,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    roughnessMap: fruitPack.roughnessMap,
+    roughness: 0.88,
+  });
 
   const makeInst = (
     geo: THREE.BufferGeometry,
