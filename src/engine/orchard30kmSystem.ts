@@ -37,9 +37,9 @@ export interface Orchard30kmSystem {
 type OrchardSpecies = 'VAD' | 'APPLE' | 'MANGO' | 'BANANA' | 'GUAVA';
 
 const CELL_SIZE = 54;
-const ACTIVE_RADIUS_DESKTOP = 650;
-const ACTIVE_RADIUS_MOBILE = 460;
-const REBUILD_MOVE_DIST = 96;
+const ACTIVE_RADIUS_DESKTOP = 620;
+const ACTIVE_RADIUS_MOBILE = 360;
+const REBUILD_MOVE_DIST = 115;
 
 function hash2D(ix: number, iz: number, salt: number): number {
   let h = (ix * 374761393 + iz * 668265263 + salt * 1442695041) | 0;

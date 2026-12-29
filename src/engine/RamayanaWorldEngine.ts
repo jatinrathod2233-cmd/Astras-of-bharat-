@@ -1370,7 +1370,7 @@ export class RamayanaWorldEngine {
     uTime: { value: number };
     uDaylight: { value: number };
   } | null = null;
-  private sharedWaterMat: THREE.MeshPhysicalMaterial | null = null;
+  private sharedWaterMat: THREE.MeshStandardMaterial | null = null;
   private sharedWaterfallMat: THREE.ShaderMaterial | null = null;
   private infiniteTerrain: InfiniteTerrainStreamer | null = null;
   private infiniteRiver: InfiniteRiverSystem | null = null;
@@ -1686,7 +1686,9 @@ export class RamayanaWorldEngine {
     this.scene.add(this.volcanoGlowLight);
 
     // Dynamic Starlight + Pooled Street Lamp, Torch & Mountain Practical PointLights for Exclusive Night Illumination
-    for (let i = 0; i < 8; i++) {
+    // Fewer lights = dramatically faster PBR fragment shader on EVERY pixel on ALL phones!
+    const maxPooledNightLights = this.hardwareEnvelope.isMobile ? 2 : 4;
+    for (let i = 0; i < maxPooledNightLights; i++) {
       const lp = new THREE.PointLight(0xff9b38, 0, 38, 1.25);
       this.scene.add(lp);
       this.nightLampLights.push(lp);
@@ -4232,18 +4234,13 @@ export class RamayanaWorldEngine {
     this.addToranaArch(2080, 0, Math.PI / 2);
 
     // 3. Sculpted 20-Foot Deep Meandering Sarayu River Water Ribbon (chunked into 7 seamless frustum-culled ribbons)
-    const waterMat = new THREE.MeshPhysicalMaterial({
+    const waterMat = new THREE.MeshStandardMaterial({
       map: textures.water,
       normalMap: textures.waterNormal,
       normalScale: new THREE.Vector2(0.95, 0.95),
       color: 0x4cc7d8,
       roughness: 0.08,
       metalness: 0.04,
-      ior: 1.333,
-      reflectivity: 0.72,
-      specularIntensity: 0.85,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.06,
       envMapIntensity: 1.15,
       transparent: true,
       opacity: 0.40,
@@ -14577,7 +14574,16 @@ export class RamayanaWorldEngine {
       const phase = typeof isl.userData.phase === 'number' ? isl.userData.phase : i;
       isl.position.y = baseY + Math.sin(elapsed * 0.65 + phase) * 1.1;
     }
-    this.hanumanSanctuary?.update(elapsed);
+    if (
+      this.hanumanSanctuary &&
+      (this.playerY > 80 ||
+        Math.hypot(
+          this.playerX - GROUND_ASCENSION_PAD.x,
+          this.playerZ - GROUND_ASCENSION_PAD.z
+        ) < 120)
+    ) {
+      this.hanumanSanctuary.update(elapsed);
+    }
 
     // Effortless Lotus Ascension Pad portal between Ayodhya plains & the 2 km Hanuman Sky Island
     const nowPadMs = performance.now();
@@ -18578,7 +18584,7 @@ export class RamayanaWorldEngine {
 
   private stepVolcanicAtmosphere(dt: number): void {
     const camDistToVolcano = this.camera.position.x - DEMON_ZONE_MIN_X;
-    this.volcanoGlowLight.visible = camDistToVolcano >= -420;
+    this.volcanoGlowLight.intensity = camDistToVolcano >= -420 ? 3.6 : 0;
     if (camDistToVolcano < -750 || (this.volcanicBombMesh && this.volcanicSmokeMesh && !this.volcanicBombMesh.visible && !this.volcanicSmokeMesh.visible)) {
       return;
     }
@@ -19093,7 +19099,6 @@ export class RamayanaWorldEngine {
         this.nightLampLights[i].intensity = 0;
       }
       this.torchShadowLight.intensity = 0;
-      this.torchShadowLight.castShadow = false;
       return;
     }
 
@@ -19147,21 +19152,18 @@ export class RamayanaWorldEngine {
       light.position.set(anchor.x, anchor.y + 0.35, anchor.z);
       light.intensity = 18.5 * nightGlow * flicker * distFade;
       if (i === 0) {
-        if (profile.torchShadowEnabled && !this.isSoftwareGl) {
+        if (profile.torchShadowEnabled && !this.isSoftwareGl && !this.hardwareEnvelope.isMobile) {
           this.torchShadowLight.color.setHex(anchor.colorHex);
           this.torchShadowLight.position.set(anchor.x, anchor.y + 0.45, anchor.z);
           this.torchShadowLight.target.position.set(anchor.x, anchor.y - 4.0, anchor.z + 0.25);
           this.torchShadowLight.intensity = 24.0 * nightGlow * flicker * distFade;
-          this.torchShadowLight.castShadow = true;
         } else {
           this.torchShadowLight.intensity = 0;
-          this.torchShadowLight.castShadow = false;
         }
       }
     }
     if (bestCount === 0) {
       this.torchShadowLight.intensity = 0;
-      this.torchShadowLight.castShadow = false;
     }
   }
 
@@ -20560,15 +20562,16 @@ export class RamayanaWorldEngine {
         !this.isSoftwareGl &&
         this.renderer.shadowMap.enabled
       ) {
+        const isMob = this.hardwareEnvelope.isMobile;
         const sCadence =
           profile.tier === 'EXTREME'
-            ? 1
+            ? isMob ? 3 : 1
             : profile.tier === 'ULTRA'
-            ? 2
+            ? isMob ? 4 : 2
             : profile.tier === 'HIGH'
-            ? 3
+            ? isMob ? 5 : 3
             : profile.tier === 'MEDIUM'
-            ? 4
+            ? isMob ? 6 : 4
             : 6;
         this.shadowFrameCounter = (this.shadowFrameCounter + 1) | 0;
         if (this.shadowFrameCounter % sCadence === 0) {
@@ -20576,12 +20579,13 @@ export class RamayanaWorldEngine {
         }
       }
 
-      // Real-time planar river reflection ONLY when within 240m of Sarayu River (saves full second scene pass elsewhere!)
+      // Real-time planar river reflection ONLY on desktop within 240m of Sarayu River (skips costly 2nd scene pass on ALL phones!)
       const distToRiverX = Math.abs(this.playerX - riverCenterX(this.playerZ));
       const nearRiverForRefl =
         distToRiverX < 240 && this.playerZ > -245 && this.playerZ < 2215;
       if (
         !this.isSoftwareGl &&
+        !this.hardwareEnvelope.isMobile &&
         this.planarWaterRefl &&
         this.waterShaderUniforms &&
         this.cameraSubmerged < 0.08 &&

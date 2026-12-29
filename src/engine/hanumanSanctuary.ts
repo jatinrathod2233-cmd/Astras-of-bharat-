@@ -358,13 +358,12 @@ export function createHanumanSkySanctuary(
     roughness: 0.68,
     metalness: 0.06,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     color: 0xf4c54e,
     roughness: 0.22,
     metalness: 0.92,
-    clearcoat: 0.4,
     envMapIntensity: 1.35,
   });
   const darkTeakMat = new THREE.MeshStandardMaterial({
@@ -382,23 +381,19 @@ export function createHanumanSkySanctuary(
     metalness: 0.03,
     flatShading: true,
   });
-  const saffronSilkMat = new THREE.MeshPhysicalMaterial({
+  const saffronSilkMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: 0xea580c,
     roughness: 0.56,
     metalness: 0.1,
-    sheen: 0.8,
-    sheenColor: new THREE.Color(0xffd268),
   });
-  const crimsonVelvetMat = new THREE.MeshPhysicalMaterial({
+  const crimsonVelvetMat = new THREE.MeshStandardMaterial({
     map: textures.velvetCurtain,
     normalMap: textures.velvetCurtainNormal,
     color: 0x8b111d,
     roughness: 0.62,
     metalness: 0.08,
-    sheen: 0.92,
-    sheenColor: new THREE.Color(0xff6b6b),
     side: THREE.DoubleSide,
   });
   const glowLampMat = new THREE.MeshStandardMaterial({
@@ -650,14 +645,12 @@ export function createHanumanSkySanctuary(
   // Rotate so the seated statue faces West (-X) toward arriving visitors on the promenade!
   hGroup.rotation.y = -Math.PI / 2;
 
-  const skinBronzeMat = new THREE.MeshPhysicalMaterial({
+  const skinBronzeMat = new THREE.MeshStandardMaterial({
     map: textures.humanSkin,
     normalMap: textures.humanSkinNormal,
     color: 0xe2975c,
     roughness: 0.42,
     metalness: 0.08,
-    sheen: 0.45,
-    sheenColor: new THREE.Color(0xffcfa0),
     emissive: 0x3b1804,
     emissiveIntensity: 0.14,
   });
@@ -1197,12 +1190,10 @@ export function createHanumanSkySanctuary(
   bed.add(bedGoldTrim);
 
   // Thick plush quilted ivory mattress (top at y = 2.45m above castle floor!)
-  const mattressMat = new THREE.MeshPhysicalMaterial({
+  const mattressMat = new THREE.MeshStandardMaterial({
     color: 0xfbf4e4,
     roughness: 0.78,
     metalness: 0.02,
-    sheen: 0.65,
-    sheenColor: new THREE.Color(0xffffff),
   });
   const mattress = new THREE.Mesh(new THREE.BoxGeometry(17.8, 1.05, 13.8), mattressMat);
   mattress.position.y = 2.15;
@@ -1218,11 +1209,9 @@ export function createHanumanSkySanctuary(
   bed.add(duvetFold);
 
   // 4 Giant Plush Royal Silk Pillows + 2 Long Cylindrical Velvet Bolsters (Masand)
-  const pillowMat = new THREE.MeshPhysicalMaterial({
+  const pillowMat = new THREE.MeshStandardMaterial({
     color: 0xfff8eb,
     roughness: 0.62,
-    sheen: 0.85,
-    sheenColor: new THREE.Color(0xffe29e),
   });
   [-4.4, -1.5, 1.5, 4.4].forEach((pz, i) => {
     const pil = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.95, 2.6), i % 2 === 0 ? pillowMat : goldMat);

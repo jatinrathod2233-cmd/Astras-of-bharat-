@@ -1008,8 +1008,10 @@ export function buildAdivasiVillageSystem(isMobile = false): AdivasiVillageSyste
       const dist = Math.hypot(playerX - cx, playerZ - cz);
       const visible = dist < 380;
       detailGroup.visible = visible;
-      fireLight.visible = visible;
-      if (!visible) return;
+      if (!visible) {
+        fireLight.intensity = 0;
+        return;
+      }
 
       // Animate central community hearth flames
       const flick = 0.88 + Math.sin(elapsed * 12) * 0.14;

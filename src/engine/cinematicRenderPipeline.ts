@@ -1459,12 +1459,10 @@ export function createDenseWorldInstancing(
 
   // 1. GPU-Instanced Floating Lotus Pads & High-Poly Lotus Blooms on Sarayu River Edges
   const padGeo = new THREE.CylinderGeometry(0.46, 0.42, 0.04, 24, 1, false, 0.25, Math.PI * 1.88);
-  const padMat = new THREE.MeshPhysicalMaterial({
+  const padMat = new THREE.MeshStandardMaterial({
     color: 0x3b8c3e,
     roughness: 0.42,
     metalness: 0.02,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.24,
   });
   padMat.onBeforeCompile = (shader) => {
     shader.uniforms.uLotusTime = uTime;
@@ -1491,12 +1489,10 @@ export function createDenseWorldInstancing(
     new THREE.Vector2(0.0, 0.12),
   ];
   const bloomGeo = new THREE.LatheGeometry(lotusProfile, 28);
-  const bloomMat = new THREE.MeshPhysicalMaterial({
+  const bloomMat = new THREE.MeshStandardMaterial({
     color: 0xffa8c8,
     roughness: 0.38,
     metalness: 0.0,
-    sheen: 0.65,
-    sheenColor: new THREE.Color(0xffe6f2),
     emissive: new THREE.Color(0xff98c4),
     emissiveIntensity: 0.14,
   });
@@ -1784,40 +1780,34 @@ export function createHighPolyTempleBeacons(
   const orbGeo = new THREE.SphereGeometry(0.42, 36, 28);
   const haloGeo = new THREE.TorusGeometry(0.62, 0.04, 14, 48);
 
-  const stoneMat = new THREE.MeshPhysicalMaterial({
+  const stoneMat = new THREE.MeshStandardMaterial({
     map: config.sandstoneMap ?? null,
     normalMap: config.sandstoneNormal ?? null,
     normalScale: new THREE.Vector2(0.65, 0.65),
     color: 0xe9cfa0,
     roughness: 0.56,
     metalness: 0.05,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.48,
     emissive: new THREE.Color(0xffad42),
     emissiveMap: config.emissiveMaps.templeJaliEmissive,
     emissiveIntensity: 0.12,
   });
 
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: config.armorMetal ?? null,
     normalMap: config.armorNormal ?? null,
     color: 0xf4c552,
     roughness: 0.18,
     metalness: 0.94,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.16,
     envMapIntensity: 1.45,
   });
 
-  const orbMat = new THREE.MeshPhysicalMaterial({
+  const orbMat = new THREE.MeshStandardMaterial({
     color: 0xffefc0,
     emissive: new THREE.Color(0xff9e2c),
     emissiveMap: config.emissiveMaps.lanternGlowEmissive,
     emissiveIntensity: 1.25,
     roughness: 0.12,
     metalness: 0.1,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
   });
 
   const rings: THREE.Mesh[] = [];

@@ -266,85 +266,17 @@ export class DynamicAssetScaler {
     }
 
     const std = mat as THREE.MeshPhysicalMaterial;
-    const prevHasNormal = Boolean(std.normalMap);
-    const prevHasRough = Boolean(std.roughnessMap);
-    const prevHasMetal = Boolean(std.metalnessMap);
-    const prevHasAo = Boolean(std.aoMap);
-    const prevHasBump = Boolean(std.bumpMap);
-    const prevHasClearcoat =
-      typeof std.clearcoat === 'number' && std.clearcoat > 0;
-    const prevHasSheen = typeof std.sheen === 'number' && std.sheen > 0;
-    const prevHasAniso =
-      typeof std.anisotropy === 'number' && std.anisotropy > 0;
 
     if (level === 'FULL') {
-      std.normalMap = orig.normalMap;
-      std.roughnessMap = orig.roughnessMap;
-      std.metalnessMap = orig.metalnessMap;
-      std.aoMap = orig.aoMap;
-      std.aoMapIntensity = orig.aoMapIntensity;
-      std.bumpMap = orig.bumpMap;
-      std.bumpScale = orig.bumpScale;
-      if (std.isMeshPhysicalMaterial) {
-        std.clearcoat = orig.clearcoat;
-        std.sheen = orig.sheen;
-        std.anisotropy = orig.anisotropy;
-      }
       std.envMapIntensity = orig.envMapIntensity;
     } else if (level === 'BALANCED') {
-      std.normalMap = orig.normalMap;
-      std.roughnessMap = null;
-      std.metalnessMap = null;
-      std.aoMap = null;
-      std.bumpMap = null;
-      if (std.isMeshPhysicalMaterial) {
-        std.clearcoat = 0;
-        std.sheen = 0;
-        std.anisotropy = orig.anisotropy;
-      }
-      std.envMapIntensity = Math.max(0.45, orig.envMapIntensity * 0.85);
+      std.envMapIntensity = Math.max(0.45, orig.envMapIntensity * 0.82);
     } else {
-      // FAST: strip tangent-space normal/roughness/metalness/ao/bump lookups & physical lobes
-      std.normalMap = null;
-      std.roughnessMap = null;
-      std.metalnessMap = null;
-      std.aoMap = null;
-      std.bumpMap = null;
-      if (std.isMeshPhysicalMaterial) {
-        std.clearcoat = 0;
-        std.sheen = 0;
-        std.anisotropy = 0;
-      }
-      std.envMapIntensity = Math.max(0.25, orig.envMapIntensity * 0.42);
+      std.envMapIntensity = Math.max(0.25, orig.envMapIntensity * 0.45);
     }
 
     this.appliedLevels.set(mat, level);
-
-    const nextHasNormal = Boolean(std.normalMap);
-    const nextHasRough = Boolean(std.roughnessMap);
-    const nextHasMetal = Boolean(std.metalnessMap);
-    const nextHasAo = Boolean(std.aoMap);
-    const nextHasBump = Boolean(std.bumpMap);
-    const nextHasClearcoat =
-      typeof std.clearcoat === 'number' && std.clearcoat > 0;
-    const nextHasSheen = typeof std.sheen === 'number' && std.sheen > 0;
-    const nextHasAniso =
-      typeof std.anisotropy === 'number' && std.anisotropy > 0;
-
-    const definesChanged =
-      prevHasNormal !== nextHasNormal ||
-      prevHasRough !== nextHasRough ||
-      prevHasMetal !== nextHasMetal ||
-      prevHasAo !== nextHasAo ||
-      prevHasBump !== nextHasBump ||
-      prevHasClearcoat !== nextHasClearcoat ||
-      prevHasSheen !== nextHasSheen ||
-      prevHasAniso !== nextHasAniso;
-
-    if (definesChanged) {
-      std.needsUpdate = true;
-    }
-    return definesChanged;
+    return false;
   }
 
   private getStandaloneTextureBytes(): number {

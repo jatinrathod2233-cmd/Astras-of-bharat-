@@ -353,14 +353,12 @@ export function buildMountainFloraAndCherries(
     [0.05, 1.04, 0.16],
   ];
   const berryGeo = new THREE.SphereGeometry(0.14, 8, 6);
-  const berryMat = new THREE.MeshPhysicalMaterial({
+  const berryMat = new THREE.MeshStandardMaterial({
     color: 0xdc143c,
     emissive: 0x6b0416,
     emissiveIntensity: 0.55,
     roughness: 0.14,
     metalness: 0.06,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.08,
   });
   const berryInst = new THREE.InstancedMesh(
     berryGeo,
