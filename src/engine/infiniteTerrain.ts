@@ -393,7 +393,7 @@ export function buildInfiniteTerrainStreamer(
       for (let dx = -halfCount; dx <= halfCount; dx++) {
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
         mesh.receiveShadow = !isOuterRing;
-        mesh.frustumCulled = false; // Horizon continuity: never vanish at oblique sky/flight angles
+        mesh.frustumCulled = true; // Bounding sphere covers chunk + skirt; cull chunks behind camera for 60 FPS
         mesh.renderOrder = isOuterRing ? -2 : -1;
         group.add(mesh);
         tiles.push({ mesh, gridX: dx, gridZ: dz, dirty: true });

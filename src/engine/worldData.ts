@@ -23,6 +23,14 @@ export const RISHI_VILLAGE_CENTER_Z = 1150;
 export const RISHI_VILLAGE_RADIUS = 115;
 export const RISHI_MESSENGER_AYODHYA_POS = { x: 16, z: 34 };
 
+// 20-House Adivasi Gram (Tribal Heritage Village) in the lush green valley west-southwest of Tapovan
+export const ADIVASI_VILLAGE_CENTER_X = 960;
+export const ADIVASI_VILLAGE_CENTER_Z = 1480;
+export const ADIVASI_VILLAGE_RADIUS = 105;
+
+// 30 km circular sacred banyan & fruit orchard world ring radius (meters)
+export const ORCHARD_30KM_RADIUS = 30000;
+
 /**
  * Returns 1 inside the fixed Demon Village volcanic core, blending smoothly to 0
  * outside DEMON_VILLAGE_BLEND_RADIUS so all surrounding lands remain normal green plains.
@@ -665,6 +673,13 @@ export function groundHeightAt(x: number, z: number, carveUnderBridges = false):
   );
   const rishiPadMask = smoothstep(82, 132, rishiDist);
 
+  // Level verdant meadow plateau for the 20-house Adivasi Village
+  const adivasiDist = Math.hypot(
+    x - ADIVASI_VILLAGE_CENTER_X,
+    z - ADIVASI_VILLAGE_CENTER_Z
+  );
+  const adivasiPadMask = smoothstep(82, 138, adivasiDist);
+
   const roadFlatness = Math.min(
     centerSanctuaryMask,
     inPalaceComplexMask,
@@ -675,7 +690,8 @@ export function groundHeightAt(x: number, z: number, carveUnderBridges = false):
     demonPlazaMask,
     frontierMask,
     banyanPadMask,
-    rishiPadMask
+    rishiPadMask,
+    adivasiPadMask
   );
 
   // Calm gentle rolling meadow plains (eliminates harsh 3–4m terrain humps & wall seams)
@@ -1616,6 +1632,14 @@ export function getDistrictName(x: number, z: number): {
     return {
       id: 'PANCHAVATI_GROVE',
       label: 'Rishi Ashram (Tapovan)',
+    };
+  }
+  if (
+    Math.hypot(x - ADIVASI_VILLAGE_CENTER_X, z - ADIVASI_VILLAGE_CENTER_Z) <= 145
+  ) {
+    return {
+      id: 'PANCHAVATI_GROVE',
+      label: 'Adivasi Gram (20 Huts)',
     };
   }
   if (isInsideDemonVillage(x, z)) {

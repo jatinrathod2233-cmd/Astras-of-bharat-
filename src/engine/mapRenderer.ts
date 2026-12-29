@@ -16,6 +16,8 @@ import {
   isInsideDemonVillage,
   PALACE_CORE_POS,
   PAVED_ROADS,
+  ADIVASI_VILLAGE_CENTER_X,
+  ADIVASI_VILLAGE_CENTER_Z,
   RISHI_VILLAGE_CENTER_X,
   RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
@@ -857,6 +859,7 @@ export function getCachedAtlasBaseLayer(
     drawRegionLabel('Royal Highway · 2.5 km', 1240, -56, 12, 'rgba(248, 224, 158, 0.64)');
     drawRegionLabel('Hanuman Sky Island (175m↑)', HANUMAN_ISLAND_SPEC.centerX, HANUMAN_ISLAND_SPEC.centerZ + 178, 11, 'rgba(186, 230, 253, 0.88)');
     drawRegionLabel('Tapovan · Rishi Ashram', RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z + 135, 13, 'rgba(167, 243, 208, 0.88)');
+    drawRegionLabel('Adivasi Gram (20 Huts)', ADIVASI_VILLAGE_CENTER_X, ADIVASI_VILLAGE_CENTER_Z + 125, 12, 'rgba(253, 214, 138, 0.9)');
     drawRegionLabel('Sarayu Nadi', riverCenterX(620) + 135, 620, 12, 'rgba(186, 230, 253, 0.82)', -0.24);
     drawRegionLabel('Ashlands', 2660, 250, 13, 'rgba(253, 186, 158, 0.56)');
   } else if (mode === 'AYODHYA') {

@@ -398,7 +398,7 @@ function buildGiantBanyanTree(
     buttress.position.set(bxLocal, localButtressY + 2.0 * s, bzLocal);
     buttress.rotation.z = Math.cos(ang) * 0.44;
     buttress.rotation.x = -Math.sin(ang) * 0.44;
-    buttress.castShadow = true;
+    buttress.castShadow = false;
     buttress.receiveShadow = true;
     g.add(buttress);
 
@@ -489,7 +489,7 @@ function buildGiantBanyanTree(
       new THREE.TubeGeometry(forkCurve, 7, 0.36 * s, 7, false),
       barkMat
     );
-    forkMesh.castShadow = true;
+    forkMesh.castShadow = false;
     g.add(forkMesh);
 
     // 2–3 thick grounded structural aerial prop roots anchored flush into terrain
@@ -517,7 +517,7 @@ function buildGiantBanyanTree(
       );
       propRoot.rotation.z = (rng() - 0.5) * 0.055;
       propRoot.rotation.x = (rng() - 0.5) * 0.055;
-      propRoot.castShadow = true;
+      propRoot.castShadow = false;
       propRoot.receiveShadow = true;
       g.add(propRoot);
 
@@ -750,7 +750,7 @@ function createMonkeyMesh(
   body.add(head);
 
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), furMat);
-  skull.castShadow = true;
+  skull.castShadow = false;
   head.add(skull);
 
   const faceMask = new THREE.Mesh(new THREE.SphereGeometry(0.102, 8, 8), faceMat);
@@ -785,7 +785,7 @@ function createMonkeyMesh(
     pivot.add(ball);
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.8, len, 7), furMat);
     seg.position.y = -len * 0.5;
-    seg.castShadow = true;
+    seg.castShadow = false;
     pivot.add(seg);
     const paw = new THREE.Mesh(new THREE.SphereGeometry(r * 0.92, 7, 6), faceMat);
     paw.position.set(0, -len, 0.025);
@@ -866,7 +866,7 @@ function createChimpMesh(
 
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.185, 10, 8), furMat);
   skull.scale.set(0.96, 1.02, 1.06);
-  skull.castShadow = true;
+  skull.castShadow = false;
   head.add(skull);
 
   const face = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), skinMat);
@@ -907,7 +907,7 @@ function createChimpMesh(
     pivot.add(shBall);
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.64, 8), furMat);
     seg.position.y = -0.32;
-    seg.castShadow = true;
+    seg.castShadow = false;
     pivot.add(seg);
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.12), skinMat);
     hand.position.set(0, -0.66, 0.02);
@@ -922,7 +922,7 @@ function createChimpMesh(
     pivot.add(hipBall);
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.06, 0.44, 8), furMat);
     seg.position.y = -0.22;
-    seg.castShadow = true;
+    seg.castShadow = false;
     pivot.add(seg);
     const foot = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.15), skinMat);
     foot.position.set(0, -0.46, 0.04);

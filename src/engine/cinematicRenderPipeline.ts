@@ -1694,7 +1694,7 @@ export function createDenseWorldInstancing(
   });
   const cobbleCount = 160;
   const cobbleInst = new THREE.InstancedMesh(cobbleGeo, cobbleMat, cobbleCount);
-  cobbleInst.castShadow = true;
+  cobbleInst.castShadow = false;
   cobbleInst.receiveShadow = true;
   for (let i = 0; i < cobbleCount; i++) {
     const wz = -148 + rand() * 340;

@@ -12,6 +12,8 @@ import {
   groundHeightAt,
   PALACE_CORE_POS,
   PAVED_ROADS,
+  ADIVASI_VILLAGE_CENTER_X,
+  ADIVASI_VILLAGE_CENTER_Z,
   RISHI_VILLAGE_CENTER_X,
   RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
@@ -328,6 +330,26 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
         drawDotFootprint(st.x, st.z, st.kind === 'CITADEL' ? 14 : 5, st.kind === 'CITADEL' ? 12 : 4.5, '#5C1E26', '#FB7185');
       }
 
+      // Adivasi Gram (20 Huts) amber ring & central hearth dot
+      if (
+        Math.abs(ADIVASI_VILLAGE_CENTER_X - playerX) <= worldHalfSpan + 110 &&
+        Math.abs(ADIVASI_VILLAGE_CENTER_Z - playerZ) <= worldHalfSpan + 110
+      ) {
+        const [ax, ay] = projectRaw(ADIVASI_VILLAGE_CENTER_X, ADIVASI_VILLAGE_CENTER_Z);
+        const r = Math.max(5.0, 56 * SCALE);
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.24)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(ax, ay, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.arc(ax, ay, Math.max(1.8, 4 * SCALE), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Rishi Village (Tapovan) sacred emerald grove, Yagya Kund & Viradha Boss Arena + Burial Pit
       if (
         Math.abs(RISHI_VILLAGE_CENTER_X - playerX) <= worldHalfSpan + 110 &&
@@ -459,6 +481,7 @@ export const MinimapRadar: React.FC<MinimapRadarProps> = React.memo(
       // Edge-ring directional pips for key distant destinations (Tapovan, Demon Village, Sky Island)
       const edgePOIs: [number, number, string][] = [
         [RISHI_VILLAGE_CENTER_X, RISHI_VILLAGE_CENTER_Z, '#34D399'],
+        [ADIVASI_VILLAGE_CENTER_X, ADIVASI_VILLAGE_CENTER_Z, '#F59E0B'],
         [DEMON_VILLAGE_CENTER_X, DEMON_VILLAGE_CENTER_Z, '#FB7185'],
         [HANUMAN_ISLAND_SPEC.centerX, HANUMAN_ISLAND_SPEC.centerZ, '#38BDF8'],
       ];

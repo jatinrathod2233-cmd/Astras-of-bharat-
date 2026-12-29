@@ -182,7 +182,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
   } else if (id === 'BHALA') {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.68, 8), woodMat);
     shaft.position.y = 0.54;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     g.add(shaft);
 
     const butt = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.12, 6), goldMat);
@@ -222,7 +222,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
 
     const bladeLower = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.68, 0.014), steelMat);
     bladeLower.position.y = 0.46;
-    bladeLower.castShadow = true;
+    bladeLower.castShadow = false;
     g.add(bladeLower);
 
     const tip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.26, 4), steelMat);
@@ -232,7 +232,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
   } else if (id === 'PARASHU') {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 1.42, 8), woodMat);
     shaft.position.y = 0.52;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     g.add(shaft);
 
     const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.24, 8), goldMat);
@@ -244,7 +244,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
     axeBody.rotation.z = Math.PI / 2;
     axeBody.rotation.y = Math.PI / 2;
     axeBody.position.set(0.11, 1.08, 0);
-    axeBody.castShadow = true;
+    axeBody.castShadow = false;
     g.add(axeBody);
 
     const edgeAccent = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.03), accentMat);
@@ -257,7 +257,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
   } else if (id === 'TRISHUL') {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 1.48, 8), goldMat);
     shaft.position.y = 0.5;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     g.add(shaft);
 
     const crossbar = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 8, 16, Math.PI), goldMat);
@@ -268,7 +268,7 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
     // Center prong
     const midProng = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.42, 6), accentMat);
     midProng.position.y = 1.44;
-    midProng.castShadow = true;
+    midProng.castShadow = false;
     g.add(midProng);
 
     // Side prongs
@@ -300,13 +300,13 @@ export function createTrainingWeaponMesh(id: TrainingWeaponId, scale = 1.0): THR
     const lowerBlade = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.44, 0.014), steelMat);
     lowerBlade.position.set(0.008, 0.32, 0);
     lowerBlade.rotation.z = -0.06;
-    lowerBlade.castShadow = true;
+    lowerBlade.castShadow = false;
     g.add(lowerBlade);
 
     const upperBlade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.012), steelMat);
     upperBlade.position.set(0.048, 0.72, 0);
     upperBlade.rotation.z = -0.18;
-    upperBlade.castShadow = true;
+    upperBlade.castShadow = false;
     g.add(upperBlade);
   }
 

@@ -227,7 +227,6 @@ function createVendorNpc(clothHex: number, turbanHex: number): {
 
   const baseDhoti = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.78, 10), clothMat);
   baseDhoti.position.y = 0.39;
-  baseDhoti.castShadow = true;
   g.add(baseDhoti);
 
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, 0.56, 10), clothMat);
@@ -308,7 +307,6 @@ function buildShopStall(spec: BazaarShopDef): {
   ]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, h, 8), woodMat);
     post.position.set(px, 0.3 + h * 0.5, pz);
-    post.castShadow = true;
     g.add(post);
   }
 
@@ -320,7 +318,6 @@ function buildShopStall(spec: BazaarShopDef): {
     );
     slat.position.set(-2.1 + i * 0.84, 3.42, 0.05);
     slat.rotation.x = 0.16;
-    slat.castShadow = true;
     g.add(slat);
   }
 
@@ -635,38 +632,40 @@ export function buildBazaarShopsAndSagesSystem(): BazaarShopsAndSagesSystem {
     group,
     circleColliders,
     update(elapsed, playerX, playerY, playerZ) {
-      // Gentle friendly vendor beckoning animation
-      for (const v of vendors) {
-        v.rightArm.rotation.x = -0.35 + Math.sin(elapsed * 2.1 + v.phase) * 0.25;
-        v.leftArm.rotation.x = -0.18 + Math.cos(elapsed * 1.7 + v.phase) * 0.14;
-      }
-
-      // Check closest Bazaar stall within 7.2m for shop interaction prompt
+      // Check closest Bazaar stall within 7.2m for shop interaction prompt & animate only nearby vendors
       let nearShop: BazaarShopDef | null = null;
       let bestShopDist = 7.2;
-      for (const spec of BAZAAR_SHOPS) {
+      for (let i = 0; i < BAZAAR_SHOPS.length; i++) {
+        const spec = BAZAAR_SHOPS[i];
         const d = Math.hypot(playerX - spec.x, playerZ - spec.z);
         if (d < bestShopDist) {
           bestShopDist = d;
           nearShop = spec;
         }
+        if (d < 130 && i < vendors.length) {
+          const v = vendors[i];
+          v.rightArm.rotation.x = -0.35 + Math.sin(elapsed * 2.1 + v.phase) * 0.25;
+          v.leftArm.rotation.x = -0.18 + Math.cos(elapsed * 1.7 + v.phase) * 0.14;
+        }
       }
 
       // Animate meditating Rishimuni sages & compute proximity Vedic mantra chanting volume
       let minSageDist = Infinity;
-      for (const s of sages) {
-        s.torso.rotation.x = Math.sin(elapsed * 1.15 + s.phase) * 0.045;
-        const pulse = 0.88 + Math.sin(elapsed * 2.6 + s.phase) * 0.14;
-        s.aura.scale.setScalar(pulse);
-        (s.aura.material as THREE.MeshBasicMaterial).opacity = 0.34 + 0.16 * Math.sin(elapsed * 2.1 + s.phase);
-        s.flame.scale.set(
-          0.9 + Math.sin(elapsed * 9.5 + s.phase) * 0.14,
-          0.86 + Math.sin(elapsed * 12.2 + s.phase) * 0.22,
-          0.9 + Math.cos(elapsed * 8.4 + s.phase) * 0.14
-        );
-
+      for (let i = 0; i < sages.length; i++) {
+        const s = sages[i];
         const dist = Math.hypot(playerX - s.x, playerY - s.y, playerZ - s.z);
         if (dist < minSageDist) minSageDist = dist;
+        if (dist < 160) {
+          s.torso.rotation.x = Math.sin(elapsed * 1.15 + s.phase) * 0.045;
+          const pulse = 0.88 + Math.sin(elapsed * 2.6 + s.phase) * 0.14;
+          s.aura.scale.setScalar(pulse);
+          (s.aura.material as THREE.MeshBasicMaterial).opacity = 0.34 + 0.16 * Math.sin(elapsed * 2.1 + s.phase);
+          s.flame.scale.set(
+            0.9 + Math.sin(elapsed * 9.5 + s.phase) * 0.14,
+            0.86 + Math.sin(elapsed * 12.2 + s.phase) * 0.22,
+            0.9 + Math.cos(elapsed * 8.4 + s.phase) * 0.14
+          );
+        }
       }
 
       const mantraIntensity =

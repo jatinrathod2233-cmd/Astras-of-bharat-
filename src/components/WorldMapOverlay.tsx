@@ -29,6 +29,8 @@ import {
   HATHI_STABLE_POS,
   PALACE_CORE_POS,
   PAVED_ROADS,
+  ADIVASI_VILLAGE_CENTER_X,
+  ADIVASI_VILLAGE_CENTER_Z,
   RISHI_VILLAGE_CENTER_X,
   RISHI_VILLAGE_CENTER_Z,
   riverCenterX,
@@ -175,6 +177,18 @@ export const WORLD_MAP_LANDMARKS: WorldMapLandmark[] = [
     z: RISHI_VILLAGE_CENTER_Z - 6,
     color: '#34D399',
     defaultZoom: 0.38,
+    isVillage: true,
+  },
+  {
+    id: 'ADIVASI_GRAM',
+    label: 'Adivasi Gram (20 Huts)',
+    subtitle: 'Warli mud village, hearth dance & orchards',
+    keywords: 'adivasi gram tribal warli 20 ghar village dance dhol orchard mango apple banana guava',
+    category: 'VILLAGE',
+    x: ADIVASI_VILLAGE_CENTER_X,
+    z: ADIVASI_VILLAGE_CENTER_Z,
+    color: '#F59E0B',
+    defaultZoom: 0.36,
     isVillage: true,
   },
   {
@@ -787,6 +801,42 @@ export const WorldMapOverlay: React.FC<WorldMapOverlayProps> = ({
       ctx.arc(ax, ay, arenaR, 0, Math.PI * 2);
       ctx.stroke();
       drawRectPlan(VIRADHA_PIT_X, VIRADHA_PIT_Z, 4.5, 3.5, '#29150E', '#F97316', 3.5);
+    }
+
+    // Adivasi Gram (20 Curved Warli Houses & Central Hearth Fire)
+    {
+      const [ax, ay] = project(ADIVASI_VILLAGE_CENTER_X, ADIVASI_VILLAGE_CENTER_Z);
+      const vR = Math.max(9, 68 * pxPerM);
+      ctx.fillStyle = 'rgba(217, 119, 6, 0.16)';
+      ctx.beginPath();
+      ctx.arc(ax, ay, vR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(ax, ay, vR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (mpp < 1.3) {
+        for (let i = 0; i < 20; i++) {
+          const isInner = i < 8;
+          const cnt = isInner ? 8 : 12;
+          const idx = isInner ? i : i - 8;
+          const ang = (idx / cnt) * Math.PI * 2 + (isInner ? 0.18 : 0.42);
+          const rad = isInner ? 28.5 : 51 + (idx % 2) * 8.5;
+          drawRectPlan(
+            ADIVASI_VILLAGE_CENTER_X + Math.cos(ang) * rad,
+            ADIVASI_VILLAGE_CENTER_Z + Math.sin(ang) * rad,
+            3.6,
+            3.6,
+            '#9C5634',
+            '#FDE68A',
+            3.2
+          );
+        }
+        drawRectPlan(ADIVASI_VILLAGE_CENTER_X, ADIVASI_VILLAGE_CENTER_Z, 3.6, 3.6, '#EA580C', '#FEF08A', 4);
+      }
     }
 
     // Hanuman 2 km Floating Sky Island

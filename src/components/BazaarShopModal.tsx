@@ -64,7 +64,7 @@ export const BazaarShopModal: React.FC<BazaarShopModalProps> = ({
       onTouchStart={halt}
       onTouchEnd={halt}
       onWheel={halt}
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#06090F]/75 backdrop-blur-sm p-4"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#06090F]/88 p-4"
     >
       <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-xl border border-amber-300/50 bg-[#0F141E] shadow-2xl">
         {/* Header */}

@@ -168,7 +168,7 @@ function createSculptedHeadMesh(
     headGeo.scale(0.95, 1.0, 1.08);
   }
   const skull = new THREE.Mesh(headGeo, skinMat);
-  skull.castShadow = true;
+  skull.castShadow = false;
   skull.receiveShadow = true;
   headGroup.add(skull);
 
@@ -193,7 +193,7 @@ function createSculptedHeadMesh(
     const mandible = new THREE.Mesh(jawGeo, skinMat);
     mandible.position.set(0, -0.018, 0.008);
     mandible.rotation.x = 0.09;
-    mandible.castShadow = true;
+    mandible.castShadow = false;
     mandible.receiveShadow = true;
     headGroup.add(mandible);
 
@@ -203,7 +203,7 @@ function createSculptedHeadMesh(
       skinMat
     );
     chin.position.set(0, -0.138, 0.134);
-    chin.castShadow = true;
+    chin.castShadow = false;
     chin.receiveShadow = true;
     headGroup.add(chin);
 
@@ -213,7 +213,7 @@ function createSculptedHeadMesh(
       skinMat
     );
     browRidge.position.set(0, 0.052, 0.126);
-    browRidge.castShadow = true;
+    browRidge.castShadow = false;
     headGroup.add(browRidge);
 
     [-1, 1].forEach((side) => {
@@ -224,7 +224,7 @@ function createSculptedHeadMesh(
       cheek.position.set(side * 0.083, -0.014, 0.116);
       cheek.rotation.y = side * 0.32;
       cheek.rotation.z = -side * 0.2;
-      cheek.castShadow = true;
+      cheek.castShadow = false;
       cheek.receiveShadow = true;
       headGroup.add(cheek);
     });
@@ -236,7 +236,7 @@ function createSculptedHeadMesh(
     );
     noseBridge.position.set(0, 0.013, 0.149);
     noseBridge.rotation.x = -0.22;
-    noseBridge.castShadow = true;
+    noseBridge.castShadow = false;
     headGroup.add(noseBridge);
 
     const noseTip = new THREE.Mesh(
@@ -245,7 +245,7 @@ function createSculptedHeadMesh(
     );
     noseTip.scale.set(0.92, 0.8, 1.15);
     noseTip.position.set(0, -0.022, 0.161);
-    noseTip.castShadow = true;
+    noseTip.castShadow = false;
     headGroup.add(noseTip);
 
     [-1, 1].forEach((side) => {
@@ -316,7 +316,7 @@ export function createDetailedHand(
     skinMat
   );
   palm.position.set(0, -0.042, 0);
-  palm.castShadow = true;
+  palm.castShadow = false;
   handGroup.add(palm);
 
   // Opposable Thumb (2 articulated segments on inner/anterior edge)
@@ -358,7 +358,7 @@ export function createDetailedHand(
       skinMat
     );
     phalanx1.position.y = -f.len1 * 0.5;
-    phalanx1.castShadow = true;
+    phalanx1.castShadow = false;
     fPivot.add(phalanx1);
 
     const phalanx2 = new THREE.Mesh(
@@ -390,7 +390,7 @@ function createDetailedFoot(
     leatherMat
   );
   sole.position.set(0, -0.01, 0.055);
-  sole.castShadow = true;
+  sole.castShadow = false;
   footGroup.add(sole);
 
   // Midfoot Instep Strap
@@ -407,7 +407,7 @@ function createDetailedFoot(
     skinMat
   );
   heel.position.set(0, 0.028, -0.015);
-  heel.castShadow = true;
+  heel.castShadow = false;
   footGroup.add(heel);
 
   const forefoot = new THREE.Mesh(
@@ -415,7 +415,7 @@ function createDetailedFoot(
     skinMat
   );
   forefoot.position.set(0, 0.021, 0.068);
-  forefoot.castShadow = true;
+  forefoot.castShadow = false;
   footGroup.add(forefoot);
 
   // 5 Defined Individual Toes (Hallux Big Toe medially -> Pinky Toe laterally)
@@ -435,7 +435,7 @@ function createDetailedFoot(
     toe.rotation.x = Math.PI / 2;
     // Medial is +x for left leg (xOffset < 0) and -x for right leg (xOffset > 0)
     toe.position.set(-sideSign * t.offsetMedial, 0.014, t.z);
-    toe.castShadow = true;
+    toe.castShadow = false;
     footGroup.add(toe);
   });
 
@@ -836,7 +836,7 @@ function createRamDetailedHand(
     6
   );
   const palm = new THREE.Mesh(palmGeo, skinMat);
-  palm.castShadow = true;
+  palm.castShadow = false;
   handGroup.add(palm);
 
   // Opposable Thumb (2 articulated phalanges on inner/anterior edge)
@@ -878,7 +878,7 @@ function createRamDetailedHand(
       skinMat
     );
     phalanx1.position.y = -f.len1 * 0.5;
-    phalanx1.castShadow = true;
+    phalanx1.castShadow = false;
     fPivot.add(phalanx1);
 
     const phalanx2 = new THREE.Mesh(
@@ -923,7 +923,7 @@ function createRamDetailedFoot(
   soleGeo.rotateX(Math.PI / 2);
   const sole = new THREE.Mesh(soleGeo, leatherMat);
   sole.position.set(0, -0.003, 0);
-  sole.castShadow = true;
+  sole.castShadow = false;
   footGroup.add(sole);
 
   // Midfoot Instep Gold Strap
@@ -942,7 +942,7 @@ function createRamDetailedFoot(
   heel.rotation.x = Math.PI / 2;
   heel.scale.set(0.95, 0.85, 1.0);
   heel.position.set(0, 0.024, -0.012);
-  heel.castShadow = true;
+  heel.castShadow = false;
   footGroup.add(heel);
 
   const forefoot = new THREE.Mesh(
@@ -952,7 +952,7 @@ function createRamDetailedFoot(
   forefoot.rotation.x = Math.PI / 2;
   forefoot.scale.set(1.04, 0.62, 1.0);
   forefoot.position.set(0, 0.018, 0.065);
-  forefoot.castShadow = true;
+  forefoot.castShadow = false;
   footGroup.add(forefoot);
 
   // 5 Defined Individual Toes (Hallux medially -> Pinky toe laterally)
@@ -971,7 +971,7 @@ function createRamDetailedFoot(
     );
     toe.rotation.x = Math.PI / 2;
     toe.position.set(-sideSign * t.offsetMedial, 0.012, t.z);
-    toe.castShadow = true;
+    toe.castShadow = false;
     footGroup.add(toe);
   });
 
@@ -990,22 +990,15 @@ interface LifelikeSkinOptions {
 function createLifelikeHumanSkinMaterial(
   textures: ProceduralTextures,
   opts: LifelikeSkinOptions
-): THREE.MeshPhysicalMaterial {
+): THREE.MeshStandardMaterial {
   const nScale = opts.normalScale ?? 0.14;
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     map: textures.humanSkin,
     normalMap: textures.humanSkinNormal,
     normalScale: new THREE.Vector2(nScale, nScale),
     color: opts.colorHex,
     roughness: opts.roughness,
     metalness: 0.0,
-    ior: 1.4,
-    specularIntensity: 0.4,
-    clearcoat: 0.05,
-    clearcoatRoughness: 0.56,
-    sheen: 0.24,
-    sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(opts.sheenHex),
     flatShading: false,
   });
   mat.userData.lifelikeSkin = true;
@@ -1037,18 +1030,13 @@ export function createLordRamModel(
   const root = new THREE.Group();
 
   // Grounded realistic PBR Shyam Varna (rich dark-blue) skin with silky sheen & soft sky grazing rim lighting
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     map: textures.royalSkin,
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.16, 0.16),
     color: 0xffffff,
     roughness: 0.44,
     metalness: 0.02,
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.52,
-    sheen: 0.34,
-    sheenRoughness: 0.52,
-    sheenColor: new THREE.Color(0x6c9cff),
   });
   skinMat.customProgramCacheKey = () => 'lord-ram-skin-v2';
   skinMat.onBeforeCompile = (shader) => {
@@ -1063,20 +1051,15 @@ export function createLordRamModel(
     );
   };
 
-  const dhotiMat = new THREE.MeshPhysicalMaterial({
+  const dhotiMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     normalScale: new THREE.Vector2(0.65, 0.65),
     roughnessMap: textures.silkRoughness,
     roughness: 0.72,
     metalness: 0.12,
-    ior: 1.48,
-    specularIntensity: 0.45,
-    sheen: 0.68,
-    sheenRoughness: 0.45,
-    sheenColor: new THREE.Color(0xffe18a),
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
@@ -1085,99 +1068,66 @@ export function createLordRamModel(
     color: 0xf0c250,
     roughness: 0.24,
     metalness: 0.95,
-    ior: 1.66,
-    specularIntensity: 1.0,
-    anisotropy: 0.72,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.16,
     envMapIntensity: 1.38,
   });
-  const leatherMat = new THREE.MeshPhysicalMaterial({
+  const leatherMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
     normalMap: textures.barkNormal,
     color: 0x5c3822,
     roughness: 0.76,
     metalness: 0.04,
-    ior: 1.5,
-    specularIntensity: 0.45,
   });
-  const rubyMat = new THREE.MeshPhysicalMaterial({
+  const rubyMat = new THREE.MeshStandardMaterial({
     color: 0xd61c3a,
     emissive: 0x450610,
     emissiveIntensity: 0.25,
     roughness: 0.1,
     metalness: 0.12,
-    ior: 1.77,
-    specularIntensity: 1.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
   });
-  const emeraldMat = new THREE.MeshPhysicalMaterial({
+  const emeraldMat = new THREE.MeshStandardMaterial({
     color: 0x1b7a4e,
     roughness: 0.12,
     metalness: 0.12,
-    ior: 1.58,
-    specularIntensity: 1.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
   });
-  const hairMat = new THREE.MeshPhysicalMaterial({
+  const hairMat = new THREE.MeshStandardMaterial({
     color: 0x11131a,
     roughness: 0.42,
     metalness: 0.08,
-    sheen: 0.35,
-    sheenRoughness: 0.5,
-    sheenColor: new THREE.Color(0x637399),
   });
-  const sashMat = new THREE.MeshPhysicalMaterial({
+  const sashMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: 0xb83524,
     roughness: 0.68,
     metalness: 0.08,
-    ior: 1.48,
-    sheen: 0.6,
-    sheenColor: new THREE.Color(0xffaa66),
   });
-  const eyeWhiteMat = new THREE.MeshPhysicalMaterial({
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf5f2eb,
     roughness: 0.12,
-    ior: 1.38,
-    clearcoat: 0.95,
   });
-  const irisMat = new THREE.MeshPhysicalMaterial({
+  const irisMat = new THREE.MeshStandardMaterial({
     color: 0x4b2f19,
     roughness: 0.1,
-    ior: 1.4,
-    clearcoat: 1.0,
   });
   const limbalMat = new THREE.MeshStandardMaterial({
     color: 0x1c1410,
     roughness: 0.35,
   });
-  const pupilMat = new THREE.MeshPhysicalMaterial({
+  const pupilMat = new THREE.MeshStandardMaterial({
     color: 0x050508,
     roughness: 0.05,
     metalness: 0.0,
-    ior: 1.52,
-    specularIntensity: 1.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
   });
-  const catchlightMat = new THREE.MeshPhysicalMaterial({
+  const catchlightMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
     emissiveIntensity: 0.85,
     roughness: 0.04,
-    ior: 1.52,
-    clearcoat: 1.0,
   });
-  const lipMat = new THREE.MeshPhysicalMaterial({
+  const lipMat = new THREE.MeshStandardMaterial({
     color: 0x4b3c60,
     roughness: 0.42,
-    sheen: 0.22,
-    sheenColor: new THREE.Color(0x7c86b8),
   });
   const cavityDarkMat = new THREE.MeshStandardMaterial({
     color: 0x181c2c,
@@ -1189,23 +1139,18 @@ export function createLordRamModel(
     emissiveIntensity: 0.14,
     roughness: 0.45,
   });
-  const pearlMat = new THREE.MeshPhysicalMaterial({
+  const pearlMat = new THREE.MeshStandardMaterial({
     color: 0xf7f1e1,
     roughness: 0.18,
     metalness: 0.08,
-    clearcoat: 0.9,
   });
-  const petalWhiteMat = new THREE.MeshPhysicalMaterial({
+  const petalWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xfbf8ee,
     roughness: 0.46,
-    sheen: 0.45,
-    sheenColor: new THREE.Color(0xfff4d4),
   });
-  const lotusPinkMat = new THREE.MeshPhysicalMaterial({
+  const lotusPinkMat = new THREE.MeshStandardMaterial({
     color: 0xe6849c,
     roughness: 0.44,
-    sheen: 0.5,
-    sheenColor: new THREE.Color(0xffc6d6),
   });
   const marigoldMat = new THREE.MeshStandardMaterial({
     color: 0xf09c24,
@@ -1270,7 +1215,7 @@ export function createLordRamModel(
       dhotiMat
     );
     hipSocket.scale.set(0.95, 1.0, 1.0);
-    hipSocket.castShadow = true;
+    hipSocket.castShadow = false;
     legPivot.add(hipSocket);
 
     // Upper Thigh in Royal Pitambara Dhoti Wrap (0 -> -0.31m)
@@ -1286,7 +1231,7 @@ export function createLordRamModel(
       20
     );
     const upperThigh = new THREE.Mesh(thighDhotiGeo, dhotiMat);
-    upperThigh.castShadow = true;
+    upperThigh.castShadow = false;
     upperThigh.receiveShadow = true;
     legPivot.add(upperThigh);
 
@@ -1305,7 +1250,7 @@ export function createLordRamModel(
     );
     const lowerThigh = new THREE.Mesh(lowerThighGeo, skinMat);
     lowerThigh.position.y = -0.27;
-    lowerThigh.castShadow = true;
+    lowerThigh.castShadow = false;
     lowerThigh.receiveShadow = true;
     legPivot.add(lowerThigh);
 
@@ -1321,7 +1266,7 @@ export function createLordRamModel(
     );
     kneeCap.scale.set(0.96, 1.04, 1.08);
     kneeCap.position.set(0, 0, 0.003);
-    kneeCap.castShadow = true;
+    kneeCap.castShadow = false;
     kneeCap.receiveShadow = true;
     kneePivot.add(kneeCap);
 
@@ -1341,7 +1286,7 @@ export function createLordRamModel(
     );
     const shin = new THREE.Mesh(shinGeo, skinMat);
     shin.position.y = 0.015;
-    shin.castShadow = true;
+    shin.castShadow = false;
     shin.receiveShadow = true;
     kneePivot.add(shin);
 
@@ -1403,7 +1348,7 @@ export function createLordRamModel(
   );
   waistWrap.position.y = -0.025;
   waistWrap.scale.set(1.04, 1.0, 0.78);
-  waistWrap.castShadow = true;
+  waistWrap.castShadow = false;
   waistWrap.receiveShadow = true;
   torso.add(waistWrap);
 
@@ -1413,7 +1358,7 @@ export function createLordRamModel(
   centerPleat.scale.set(1.12, 1.0, 0.34);
   centerPleat.position.set(0, 0.02, 0.098);
   centerPleat.rotation.x = -0.045;
-  centerPleat.castShadow = true;
+  centerPleat.castShadow = false;
   torso.add(centerPleat);
 
   // Ornate Crimson-Gold Kamarbandh Waist Sash, Solar-Lotus Buckle & Draped Mekhala Gold Hip Festoons
@@ -1500,7 +1445,7 @@ export function createLordRamModel(
   );
   collar1.rotation.x = Math.PI / 2.25;
   collar1.position.set(0, 0.618, 0.021);
-  collar1.castShadow = true;
+  collar1.castShadow = false;
   torso.add(collar1);
 
   for (let i = -3; i <= 3; i++) {
@@ -1525,7 +1470,7 @@ export function createLordRamModel(
     new THREE.TubeGeometry(chandraCurve, 24, 0.0095, 8, false),
     goldMat
   );
-  chandraHara.castShadow = true;
+  chandraHara.castShadow = false;
   torso.add(chandraHara);
 
   for (let p = 0; p < 7; p++) {
@@ -1637,7 +1582,7 @@ export function createLordRamModel(
     new THREE.CylinderGeometry(0.042, 0.032, 0.41, 12),
     leatherMat
   );
-  quiverTube.castShadow = true;
+  quiverTube.castShadow = false;
   quiverGroup.add(quiverTube);
   const quiverRim = new THREE.Mesh(
     new THREE.CylinderGeometry(0.046, 0.046, 0.034, 12),
@@ -1793,7 +1738,7 @@ export function createLordRamModel(
     ear.position.set(side * 0.075, -0.004, -0.004);
     ear.rotation.y = side > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
     if (side < 0) ear.scale.x = -1;
-    ear.castShadow = true;
+    ear.castShadow = false;
     headGroup.add(ear);
 
     const earring = new THREE.Mesh(
@@ -1941,7 +1886,7 @@ export function createLordRamModel(
       lockGeo.translate(0, -segLen * 0.5, 0);
       lockGeo.scale(widthScale, 1.0, 0.52);
       const lockMesh = new THREE.Mesh(lockGeo, hairMat);
-      lockMesh.castShadow = true;
+      lockMesh.castShadow = false;
       lockMesh.receiveShadow = true;
       segPivot.add(lockMesh);
 
@@ -2073,7 +2018,7 @@ export function createLordRamModel(
   );
   crownTier2.scale.set(0.92, 1.0, 1.08);
   crownTier2.position.set(0, 0.172, -0.006);
-  crownTier2.castShadow = true;
+  crownTier2.castShadow = false;
   headGroup.add(crownTier2);
 
   const crownMidBand = new THREE.Mesh(
@@ -2098,7 +2043,7 @@ export function createLordRamModel(
     goldMat
   );
   crownFinial.position.set(0, 0.32, -0.006);
-  crownFinial.castShadow = true;
+  crownFinial.castShadow = false;
   headGroup.add(crownFinial);
 
   const crownTopJewel = new THREE.Mesh(
@@ -2121,7 +2066,7 @@ export function createLordRamModel(
     );
     shoulderBall.scale.set(0.96, 1.06, 1.0);
     shoulderBall.position.set(-sideSign * 0.006, -0.006, 0);
-    shoulderBall.castShadow = true;
+    shoulderBall.castShadow = false;
     armPivot.add(shoulderBall);
 
     // Defined Royal Deltoid -> Bicep/Tricep -> Elbow Geometry (0 -> -0.285m)
@@ -2139,7 +2084,7 @@ export function createLordRamModel(
       highResSkin ? 16 : 7
     );
     const upperArm = new THREE.Mesh(upperArmGeo, skinMat);
-    upperArm.castShadow = true;
+    upperArm.castShadow = false;
     upperArm.receiveShadow = true;
     armPivot.add(upperArm);
 
@@ -2178,7 +2123,7 @@ export function createLordRamModel(
       skinMat
     );
     elbowCap.scale.set(0.95, 1.0, 1.02);
-    elbowCap.castShadow = true;
+    elbowCap.castShadow = false;
     elbowPivot.add(elbowCap);
 
     // Defined Forearm tapering gracefully to Slender Wrist (+0.01m -> -0.258m)
@@ -2196,7 +2141,7 @@ export function createLordRamModel(
     );
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.y = 0.01;
-    forearm.castShadow = true;
+    forearm.castShadow = false;
     forearm.receiveShadow = true;
     elbowPivot.add(forearm);
 
@@ -2265,7 +2210,7 @@ export function createLordRamModel(
       new THREE.TubeGeometry(bowCurve, 16, 0.015, 6, false),
       goldMat
     );
-    bowLimb.castShadow = true;
+    bowLimb.castShadow = false;
     bow.add(bowLimb);
 
     const gripWrap = new THREE.Mesh(
@@ -2329,7 +2274,7 @@ export function createLordRamModel(
       );
       arrowShaft.rotation.x = Math.PI / 2;
       arrowShaft.position.z = 0.06;
-      arrowShaft.castShadow = true;
+      arrowShaft.castShadow = false;
       arrowGroup.add(arrowShaft);
 
       const arrowTip = new THREE.Mesh(
@@ -2419,16 +2364,14 @@ export function createRakshasaModel(
     liftHeightScale: 1.0,
   };
 
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.24, 0.24),
     color: isCommander ? 0x5d1d26 : 0x3b2c3f,
     roughness: 0.52,
     metalness: 0.1,
-    sheen: 0.22,
-    sheenColor: new THREE.Color(0x88424c),
   });
-  const armorMat = new THREE.MeshPhysicalMaterial({
+  const armorMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(0.9, 0.9),
@@ -2437,7 +2380,6 @@ export function createRakshasaModel(
     color: isCommander ? 0xd09835 : 0x6e6568,
     roughness: 0.30,
     metalness: 0.86,
-    ior: 1.6,
   });
   const skirtMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
@@ -2486,7 +2428,7 @@ export function createRakshasaModel(
       16
     );
     const thigh = new THREE.Mesh(thighGeo, skirtMat);
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     legPivot.add(thigh);
 
     // Nested Knee Pivot (y = -0.48m)
@@ -2513,7 +2455,7 @@ export function createRakshasaModel(
     );
     const shin = new THREE.Mesh(shinGeo, armorMat);
     shin.position.y = 0.015;
-    shin.castShadow = true;
+    shin.castShadow = false;
     kneePivot.add(shin);
 
     // Nested Ankle Pivot (y = -0.40m below knee -> total -0.88m)
@@ -2579,7 +2521,7 @@ export function createRakshasaModel(
     );
     pauldron.position.set(side * 0.35, 0.82, 0);
     pauldron.rotation.z = -side * 0.36;
-    pauldron.castShadow = true;
+    pauldron.castShadow = false;
     torso.add(pauldron);
 
     const spike = new THREE.Mesh(
@@ -2706,7 +2648,7 @@ export function createRakshasaModel(
       14
     );
     const upper = new THREE.Mesh(upperArmGeo, skinMat);
-    upper.castShadow = true;
+    upper.castShadow = false;
     arm.add(upper);
 
     const elbowPivot = new THREE.Group();
@@ -2732,7 +2674,7 @@ export function createRakshasaModel(
     );
     const gauntlet = new THREE.Mesh(forearmGeo, armorMat);
     gauntlet.position.y = 0.01;
-    gauntlet.castShadow = true;
+    gauntlet.castShadow = false;
     elbowPivot.add(gauntlet);
 
     const fist = new THREE.Mesh(
@@ -2771,7 +2713,7 @@ export function createRakshasaModel(
       armorMat
     );
     shaft.position.y = 0.34;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     tridentGroup.add(shaft);
 
     // Ornate Lotus Ferrule Collar physically anchoring crossbar & prongs to shaft top
@@ -2801,7 +2743,7 @@ export function createRakshasaModel(
       new THREE.TubeGeometry(crossbarCurve, 24, 0.032, 8, false),
       armorMat
     );
-    crossbar.castShadow = true;
+    crossbar.castShadow = false;
     tridentGroup.add(crossbar);
 
     // Central Spear Blade seated squarely into Collar
@@ -2841,7 +2783,7 @@ export function createRakshasaModel(
       armorMat
     );
     shaft.position.y = 0.26;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     maceGroup.add(shaft);
 
     const maceHead = new THREE.Mesh(
@@ -2881,41 +2823,32 @@ function createWomanModel(
   const anat = getNpcAnatomyProfile('WOMAN');
   const root = new THREE.Group();
   root.userData.npcAnatomy = toKinematicsMetrics(anat);
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.14, 0.14),
     color: 0xc28f64,
     roughness: 0.48,
     metalness: 0.02,
-    sheen: 0.25,
-    sheenRoughness: 0.58,
-    sheenColor: new THREE.Color(0xf0c29a),
   });
-  const sareeMat = new THREE.MeshPhysicalMaterial({
+  const sareeMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: sareeColor,
     roughness: 0.66,
-    ior: 1.48,
-    sheen: 0.68,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0xffe6aa),
   });
-  const blouseMat = new THREE.MeshPhysicalMaterial({
+  const blouseMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: new THREE.Color(sareeColor).multiplyScalar(0.76).getHex(),
     roughness: 0.68,
-    sheen: 0.45,
   });
-  const zariGoldMat = new THREE.MeshPhysicalMaterial({
+  const zariGoldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     color: 0xecc04c,
     roughness: 0.30,
     metalness: 0.90,
-    clearcoat: 0.28,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: 0x16110e,
@@ -2926,15 +2859,13 @@ function createWomanModel(
     color: 0xfff8e6,
     roughness: 0.55,
   });
-  const scleraWhiteMat = new THREE.MeshPhysicalMaterial({
+  const scleraWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf5f0e6,
     roughness: 0.14,
-    clearcoat: 0.9,
   });
-  const eyeMat = new THREE.MeshPhysicalMaterial({
+  const eyeMat = new THREE.MeshStandardMaterial({
     color: 0x1a1512,
     roughness: 0.08,
-    clearcoat: 1.0,
   });
   const lipToneMat = new THREE.MeshStandardMaterial({
     color: 0x9c4d44,
@@ -2960,7 +2891,7 @@ function createWomanModel(
       sareeMat
     );
     thigh.position.y = -anat.thighLen * 0.5;
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     leg.add(thigh);
 
     const kneePivot = new THREE.Group();
@@ -2975,7 +2906,7 @@ function createWomanModel(
       sareeMat
     );
     shin.position.y = -(anat.shinLen - 0.02) * 0.5;
-    shin.castShadow = true;
+    shin.castShadow = false;
     kneePivot.add(shin);
 
     const zariHem = new THREE.Mesh(
@@ -3021,7 +2952,7 @@ function createWomanModel(
   );
   waistWrap.scale.set(1.06, 1.0, 0.88);
   waistWrap.position.y = -0.21;
-  waistWrap.castShadow = true;
+  waistWrap.castShadow = false;
   torso.add(waistWrap);
 
   const skirtHem = new THREE.Mesh(
@@ -3047,7 +2978,7 @@ function createWomanModel(
   );
   upperBody.scale.set(1.08, 1.0, 0.78);
   upperBody.position.y = 0.42;
-  upperBody.castShadow = true;
+  upperBody.castShadow = false;
   torso.add(upperBody);
 
   const midriff = new THREE.Mesh(
@@ -3213,7 +3144,7 @@ function createWomanModel(
       skinMat
     );
     upperArm.position.y = -0.17;
-    upperArm.castShadow = true;
+    upperArm.castShadow = false;
     arm.add(upperArm);
 
     const elbowPivot = new THREE.Group();
@@ -3228,7 +3159,7 @@ function createWomanModel(
       skinMat
     );
     forearm.position.y = -0.12;
-    forearm.castShadow = true;
+    forearm.castShadow = false;
     elbowPivot.add(forearm);
 
     const bangle = new THREE.Mesh(
@@ -3289,26 +3220,22 @@ function createChildModel(
   const anat = getNpcAnatomyProfile('CHILD');
   const root = new THREE.Group();
   root.userData.npcAnatomy = toKinematicsMetrics(anat);
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.12, 0.12),
     color: 0xc99668,
     roughness: 0.48,
-    sheen: 0.24,
   });
-  const kurtaMat = new THREE.MeshPhysicalMaterial({
+  const kurtaMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: kurtaColor,
     roughness: 0.68,
-    sheen: 0.55,
-    sheenColor: new THREE.Color(0xfff4d4),
   });
-  const dhotiMat = new THREE.MeshPhysicalMaterial({
+  const dhotiMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     color: 0xf4ead2,
     roughness: 0.76,
-    sheen: 0.4,
   });
   const sashMat = new THREE.MeshStandardMaterial({
     color: 0xf0b83a,
@@ -3325,10 +3252,9 @@ function createChildModel(
   });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x17120f });
 
-  const scleraWhiteMat = new THREE.MeshPhysicalMaterial({
+  const scleraWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf5f0e6,
     roughness: 0.14,
-    clearcoat: 0.9,
   });
 
   const contactShadow = createContactShadowMesh(
@@ -3350,7 +3276,7 @@ function createChildModel(
       dhotiMat
     );
     thigh.position.y = -anat.thighLen * 0.5;
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     leg.add(thigh);
 
     const kneePivot = new THREE.Group();
@@ -3365,7 +3291,7 @@ function createChildModel(
       skinMat
     );
     shin.position.y = -(anat.shinLen - 0.01) * 0.5;
-    shin.castShadow = true;
+    shin.castShadow = false;
     kneePivot.add(shin);
 
     const anklePivot = new THREE.Group();
@@ -3493,7 +3419,7 @@ function createChildModel(
       kurtaMat
     );
     upperArm.position.y = -0.09;
-    upperArm.castShadow = true;
+    upperArm.castShadow = false;
     arm.add(upperArm);
 
     const elbowPivot = new THREE.Group();
@@ -3508,7 +3434,7 @@ function createChildModel(
       skinMat
     );
     forearm.position.y = -0.085;
-    forearm.castShadow = true;
+    forearm.castShadow = false;
     elbowPivot.add(forearm);
 
     const hand = createDetailedHand(xOffset < 0, skinMat);
@@ -3557,15 +3483,12 @@ export function createCitizenModel(
   const anat = getNpcAnatomyProfile(role);
   const root = new THREE.Group();
   root.userData.npcAnatomy = toKinematicsMetrics(anat);
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     normalMap: textures.royalSkinNormal,
     normalScale: new THREE.Vector2(0.18, 0.18),
     color: 0xb9855a,
     roughness: 0.50,
     metalness: 0.02,
-    sheen: 0.24,
-    sheenRoughness: 0.60,
-    sheenColor: new THREE.Color(0xe6b488),
   });
 
   // Role-specific dhoti & angavastram palette (ALL wear traditional dhoti, padukas & janeu)
@@ -3584,18 +3507,14 @@ export function createCitizenModel(
       ? 0xf0e3c6
       : 0xf2ead7;
 
-  const dhotiMat = new THREE.MeshPhysicalMaterial({
+  const dhotiMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: dhotiColor,
     roughness: 0.78,
-    ior: 1.46,
-    sheen: 0.48,
-    sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(0xfff0cc),
   });
-  const borderMat = new THREE.MeshPhysicalMaterial({
+  const borderMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
@@ -3614,24 +3533,20 @@ export function createCitizenModel(
         ? 0xc44324
         : clothColor,
     roughness: 0.74,
-    ior: 1.46,
-    sheen: 0.5,
   });
-  const woodPadukaMat = new THREE.MeshPhysicalMaterial({
+  const woodPadukaMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
     normalMap: textures.barkNormal,
     color: 0x6f4321,
     roughness: 0.76,
-    ior: 1.5,
   });
-  const janeuWhiteMat = new THREE.MeshPhysicalMaterial({
+  const janeuWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xfbf9f2,
     emissive: 0xf2ebd8,
     emissiveIntensity: 0.08,
     roughness: 0.45,
-    sheen: 0.35,
   });
-  const goldTrimMat = new THREE.MeshPhysicalMaterial({
+  const goldTrimMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -3639,20 +3554,14 @@ export function createCitizenModel(
     color: 0xe6b544,
     roughness: 0.32,
     metalness: 0.90,
-    ior: 1.6,
-    specularIntensity: 0.95,
-    clearcoat: 0.2,
   });
-  const eyeMat = new THREE.MeshPhysicalMaterial({
+  const eyeMat = new THREE.MeshStandardMaterial({
     color: 0x1a1512,
     roughness: 0.08,
-    clearcoat: 1.0,
-    ior: 1.42,
   });
-  const scleraWhiteMat = new THREE.MeshPhysicalMaterial({
+  const scleraWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf5f0e6,
     roughness: 0.14,
-    clearcoat: 0.9,
   });
   const lipToneMat = new THREE.MeshStandardMaterial({
     color: 0x8f5644,
@@ -3686,7 +3595,7 @@ export function createCitizenModel(
       14
     );
     const thigh = new THREE.Mesh(thighGeo, dhotiMat);
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     leg.add(thigh);
 
     const kneePivot = new THREE.Group();
@@ -3710,7 +3619,7 @@ export function createCitizenModel(
     );
     const shin = new THREE.Mesh(shinGeo, dhotiMat);
     shin.position.y = 0.01;
-    shin.castShadow = true;
+    shin.castShadow = false;
     kneePivot.add(shin);
 
     // Dhoti Hem Band just above bare ankle
@@ -3738,7 +3647,7 @@ export function createCitizenModel(
       woodPadukaMat
     );
     padukaSole.position.set(0, -0.044, 0.042);
-    padukaSole.castShadow = true;
+    padukaSole.castShadow = false;
     anklePivot.add(padukaSole);
 
     const frontCleat = new THREE.Mesh(
@@ -4008,7 +3917,7 @@ export function createCitizenModel(
       12
     );
     const upperArm = new THREE.Mesh(upperGeo, skinMat);
-    upperArm.castShadow = true;
+    upperArm.castShadow = false;
     arm.add(upperArm);
 
     const elbowPivot = new THREE.Group();
@@ -4031,7 +3940,7 @@ export function createCitizenModel(
     );
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.y = 0.01;
-    forearm.castShadow = true;
+    forearm.castShadow = false;
     elbowPivot.add(forearm);
 
     const hand = createDetailedHand(xOffset < 0, skinMat);
@@ -4156,19 +4065,17 @@ export function createRoyalHorseUnit(
   const maneChains: Array<[THREE.Group, THREE.Group]> = [];
   const ears: THREE.Mesh[] = [];
 
-  const hoofMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1a1e, roughness: 0.44, metalness: 0.14, ior: 1.52, clearcoat: 0.35 });
-  const darkDetailMat = new THREE.MeshPhysicalMaterial({ color: 0x151418, roughness: 0.42, ior: 1.5 });
-  const scleraMat = new THREE.MeshPhysicalMaterial({ color: 0xf9f8f3, roughness: 0.12, ior: 1.4, clearcoat: 1.0 });
-  const irisMat = new THREE.MeshPhysicalMaterial({ color: 0x2c1b10, roughness: 0.08, ior: 1.42, clearcoat: 1.0 });
-  const eyeSpecMat = new THREE.MeshPhysicalMaterial({
+  const hoofMat = new THREE.MeshStandardMaterial({ color: 0x1b1a1e, roughness: 0.44, metalness: 0.14 });
+  const darkDetailMat = new THREE.MeshStandardMaterial({ color: 0x151418, roughness: 0.42 });
+  const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf9f8f3, roughness: 0.12 });
+  const irisMat = new THREE.MeshStandardMaterial({ color: 0x2c1b10, roughness: 0.08 });
+  const eyeSpecMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
     emissiveIntensity: 0.85,
     roughness: 0.04,
-    ior: 1.52,
-    clearcoat: 1.0,
   });
-  const innerEarMat = new THREE.MeshPhysicalMaterial({ color: 0xd9a79c, roughness: 0.7, sheen: 0.35 });
+  const innerEarMat = new THREE.MeshStandardMaterial({ color: 0xd9a79c, roughness: 0.7 });
 
   // Muscular barrel torso & contoured haunches / chest
   const barrel = new THREE.Mesh(new THREE.CapsuleGeometry(0.39, 1.05, 8, 16), coatMat);
@@ -4198,7 +4105,7 @@ export function createRoyalHorseUnit(
   blanket.rotation.x = Math.PI / 2;
   blanket.rotation.z = Math.PI;
   blanket.position.set(0, 1.27, -0.02);
-  blanket.castShadow = true;
+  blanket.castShadow = false;
   group.add(blanket);
 
   const goldTrimBand = new THREE.Mesh(
@@ -4213,7 +4120,7 @@ export function createRoyalHorseUnit(
     // Contoured Royal Riding Saddle Cushion flush atop the caparison (top = 1.70m)
     const saddleSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.56), caparisonMat);
     saddleSeat.position.set(0, 1.66, -0.02);
-    saddleSeat.castShadow = true;
+    saddleSeat.castShadow = false;
     group.add(saddleSeat);
     const saddleCantle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.1), goldMat);
     saddleCantle.position.set(0, 1.72, -0.26);
@@ -4266,7 +4173,6 @@ export function createRoyalHorseUnit(
 
     const rootMesh = new THREE.Mesh(maneBaseGeo, maneMat);
     rootMesh.scale.set(sizeScale, 1.0, sizeScale);
-    rootMesh.castShadow = true;
     rootPivot.add(rootMesh);
 
     const tipPivot = new THREE.Group();
@@ -4276,7 +4182,6 @@ export function createRoyalHorseUnit(
 
     const tipMesh = new THREE.Mesh(maneTipGeo, maneMat);
     tipMesh.scale.set(sizeScale, 1.0, sizeScale);
-    tipMesh.castShadow = true;
     tipPivot.add(tipMesh);
 
     maneChains.push([rootPivot, tipPivot]);
@@ -4289,13 +4194,12 @@ export function createRoyalHorseUnit(
 
   const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.34), coatMat);
   cranium.position.set(0, 0.02, 0.08);
-  cranium.castShadow = true;
+  cranium.castShadow = false;
   headPivot.add(cranium);
 
   const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.34, 12), coatMat);
   muzzle.rotation.x = Math.PI / 2;
   muzzle.position.set(0, -0.02, 0.34);
-  muzzle.castShadow = true;
   headPivot.add(muzzle);
 
   // Articulated 2-Link Physics-Driven Forelock between ears
@@ -4413,7 +4317,7 @@ export function createRoyalHorseUnit(
   const tailDock = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.2, 8, 12), coatMat);
   tailDock.rotation.x = -0.45;
   tailDock.position.set(0, -0.04, -0.04);
-  tailDock.castShadow = true;
+  tailDock.castShadow = false;
   tailGroup.add(tailDock);
 
   const goldCrupper = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.02, 6, 14), goldMat);
@@ -4442,7 +4346,7 @@ export function createRoyalHorseUnit(
 
     const mesh0 = new THREE.Mesh(tailSeg0Geo, maneMat);
     mesh0.scale.set(scaleBias, 1.0, scaleBias);
-    mesh0.castShadow = true;
+    mesh0.castShadow = false;
     seg0Pivot.add(mesh0);
     tailPlumes.push(mesh0);
 
@@ -4453,7 +4357,7 @@ export function createRoyalHorseUnit(
 
     const mesh1 = new THREE.Mesh(tailSeg1Geo, maneMat);
     mesh1.scale.set(scaleBias, 1.0, scaleBias);
-    mesh1.castShadow = true;
+    mesh1.castShadow = false;
     seg1Pivot.add(mesh1);
     tailPlumes.push(mesh1);
 
@@ -4464,7 +4368,7 @@ export function createRoyalHorseUnit(
 
     const mesh2 = new THREE.Mesh(tailSeg2Geo, maneMat);
     mesh2.scale.set(scaleBias, 0.95 + (p % 2) * 0.2, scaleBias);
-    mesh2.castShadow = true;
+    mesh2.castShadow = false;
     seg2Pivot.add(mesh2);
     tailPlumes.push(mesh2);
 
@@ -4508,7 +4412,7 @@ export function createRoyalHorseUnit(
 
     const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.068, 0.1, 10), hoofMat);
     hoof.position.y = -0.48;
-    hoof.castShadow = true;
+    hoof.castShadow = false;
     kneePivot.add(hoof);
 
     legs.push(legRoot);
@@ -4561,7 +4465,7 @@ export function createRathaChariotModel(
 ): ChariotRig {
   const root = new THREE.Group();
 
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(0.8, 0.8),
@@ -4570,31 +4474,21 @@ export function createRathaChariotModel(
     color: 0xf0be4a,
     roughness: 0.30,
     metalness: 0.92,
-    ior: 1.62,
-    specularIntensity: 1.0,
-    anisotropy: 0.55,
-    clearcoat: 0.24,
   });
-  const teakMat = new THREE.MeshPhysicalMaterial({
+  const teakMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
     normalMap: textures.barkNormal,
     color: 0x7b4722,
     roughness: 0.7,
     metalness: 0.06,
-    ior: 1.52,
-    specularIntensity: 0.42,
   });
-  const canopyMat = new THREE.MeshPhysicalMaterial({
+  const canopyMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: 0xc94026,
     roughness: 0.74,
     metalness: 0.08,
-    ior: 1.48,
-    sheen: 0.62,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0xffb894),
   });
 
   const contactShadow = createContactShadowMesh(textures.contactShadow, 2.3, 3.6);
@@ -4626,7 +4520,7 @@ export function createRathaChariotModel(
     railMat
   );
   frontRail.position.set(0, 1.56, 0.22);
-  frontRail.castShadow = true;
+  frontRail.castShadow = false;
   frontRail.frustumCulled = false;
   root.add(frontRail);
 
@@ -4638,7 +4532,7 @@ export function createRathaChariotModel(
   frontTopRim.rotation.x = Math.PI / 2;
   frontTopRim.rotation.z = Math.PI * 0.02;
   frontTopRim.position.set(0, 2.02, 0.22);
-  frontTopRim.castShadow = true;
+  frontTopRim.castShadow = false;
   frontTopRim.frustumCulled = false;
   root.add(frontTopRim);
 
@@ -4698,7 +4592,7 @@ export function createRathaChariotModel(
     teakMat
   );
   seatBench.position.set(0, 1.24, -0.84);
-  seatBench.castShadow = true;
+  seatBench.castShadow = false;
   root.add(seatBench);
 
   const seatCushion = new THREE.Mesh(
@@ -4714,7 +4608,7 @@ export function createRathaChariotModel(
   );
   backrest.position.set(0, 1.68, -1.18);
   backrest.rotation.x = -0.06;
-  backrest.castShadow = true;
+  backrest.castShadow = false;
   root.add(backrest);
 
   const makeWheel = (xPos: number) => {
@@ -4726,7 +4620,7 @@ export function createRathaChariotModel(
       goldMat
     );
     rim.rotation.y = Math.PI / 2;
-    rim.castShadow = true;
+    rim.castShadow = false;
     wheelGroup.add(rim);
 
     const hub = new THREE.Mesh(
@@ -4763,27 +4657,18 @@ export function createRathaChariotModel(
   const horseLegs: THREE.Group[] = [];
   const horseKnees: THREE.Group[] = [];
   const steeds: RoyalHorseRig[] = [];
-  const horseCoatMat = new THREE.MeshPhysicalMaterial({
+  const horseCoatMat = new THREE.MeshStandardMaterial({
     color: 0xf8f5ed,
     roughness: 0.36,
     metalness: 0.04,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.45,
-    sheen: 0.42,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0xffffff),
   });
-  const whiteManeMat = new THREE.MeshPhysicalMaterial({
+  const whiteManeMat = new THREE.MeshStandardMaterial({
     color: 0xf2eee3,
     roughness: 0.46,
-    sheen: 0.85,
-    sheenRoughness: 0.35,
-    sheenColor: new THREE.Color(0xfff7e6),
   });
-  const horseGemMat = new THREE.MeshPhysicalMaterial({
+  const horseGemMat = new THREE.MeshStandardMaterial({
     color: 0xd1263c,
     roughness: 0.15,
-    clearcoat: 1.0,
   });
 
   // Wooden Yoke Bar linking horses cleanly to the central Ratha pole
@@ -4948,7 +4833,7 @@ export function createTempleModel(
   group.rotation.y = rotY;
   group.scale.setScalar(scale);
 
-  const stoneMat = new THREE.MeshPhysicalMaterial({
+  const stoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     normalScale: new THREE.Vector2(1.0, 1.0),
@@ -4958,10 +4843,8 @@ export function createTempleModel(
     color: 0xe4bf8e,
     roughness: 0.84,
     metalness: 0.05,
-    ior: 1.54,
-    specularIntensity: 0.42,
   });
-  const trimMat = new THREE.MeshPhysicalMaterial({
+  const trimMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
@@ -4970,10 +4853,8 @@ export function createTempleModel(
     color: 0x9f6635,
     roughness: 0.74,
     metalness: 0.16,
-    ior: 1.54,
-    specularIntensity: 0.5,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -4981,17 +4862,12 @@ export function createTempleModel(
     color: 0xf4c24e,
     roughness: 0.28,
     metalness: 0.94,
-    ior: 1.62,
-    specularIntensity: 1.0,
-    anisotropy: 0.5,
-    clearcoat: 0.25,
   });
-  const sanctumGlowMat = new THREE.MeshPhysicalMaterial({
+  const sanctumGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffc15e,
     emissive: 0xff8c1a,
     emissiveIntensity: 1.25,
     roughness: 0.28,
-    ior: 1.5,
   });
 
   const plinth1 = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.95, 12.6), stoneMat);
@@ -5073,7 +4949,7 @@ export function createTempleModel(
     goldMat
   );
   kalasha.position.y = 14.8;
-  kalasha.castShadow = true;
+  kalasha.castShadow = false;
   group.add(kalasha);
 
   return {
@@ -5178,14 +5054,12 @@ export function createMahadevStatueModel(
   const waterUniforms = { uTime: { value: 0 } };
 
   // Clean Stone, Basalt, Bronze & Photorealistic Continuous Fluid-Simulation Water Materials
-  const sandstoneMat = new THREE.MeshPhysicalMaterial({
+  const sandstoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd9b382,
     roughness: 0.86,
-    ior: 1.54,
-    specularIntensity: 0.42,
   });
   const basaltMat = new THREE.MeshPhysicalMaterial({
     map: textures.darkBasalt,
@@ -5269,76 +5143,59 @@ export function createMahadevStatueModel(
       );
   };
 
-  const vibhutiWhiteMat = new THREE.MeshPhysicalMaterial({
+  const vibhutiWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf7f5ef,
     emissive: 0xf2eee2,
     emissiveIntensity: 0.12,
     roughness: 0.45,
-    ior: 1.48,
   });
-  const nandiStoneMat = new THREE.MeshPhysicalMaterial({
+  const nandiStoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     roughnessMap: textures.sandstoneRoughness,
     color: 0x9aa4b0,
     roughness: 0.54,
     metalness: 0.12,
-    ior: 1.56,
-    clearcoat: 0.3,
   });
-  const tortoiseBronzeMat = new THREE.MeshPhysicalMaterial({
+  const tortoiseBronzeMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     roughnessMap: textures.armorRoughness,
     color: 0x7d6034,
     roughness: 0.44,
     metalness: 0.68,
-    ior: 1.6,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
     color: 0xf2c249,
     roughness: 0.32,
     metalness: 0.9,
-    ior: 1.62,
-    specularIntensity: 1.0,
-    anisotropy: 0.5,
   });
-  const serpentMat = new THREE.MeshPhysicalMaterial({
+  const serpentMat = new THREE.MeshStandardMaterial({
     color: 0x1e2b24,
     roughness: 0.32,
     metalness: 0.32,
-    ior: 1.55,
-    clearcoat: 0.65,
   });
-  const serpentBellyMat = new THREE.MeshPhysicalMaterial({
+  const serpentBellyMat = new THREE.MeshStandardMaterial({
     color: 0xb69c5e,
     roughness: 0.5,
-    ior: 1.48,
   });
-  const serpentEyeMat = new THREE.MeshPhysicalMaterial({
+  const serpentEyeMat = new THREE.MeshStandardMaterial({
     color: 0xffc857,
     emissive: 0xff6a1a,
     emissiveIntensity: 1.6,
     roughness: 0.12,
-    ior: 1.52,
-    clearcoat: 0.9,
   });
 
   // Animated Continuous Pouring & Rippling Abhishekam Water Stream Shader
-  const waterStreamMat = new THREE.MeshPhysicalMaterial({
+  const waterStreamMat = new THREE.MeshStandardMaterial({
     color: 0x8ae0ff,
     emissive: 0x2292cc,
     emissiveIntensity: 0.42,
     roughness: 0.04,
     metalness: 0.08,
-    ior: 1.333,
-    reflectivity: 0.96,
-    specularIntensity: 1.0,
     transparent: true,
     opacity: 0.84,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
   });
   waterStreamMat.customProgramCacheKey = () => 'shivling-abhishekam-stream-v1';
   waterStreamMat.onBeforeCompile = (shader) => {
@@ -5383,19 +5240,16 @@ export function createMahadevStatueModel(
   };
 
   // Translucent Waterfall Veil Wrapping Shivling Dome & Shaft with Dripping Beads
-  const waterVeilMat = new THREE.MeshPhysicalMaterial({
+  const waterVeilMat = new THREE.MeshStandardMaterial({
     color: 0xa2ebff,
     emissive: 0x35a8e0,
     emissiveIntensity: 0.36,
     roughness: 0.03,
     metalness: 0.05,
-    ior: 1.333,
     transparent: true,
     opacity: 0.42,
     depthWrite: false,
     side: THREE.FrontSide,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
   });
   waterVeilMat.customProgramCacheKey = () => 'shivling-water-veil-v1';
   waterVeilMat.onBeforeCompile = (shader) => {
@@ -5471,7 +5325,7 @@ export function createMahadevStatueModel(
   );
   peethRim.rotation.x = Math.PI / 2;
   peethRim.position.y = 1.98;
-  peethRim.castShadow = true;
+  peethRim.castShadow = false;
   group.add(peethRim);
 
   // Rippling sacred water film collected inside the Yoni-Peetham channel
@@ -5488,7 +5342,7 @@ export function createMahadevStatueModel(
     wetLingamBasaltMat
   );
   pranaliChannel.position.set(2.45, 1.9, 0);
-  pranaliChannel.castShadow = true;
+  pranaliChannel.castShadow = false;
   group.add(pranaliChannel);
 
   const shivlingGroup = new THREE.Group();
@@ -5509,7 +5363,7 @@ export function createMahadevStatueModel(
     wetLingamBasaltMat
   );
   lingamDome.position.y = 3.12;
-  lingamDome.castShadow = true;
+  lingamDome.castShadow = false;
   lingamDome.receiveShadow = true;
   shivlingGroup.add(lingamDome);
 
@@ -5572,7 +5426,7 @@ export function createMahadevStatueModel(
     new THREE.TubeGeometry(serpentCurve, 96, 0.22, 12, false),
     serpentMat
   );
-  serpentBody.castShadow = true;
+  serpentBody.castShadow = false;
   group.add(serpentBody);
 
   // Flared Five-Ridged King Cobra Hood Directly Sheltering the Shivling Dome
@@ -5587,7 +5441,7 @@ export function createMahadevStatueModel(
   );
   cobraHood.scale.set(1.26, 1.28, 0.3);
   cobraHood.position.set(0, 0.08, -0.18);
-  cobraHood.castShadow = true;
+  cobraHood.castShadow = false;
   cobraHeadGroup.add(cobraHood);
 
   const cobraHoodBelly = new THREE.Mesh(
@@ -5630,7 +5484,7 @@ export function createMahadevStatueModel(
       goldMat
     );
     archPillar.position.set(px, 4.7, -0.8);
-    archPillar.castShadow = true;
+    archPillar.castShadow = false;
     group.add(archPillar);
   });
 
@@ -5935,7 +5789,7 @@ export function createDemonModel(
     metalness: 0.16,
     envMapIntensity: 0.98,
   });
-  const charredArmorMat = new THREE.MeshPhysicalMaterial({
+  const charredArmorMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(1.05, 1.05),
@@ -5944,18 +5798,11 @@ export function createDemonModel(
     color: isBoss ? 0x6a2018 : 0x413a44,
     roughness: 0.32,
     metalness: 0.88,
-    ior: 1.64,
-    anisotropy: 0.52,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.26,
     envMapIntensity: 1.28,
   });
-  const ivoryBoneMat = new THREE.MeshPhysicalMaterial({
+  const ivoryBoneMat = new THREE.MeshStandardMaterial({
     color: 0xebe1ca,
     roughness: 0.32,
-    ior: 1.56,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.22,
     envMapIntensity: 1.12,
   });
 
@@ -5966,20 +5813,17 @@ export function createDemonModel(
   };
 
   if (variant === 'BOAR_DEMON') {
-    const boarHideMat = new THREE.MeshPhysicalMaterial({
+    const boarHideMat = new THREE.MeshStandardMaterial({
       map: textures.bark,
       normalMap: textures.barkNormal,
       color: 0x2a1b1d,
       roughness: 0.84,
-      sheen: 0.25,
     });
-    const redEyeMat = new THREE.MeshPhysicalMaterial({
+    const redEyeMat = new THREE.MeshStandardMaterial({
       color: 0xff3b18,
       emissive: 0xff2a0a,
       emissiveIntensity: 2.2,
       roughness: 0.14,
-      ior: 1.52,
-      clearcoat: 0.9,
     });
     const contactShadow = createContactShadowMesh(textures.contactShadow, 1.05 * s, 1.35 * s);
     root.add(contactShadow);
@@ -6026,7 +5870,7 @@ export function createDemonModel(
       boarHideMat
     );
     skull.scale.set(0.95, 0.92, 1.15);
-    skull.castShadow = true;
+    skull.castShadow = false;
     headGroup.add(skull);
 
     const snout = new THREE.Mesh(
@@ -6056,7 +5900,6 @@ export function createDemonModel(
         new THREE.TubeGeometry(tuskCurve, 12, 0.036, 7, false),
         ivoryBoneMat
       );
-      tusk.castShadow = true;
       headGroup.add(tusk);
 
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), redEyeMat);
@@ -6155,13 +5998,11 @@ export function createDemonModel(
       color: 0x733245,
       roughness: 0.65,
     });
-    const amberEyeMat = new THREE.MeshPhysicalMaterial({
+    const amberEyeMat = new THREE.MeshStandardMaterial({
       color: 0xffb326,
       emissive: 0xff9d12,
       emissiveIntensity: 2.0,
       roughness: 0.14,
-      ior: 1.52,
-      clearcoat: 0.9,
     });
     const contactShadow = createContactShadowMesh(textures.contactShadow, 0.8 * s, 0.85 * s);
     root.add(contactShadow);
@@ -6202,7 +6043,7 @@ export function createDemonModel(
       hareFurMat
     );
     skull.scale.set(0.92, 0.96, 1.18);
-    skull.castShadow = true;
+    skull.castShadow = false;
     headGroup.add(skull);
 
     // Hare Muzzle & Prominent Bucked Fangs (Strictly Leporid, zero feline traits)
@@ -6251,7 +6092,6 @@ export function createDemonModel(
       );
       earOuter.scale.set(1.0, 1.0, 0.42);
       earOuter.position.y = 0.26;
-      earOuter.castShadow = true;
       earGroup.add(earOuter);
 
       const earInner = new THREE.Mesh(
@@ -6369,12 +6209,11 @@ export function createDemonModel(
       opacity: 0.72,
       side: THREE.DoubleSide,
     });
-    const wispGlowMat = new THREE.MeshPhysicalMaterial({
+    const wispGlowMat = new THREE.MeshStandardMaterial({
       color: 0x56f0ff,
       emissive: 0x32d6ff,
       emissiveIntensity: 1.9,
       roughness: 0.16,
-      ior: 1.45,
       transparent: true,
       opacity: 0.85,
     });
@@ -6528,36 +6367,27 @@ export function createDemonModel(
   const dAnat = getHumanoidDemonAnatomy(variant);
   root.userData.npcAnatomy = toKinematicsMetrics(dAnat);
 
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     map: textures.humanSkin,
     normalMap: textures.humanSkinNormal,
     normalScale: new THREE.Vector2(0.85, 0.85),
     color: isSorcerer ? 0x444059 : 0x642226,
     roughness: 0.52,
     metalness: 0.08,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.46,
-    sheen: 0.32,
-    sheenRoughness: 0.52,
-    sheenColor: new THREE.Color(isSorcerer ? 0x52e695 : 0xff7040),
     envMapIntensity: 1.05,
   });
-  const robeMat = new THREE.MeshPhysicalMaterial({
+  const robeMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: isSorcerer ? 0x26152b : 0x361414,
     roughness: 0.78,
-    sheen: 0.42,
-    ior: 1.46,
   });
-  const glowMat = new THREE.MeshPhysicalMaterial({
+  const glowMat = new THREE.MeshStandardMaterial({
     color: isSorcerer ? 0x52ff9b : 0xff6218,
     emissive: isSorcerer ? 0x36e67a : 0xff4508,
     emissiveIntensity: 2.1,
     roughness: 0.18,
-    ior: 1.52,
-    clearcoat: 0.7,
   });
 
   const contactShadow = createContactShadowMesh(
@@ -6582,7 +6412,7 @@ export function createDemonModel(
       robeMat
     );
     thigh.position.y = -dAnat.thighLen * 0.5;
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     legPivot.add(thigh);
 
     const kneePivot = new THREE.Group();
@@ -6600,7 +6430,7 @@ export function createDemonModel(
       isSorcerer ? robeMat : charredArmorMat
     );
     shin.position.y = -dAnat.shinLen * 0.5;
-    shin.castShadow = true;
+    shin.castShadow = false;
     kneePivot.add(shin);
 
     const anklePivot = new THREE.Group();
@@ -6618,7 +6448,7 @@ export function createDemonModel(
       darkBasaltMat
     );
     boot.position.set(0, -0.02, 0.05);
-    boot.castShadow = true;
+    boot.castShadow = false;
     anklePivot.add(boot);
 
     return { legPivot, kneePivot, anklePivot };
@@ -6788,7 +6618,7 @@ export function createDemonModel(
       skinMat
     );
     upper.position.y = -dAnat.upperArmLen * 0.5;
-    upper.castShadow = true;
+    upper.castShadow = false;
     arm.add(upper);
 
     const elbow = new THREE.Group();
@@ -6811,7 +6641,7 @@ export function createDemonModel(
       isSorcerer ? robeMat : charredArmorMat
     );
     fore.position.y = -dAnat.forearmLen * 0.5;
-    fore.castShadow = true;
+    fore.castShadow = false;
     elbow.add(fore);
 
     // Gauntlet / Fist anchoring weapons cleanly at the wrist
@@ -6986,7 +6816,7 @@ export function createDemonStructureModel(
 
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.8, 7.5, 8), obsidianMat);
     shaft.position.y = 4.8;
-    shaft.castShadow = true;
+    shaft.castShadow = false;
     group.add(shaft);
 
     const brazierRing = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.2, 6, 12), emberMat);
@@ -6996,7 +6826,7 @@ export function createDemonStructureModel(
 
     const spire = new THREE.Mesh(new THREE.ConeGeometry(2.9, 3.8, 6), charredWoodMat);
     spire.position.y = 10.4;
-    spire.castShadow = true;
+    spire.castShadow = false;
     group.add(spire);
 
     return {
@@ -7086,12 +6916,11 @@ export function createVolcanoModel(
     roughness: 0.9,
     metalness: 0.06,
   });
-  const magmaMat = new THREE.MeshPhysicalMaterial({
+  const magmaMat = new THREE.MeshStandardMaterial({
     color: 0xff5a18,
     emissive: 0xff3b08,
     emissiveIntensity: 2.4,
     roughness: 0.34,
-    ior: 1.55,
   });
 
   const rimRadius = radius * 0.24;
@@ -7622,7 +7451,7 @@ export function createSevenStoryPalaceAndSabhaModel(
   const palaceTorchAnchors: Array<{ x: number; y: number; z: number; phase: number }> = [];
   const roofOccluders: RoofOccluder[] = [];
 
-  const stoneMat = new THREE.MeshPhysicalMaterial({
+  const stoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
@@ -7632,10 +7461,8 @@ export function createSevenStoryPalaceAndSabhaModel(
     color: 0xe6c38f,
     roughness: 0.84,
     metalness: 0.05,
-    ior: 1.54,
-    specularIntensity: 0.44,
   });
-  const trimMat = new THREE.MeshPhysicalMaterial({
+  const trimMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
@@ -7644,35 +7471,27 @@ export function createSevenStoryPalaceAndSabhaModel(
     color: 0x9c5e31,
     roughness: 0.74,
     metalness: 0.15,
-    ior: 1.54,
-    specularIntensity: 0.48,
   });
-  const redCarpetMat = new THREE.MeshPhysicalMaterial({
+  const redCarpetMat = new THREE.MeshStandardMaterial({
     map: textures.redCarpet,
     normalMap: textures.redCarpetNormal,
     normalScale: new THREE.Vector2(0.9, 0.9),
     roughnessMap: textures.redCarpetRoughness,
     roughness: 0.82,
     metalness: 0.05,
-    ior: 1.48,
-    sheen: 0.72,
-    sheenRoughness: 0.65,
-    sheenColor: new THREE.Color(0xff9b7a),
     side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const mythArtMat = new THREE.MeshPhysicalMaterial({
+  const mythArtMat = new THREE.MeshStandardMaterial({
     map: textures.mythologyArt,
     normalMap: textures.mythologyArtNormal,
     normalScale: new THREE.Vector2(0.92, 0.92),
     roughness: 0.56,
     metalness: 0.16,
-    ior: 1.54,
-    clearcoat: 0.18,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -7680,44 +7499,32 @@ export function createSevenStoryPalaceAndSabhaModel(
     color: 0xf4c552,
     roughness: 0.28,
     metalness: 0.94,
-    ior: 1.62,
-    specularIntensity: 1.0,
-    anisotropy: 0.52,
-    clearcoat: 0.25,
   });
-  const crimsonMat = new THREE.MeshPhysicalMaterial({
+  const crimsonMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: 0xa61f24,
     roughness: 0.74,
-    ior: 1.48,
-    sheen: 0.62,
-    sheenColor: new THREE.Color(0xff9a82),
   });
-  const rubyMat = new THREE.MeshPhysicalMaterial({
+  const rubyMat = new THREE.MeshStandardMaterial({
     color: 0xff4518,
     emissive: 0xcc2200,
     emissiveIntensity: 0.85,
     roughness: 0.14,
-    ior: 1.77,
-    clearcoat: 1.0,
   });
-  const lampGlowMat = new THREE.MeshPhysicalMaterial({
+  const lampGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffdf72,
     emissive: 0xffae38,
     emissiveIntensity: 1.8,
     roughness: 0.18,
-    ior: 1.5,
-    clearcoat: 0.6,
   });
-  const epigraphMat = new THREE.MeshPhysicalMaterial({
+  const epigraphMat = new THREE.MeshStandardMaterial({
     map: textures.royalEpigraph,
     normalMap: textures.royalEpigraphNormal,
     normalScale: new THREE.Vector2(0.92, 0.92),
     roughness: 0.64,
     metalness: 0.12,
-    ior: 1.54,
   });
 
   // ===========================================================================
@@ -7762,14 +7569,13 @@ export function createSevenStoryPalaceAndSabhaModel(
   });
 
   // Coffered Downward Ceiling Material (-Y FrontSide so interior ceilings stay crisp above without exterior occlusion)
-  const ceilingMat = new THREE.MeshPhysicalMaterial({
+  const ceilingMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd9a76a,
     roughness: 0.8,
     metalness: 0.12,
-    ior: 1.54,
     side: THREE.FrontSide,
   });
 
@@ -8340,7 +8146,7 @@ export function createSevenStoryPalaceAndSabhaModel(
 
     const tablet = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.3, 0.42), epigraphMat);
     tablet.position.set(ex, 2.5, 14.8);
-    tablet.castShadow = true;
+    tablet.castShadow = false;
     palaceGroup.add(tablet);
 
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.32, 0.55), goldMat);
@@ -8485,12 +8291,10 @@ export function createSevenStoryPalaceAndSabhaModel(
 
   const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 1.5), crimsonMat);
   throneSeat.position.set(tx, 1.15, tz);
-  throneSeat.castShadow = true;
   sabhaGroup.add(throneSeat);
 
   const throneBack = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.4, 0.32), goldMat);
   throneBack.position.set(tx, 2.35, tz - 0.65);
-  throneBack.castShadow = true;
   sabhaGroup.add(throneBack);
 
   const throneSun = createSuryadevEmblemMesh(goldMat, rubyMat);
@@ -8604,45 +8408,39 @@ export function createServantQuartersModel(
   const colliders: BoxCollider[] = [];
   const roofOccluders: RoofOccluder[] = [];
 
-  const wallMat = new THREE.MeshPhysicalMaterial({
+  const wallMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd8b282,
     roughness: 0.88,
-    ior: 1.54,
   });
-  const trimMat = new THREE.MeshPhysicalMaterial({
+  const trimMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0x9c5e31,
     roughness: 0.8,
-    ior: 1.54,
   });
-  const redCarpetMat = new THREE.MeshPhysicalMaterial({
+  const redCarpetMat = new THREE.MeshStandardMaterial({
     map: textures.redCarpet,
     normalMap: textures.redCarpetNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: textures.redCarpetRoughness,
     roughness: 0.82,
     metalness: 0.05,
-    ior: 1.48,
-    sheen: 0.72,
-    sheenColor: new THREE.Color(0xff9b7a),
     side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const ceilingMat = new THREE.MeshPhysicalMaterial({
+  const ceilingMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd9a76a,
     roughness: 0.8,
     metalness: 0.1,
-    ior: 1.54,
     side: THREE.FrontSide,
   });
   const roofMat = new THREE.MeshStandardMaterial({
@@ -8775,7 +8573,7 @@ export function createServantQuartersModel(
     // Interior Sleeping Cot inside each Quarter Wing + Collider
     const innerCot = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.34, 1.25), woodMat);
     innerCot.position.set(2.4, 0.52, qz + 0.9);
-    innerCot.castShadow = true;
+    innerCot.castShadow = false;
     group.add(innerCot);
     colliders.push({
       x: x + 2.4,
@@ -8830,7 +8628,7 @@ export function createServantQuartersModel(
   [-3.2, 0.0, 3.2].forEach((vz) => {
     const cot = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.32, 1.15), woodMat);
     cot.position.set(-2.8, 0.5, vz);
-    cot.castShadow = true;
+    cot.castShadow = false;
     group.add(cot);
     colliders.push({
       x: x - 2.8,
@@ -8862,24 +8660,21 @@ export function createRoyalElephantUnit(
   jhoolColorHex = 0xb82928
 ): ElephantRig {
   const ele = new THREE.Group();
-  const eleSkinMat = new THREE.MeshPhysicalMaterial({
+  const eleSkinMat = new THREE.MeshStandardMaterial({
     normalMap: textures.barkNormal,
     normalScale: new THREE.Vector2(0.28, 0.28),
     color: 0x5c5b63,
     roughness: 0.82,
-    ior: 1.46,
   });
-  const tuskMat = new THREE.MeshPhysicalMaterial({ color: 0xf6eed8, roughness: 0.28, ior: 1.54, clearcoat: 0.35 });
-  const jhoolMat = new THREE.MeshPhysicalMaterial({
+  const tuskMat = new THREE.MeshStandardMaterial({ color: 0xf6eed8, roughness: 0.28 });
+  const jhoolMat = new THREE.MeshStandardMaterial({
     map: textures.velvetCurtain,
     normalMap: textures.velvetCurtainNormal,
     roughnessMap: textures.silkRoughness,
     color: jhoolColorHex,
     roughness: 0.72,
-    sheen: 0.68,
-    ior: 1.48,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -8887,8 +8682,6 @@ export function createRoyalElephantUnit(
     color: 0xf2c14b,
     roughness: 0.30,
     metalness: 0.92,
-    ior: 1.62,
-    anisotropy: 0.45,
   });
 
   // Barrel Body & Royal Embroidered Jhool Caparison + Crimson Seat Pad
@@ -8929,7 +8722,7 @@ export function createRoyalElephantUnit(
 
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.28, 1.72, 12), eleSkinMat);
     leg.position.set(0, -0.86, 0);
-    leg.castShadow = true;
+    leg.castShadow = false;
     legPivot.add(leg);
 
     const bell = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.045, 6, 14), goldMat);
@@ -8957,7 +8750,7 @@ export function createRoyalElephantUnit(
   foreheadPlate.rotation.x = -0.32;
   ele.add(foreheadPlate);
 
-  const eleEyeMat = new THREE.MeshPhysicalMaterial({ color: 0x261a10, roughness: 0.1, clearcoat: 1.0 });
+  const eleEyeMat = new THREE.MeshStandardMaterial({ color: 0x261a10, roughness: 0.1 });
 
   const earPivots: THREE.Group[] = [];
   [-1, 1].forEach((side) => {
@@ -9027,44 +8820,38 @@ export function createElephantStableModel(
   const elephantEntities: Array<{ rig: ElephantRig; x: number; y: number; z: number; yaw: number }> = [];
   const roofOccluders: RoofOccluder[] = [];
 
-  const stoneMat = new THREE.MeshPhysicalMaterial({
+  const stoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xdab482,
     roughness: 0.86,
-    ior: 1.54,
   });
-  const woodMat = new THREE.MeshPhysicalMaterial({
+  const woodMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
     normalMap: textures.barkNormal,
     color: 0x623b1e,
     roughness: 0.78,
-    ior: 1.5,
   });
-  const redCarpetMat = new THREE.MeshPhysicalMaterial({
+  const redCarpetMat = new THREE.MeshStandardMaterial({
     map: textures.redCarpet,
     normalMap: textures.redCarpetNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: textures.redCarpetRoughness,
     roughness: 0.82,
     metalness: 0.05,
-    ior: 1.48,
-    sheen: 0.72,
-    sheenColor: new THREE.Color(0xff9b7a),
     side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const ceilingMat = new THREE.MeshPhysicalMaterial({
+  const ceilingMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd9a76a,
     roughness: 0.8,
     metalness: 0.1,
-    ior: 1.54,
     side: THREE.FrontSide,
   });
   const roofMat = new THREE.MeshStandardMaterial({
@@ -9106,7 +8893,7 @@ export function createElephantStableModel(
   [-10.55, 10.55].forEach((wx) => {
     const sill = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, 12.6), stoneMat);
     sill.position.set(wx, 0.88, -0.3);
-    sill.castShadow = true;
+    sill.castShadow = false;
     group.add(sill);
 
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.05, 12.6), stoneMat);
@@ -9241,79 +9028,64 @@ export function createHorseStableModel(
   const horseEntities: Array<{ rig: RoyalHorseRig; x: number; y: number; z: number; yaw: number }> = [];
   const roofOccluders: RoofOccluder[] = [];
 
-  const wallMat = new THREE.MeshPhysicalMaterial({
+  const wallMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd6b07e,
     roughness: 0.86,
-    ior: 1.54,
   });
-  const woodMat = new THREE.MeshPhysicalMaterial({
+  const woodMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
     normalMap: textures.barkNormal,
     color: 0x673e20,
     roughness: 0.78,
-    ior: 1.5,
   });
-  const redCarpetMat = new THREE.MeshPhysicalMaterial({
+  const redCarpetMat = new THREE.MeshStandardMaterial({
     map: textures.redCarpet,
     normalMap: textures.redCarpetNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: textures.redCarpetRoughness,
     roughness: 0.82,
     metalness: 0.05,
-    ior: 1.48,
-    sheen: 0.72,
-    sheenColor: new THREE.Color(0xff9b7a),
     side: THREE.FrontSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const ceilingMat = new THREE.MeshPhysicalMaterial({
+  const ceilingMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
     color: 0xd9a76a,
     roughness: 0.8,
     metalness: 0.1,
-    ior: 1.54,
     side: THREE.FrontSide,
   });
-  const roofMat = new THREE.MeshPhysicalMaterial({
+  const roofMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     roughnessMap: textures.silkRoughness,
     color: 0xa14429,
     roughness: 0.75,
-    ior: 1.48,
   });
   const hayMat = new THREE.MeshStandardMaterial({ color: 0xd1ab4e, roughness: 0.9 });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
     color: 0xf4c552,
     roughness: 0.32,
     metalness: 0.92,
-    ior: 1.62,
-    specularIntensity: 1.0,
-    anisotropy: 0.5,
   });
-  const caparisonMat = new THREE.MeshPhysicalMaterial({
+  const caparisonMat = new THREE.MeshStandardMaterial({
     map: textures.velvetCurtain,
     normalMap: textures.velvetCurtainNormal,
     roughnessMap: textures.silkRoughness,
     roughness: 0.72,
-    sheen: 0.68,
-    ior: 1.48,
   });
-  const gemMat = new THREE.MeshPhysicalMaterial({
+  const gemMat = new THREE.MeshStandardMaterial({
     color: 0xd1263c,
     roughness: 0.1,
-    ior: 1.77,
-    specularIntensity: 1.0,
-    clearcoat: 1.0,
   });
 
   // Recessed Sub-Plinth + Elevated Continuous UV-Mapped Red Carpet Plane (zero z-fighting)
@@ -9403,22 +9175,14 @@ export function createHorseStableModel(
 
   [-8.6, -2.9, 2.9, 8.6].forEach((hx, idx) => {
     const pal = coatPalette[idx % coatPalette.length];
-    const coatMat = new THREE.MeshPhysicalMaterial({
+    const coatMat = new THREE.MeshStandardMaterial({
       color: pal.coat,
       roughness: 0.36,
       metalness: 0.04,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.45,
-      sheen: 0.42,
-      sheenRoughness: 0.48,
-      sheenColor: new THREE.Color(0xffffff),
     });
-    const maneMat = new THREE.MeshPhysicalMaterial({
+    const maneMat = new THREE.MeshStandardMaterial({
       color: pal.mane,
       roughness: 0.46,
-      sheen: 0.85,
-      sheenRoughness: 0.35,
-      sheenColor: new THREE.Color(0xfff5e0),
     });
 
     const steed = createRoyalHorseUnit(coatMat, maneMat, caparisonMat, goldMat, gemMat, false);
@@ -9668,7 +9432,7 @@ export function createMonumentalStepwellModel(
   group.position.set(x, 0, z);
   const colliders: BoxCollider[] = [];
 
-  const stoneMat = new THREE.MeshPhysicalMaterial({
+  const stoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
@@ -9676,10 +9440,8 @@ export function createMonumentalStepwellModel(
     aoMapIntensity: 0.72,
     color: 0xdfb985,
     roughness: 0.84,
-    ior: 1.54,
-    specularIntensity: 0.44,
   });
-  const trimMat = new THREE.MeshPhysicalMaterial({
+  const trimMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     roughnessMap: textures.sandstoneRoughness,
@@ -9687,10 +9449,8 @@ export function createMonumentalStepwellModel(
     aoMapIntensity: 0.72,
     color: 0xa26635,
     roughness: 0.74,
-    ior: 1.54,
-    specularIntensity: 0.48,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -9698,22 +9458,16 @@ export function createMonumentalStepwellModel(
     color: 0xefc04b,
     roughness: 0.30,
     metalness: 0.92,
-    ior: 1.62,
   });
-  const waterMat = new THREE.MeshPhysicalMaterial({
+  const waterMat = new THREE.MeshStandardMaterial({
     map: textures.water,
     normalMap: textures.waterNormal,
     normalScale: new THREE.Vector2(1.0, 1.0),
     color: 0x2fa8c2,
     roughness: 0.05,
     metalness: 0.08,
-    ior: 1.333,
-    reflectivity: 0.96,
-    specularIntensity: 1.0,
     transparent: true,
     opacity: 0.74,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -9813,7 +9567,6 @@ export function createMonumentalStepwellModel(
   walls.forEach((wl) => {
     const parapet = new THREE.Mesh(new THREE.BoxGeometry(wl.w, 1.05, wl.d), trimMat);
     parapet.position.set(wl.lx, 0.52, wl.lz);
-    parapet.castShadow = true;
     group.add(parapet);
 
     colliders.push({
@@ -9869,13 +9622,11 @@ export function createGiantTurtleModel(scale = 1.0): {
   const shellMat = new THREE.MeshStandardMaterial({ color: 0x3b4928, roughness: 0.62 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x736339, roughness: 0.68 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x4b5c34, roughness: 0.72 });
-  const eyeMat = new THREE.MeshPhysicalMaterial({
+  const eyeMat = new THREE.MeshStandardMaterial({
     color: 0xf5d664,
     emissive: 0xd4a928,
     emissiveIntensity: 0.55,
     roughness: 0.08,
-    ior: 1.44,
-    clearcoat: 1.0,
   });
 
   const carapace = new THREE.Mesh(
@@ -9942,13 +9693,11 @@ export function createCrocodileModel(): { root: THREE.Group; tailPivot: THREE.Gr
   const root = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0x364a2a, roughness: 0.78 });
   const scuteMat = new THREE.MeshStandardMaterial({ color: 0x24311b, roughness: 0.82 });
-  const eyeMat = new THREE.MeshPhysicalMaterial({
+  const eyeMat = new THREE.MeshStandardMaterial({
     color: 0xeed45b,
     emissive: 0xc29e20,
     emissiveIntensity: 0.5,
     roughness: 0.08,
-    ior: 1.44,
-    clearcoat: 1.0,
   });
 
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.45, 6, 10), bodyMat);
@@ -9993,22 +9742,19 @@ export function createCrocodileModel(): { root: THREE.Group; tailPivot: THREE.Gr
  */
 export function createJellyfishModel(tintHex: number): { root: THREE.Group; bell: THREE.Mesh } {
   const root = new THREE.Group();
-  const bellMat = new THREE.MeshPhysicalMaterial({
+  const bellMat = new THREE.MeshStandardMaterial({
     color: tintHex,
     emissive: tintHex,
     emissiveIntensity: 0.42,
     transparent: true,
     opacity: 0.68,
     roughness: 0.16,
-    ior: 1.38,
-    clearcoat: 0.9,
   });
-  const tentacleMat = new THREE.MeshPhysicalMaterial({
+  const tentacleMat = new THREE.MeshStandardMaterial({
     color: tintHex,
     emissive: tintHex,
     emissiveIntensity: 0.55,
     roughness: 0.22,
-    ior: 1.38,
     transparent: true,
     opacity: 0.72,
   });
@@ -10033,10 +9779,9 @@ export function createJellyfishModel(tintHex: number): { root: THREE.Group; bell
  */
 export function createDolphinModel(): { root: THREE.Group; tailPivot: THREE.Group } {
   const root = new THREE.Group();
-  const skinMat = new THREE.MeshPhysicalMaterial({
+  const skinMat = new THREE.MeshStandardMaterial({
     color: 0x5c89a6,
     roughness: 0.22,
-    clearcoat: 0.85,
   });
   const bellyMat = new THREE.MeshStandardMaterial({ color: 0xcfe2ec, roughness: 0.35 });
 
@@ -10272,7 +10017,7 @@ function createVajraGadaMace(
     goldMat
   );
   shaft.position.set(0, 0.18, 0);
-  shaft.castShadow = true;
+  shaft.castShadow = false;
   gada.add(shaft);
 
   // Pommel spike
@@ -10291,7 +10036,7 @@ function createVajraGadaMace(
   const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.185, 8, 6), goldMat);
   headSphere.scale.set(1.0, 1.12, 1.0);
   headSphere.position.set(0, 0.82, 0);
-  headSphere.castShadow = true;
+  headSphere.castShadow = false;
   gada.add(headSphere);
 
   // Glowing core band & sunburst ribs around the Gada head
@@ -10313,7 +10058,7 @@ function createVajraGadaMace(
 
   const spire = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 7), goldMat);
   spire.position.set(0, 1.08, 0);
-  spire.castShadow = true;
+  spire.castShadow = false;
   gada.add(spire);
 
   return gada;
@@ -10331,41 +10076,32 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     normalScale: 0.14,
     cacheTag: 'hanuman',
   });
-  const furTrimMat = new THREE.MeshPhysicalMaterial({
+  const furTrimMat = new THREE.MeshStandardMaterial({
     color: 0x5c3c24,
     roughness: 0.72,
-    sheen: 0.55,
-    sheenRoughness: 0.6,
-    sheenColor: new THREE.Color(0x9a6d48),
   });
-  const dhotiMat = new THREE.MeshPhysicalMaterial({
+  const dhotiMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     roughnessMap: textures.silkRoughness,
     color: 0xe64a19,
     roughness: 0.62,
     metalness: 0.12,
-    sheen: 0.75,
-    sheenColor: new THREE.Color(0xffd268),
   });
-  const dhotiGoldTrimMat = new THREE.MeshPhysicalMaterial({
+  const dhotiGoldTrimMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: 0xf4be3d,
     roughness: 0.36,
     metalness: 0.62,
-    sheen: 0.85,
-    sheenColor: new THREE.Color(0xffe794),
   });
-  const capeMat = new THREE.MeshPhysicalMaterial({
+  const capeMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: 0xc92a18,
     roughness: 0.64,
-    sheen: 0.8,
-    sheenColor: new THREE.Color(0xffbd4a),
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(0.88, 0.88),
@@ -10374,32 +10110,24 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     color: 0xf4c54e,
     roughness: 0.22,
     metalness: 0.95,
-    ior: 1.68,
-    specularIntensity: 1.0,
-    anisotropy: 0.72,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.16,
     envMapIntensity: 1.38,
   });
-  const rubyMat = new THREE.MeshPhysicalMaterial({
+  const rubyMat = new THREE.MeshStandardMaterial({
     color: 0xe5243b,
     emissive: 0x6e0814,
     emissiveIntensity: 0.45,
     roughness: 0.1,
-    clearcoat: 1.0,
   });
-  const emeraldMat = new THREE.MeshPhysicalMaterial({
+  const emeraldMat = new THREE.MeshStandardMaterial({
     color: 0x16a34a,
     emissive: 0x064e24,
     emissiveIntensity: 0.4,
     roughness: 0.12,
-    clearcoat: 1.0,
   });
-  const pearlMat = new THREE.MeshPhysicalMaterial({
+  const pearlMat = new THREE.MeshStandardMaterial({
     color: 0xfaf5eb,
     roughness: 0.18,
     metalness: 0.08,
-    clearcoat: 0.85,
   });
   const emberMat = new THREE.MeshStandardMaterial({
     color: 0xffaa2b,
@@ -10413,40 +10141,30 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     emissiveIntensity: 0.22,
     roughness: 0.52,
   });
-  const hairMat = new THREE.MeshPhysicalMaterial({
+  const hairMat = new THREE.MeshStandardMaterial({
     color: 0x1c1310,
     roughness: 0.45,
     metalness: 0.04,
-    sheen: 0.34,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0x523626),
   });
   hairMat.userData.lifelikeSkin = true;
-  const lipMat = new THREE.MeshPhysicalMaterial({
+  const lipMat = new THREE.MeshStandardMaterial({
     color: 0x9c5949,
     roughness: 0.4,
     metalness: 0.0,
-    ior: 1.4,
-    sheen: 0.22,
-    sheenColor: new THREE.Color(0xd28a77),
   });
   lipMat.userData.lifelikeSkin = true;
   const cavityDarkMat = new THREE.MeshStandardMaterial({
     color: 0x2e1713,
     roughness: 0.85,
   });
-  const eyeWhiteMat = new THREE.MeshPhysicalMaterial({
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf7f2ea,
     roughness: 0.12,
-    ior: 1.38,
-    clearcoat: 0.95,
   });
   eyeWhiteMat.userData.lifelikeSkin = true;
-  const irisMat = new THREE.MeshPhysicalMaterial({
+  const irisMat = new THREE.MeshStandardMaterial({
     color: 0x6b3a1c,
     roughness: 0.1,
-    ior: 1.42,
-    clearcoat: 1.0,
   });
   irisMat.userData.lifelikeSkin = true;
   const limbalMat = new THREE.MeshStandardMaterial({
@@ -10454,19 +10172,16 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     roughness: 0.32,
   });
   limbalMat.userData.lifelikeSkin = true;
-  const pupilMat = new THREE.MeshPhysicalMaterial({
+  const pupilMat = new THREE.MeshStandardMaterial({
     color: 0x080607,
     roughness: 0.05,
-    ior: 1.52,
-    clearcoat: 1.0,
   });
   pupilMat.userData.lifelikeSkin = true;
-  const catchlightMat = new THREE.MeshPhysicalMaterial({
+  const catchlightMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
     emissiveIntensity: 0.85,
     roughness: 0.04,
-    clearcoat: 1.0,
   });
   const leatherMat = new THREE.MeshStandardMaterial({
     map: textures.bark,
@@ -10500,7 +10215,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
       18
     );
     const upperThigh = new THREE.Mesh(upperThighDhotiGeo, dhotiMat);
-    upperThigh.castShadow = true;
+    upperThigh.castShadow = false;
     upperThigh.receiveShadow = true;
     legPivot.add(upperThigh);
 
@@ -10529,7 +10244,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     );
     const thighMesh = new THREE.Mesh(thighGeo, skinMat);
     thighMesh.position.y = -0.265;
-    thighMesh.castShadow = true;
+    thighMesh.castShadow = false;
     thighMesh.receiveShadow = true;
     legPivot.add(thighMesh);
 
@@ -10560,7 +10275,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     );
     const shin = new THREE.Mesh(shinGeo, skinMat);
     shin.position.y = 0.012;
-    shin.castShadow = true;
+    shin.castShadow = false;
     shin.receiveShadow = true;
     kneePivot.add(shin);
 
@@ -10606,7 +10321,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
   );
   waistWrap.position.y = -0.025;
   waistWrap.scale.set(1.18, 1.0, 0.88);
-  waistWrap.castShadow = true;
+  waistWrap.castShadow = false;
   waistWrap.receiveShadow = true;
   torso.add(waistWrap);
 
@@ -10632,7 +10347,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
       new THREE.TubeGeometry(kachchhaSwag, 18, 0.018, 8, false),
       dhotiMat
     );
-    swagMesh.castShadow = true;
+    swagMesh.castShadow = false;
     torso.add(swagMesh);
 
     const swagBorderCurve = new THREE.CatmullRomCurve3([
@@ -10669,7 +10384,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
   const centerPleat = new THREE.Mesh(centerPleatGeo, dhotiMat);
   centerPleat.position.set(0, 0.048, 0.164);
   centerPleat.rotation.x = -0.095;
-  centerPleat.castShadow = true;
+  centerPleat.castShadow = false;
   centerPleat.receiveShadow = true;
   centerPleat.userData.customPleatScale = true;
 
@@ -10732,7 +10447,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
       new THREE.Vector3(s * 0.17, 0.618, -0.075),
     ]);
     const strap = new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 18, 0.013, 6, false), goldMat);
-    strap.castShadow = true;
+    strap.castShadow = false;
     torso.add(strap);
   });
 
@@ -10775,7 +10490,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     new THREE.TubeGeometry(rearShoulderYokeCurve, 20, 0.022, 8, false),
     capeMat
   );
-  rearShoulderYoke.castShadow = true;
+  rearShoulderYoke.castShadow = false;
   torso.add(rearShoulderYoke);
 
   [-1, 1].forEach((s) => {
@@ -10838,7 +10553,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     const segGeo = new THREE.CylinderGeometry(r1, r0, tLen, 10);
     segGeo.translate(0, tLen * 0.5, 0);
     const segMesh = new THREE.Mesh(segGeo, furTrimMat);
-    segMesh.castShadow = true;
+    segMesh.castShadow = false;
     tp.add(segMesh);
 
     if (idx === tailLengths.length - 1) {
@@ -10867,7 +10582,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
 
   const cranium = new THREE.Mesh(createRamAnatomicalHeadGeometry(22, 24), skinMat);
   cranium.scale.set(1.1, 1.05, 1.07);
-  cranium.castShadow = true;
+  cranium.castShadow = false;
   cranium.receiveShadow = true;
   headGroup.add(cranium);
 
@@ -10969,7 +10684,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     ear.position.set(side * 0.083, -0.004, -0.004);
     ear.rotation.y = side > 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
     if (side < 0) ear.scale.x = -1;
-    ear.castShadow = true;
+    ear.castShadow = false;
     headGroup.add(ear);
 
     const kundala = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0055, 6, 12), goldMat);
@@ -11068,7 +10783,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     goldMat
   );
   crownBaseBand.position.y = 0.024;
-  crownBaseBand.castShadow = true;
+  crownBaseBand.castShadow = false;
   crownGroup.add(crownBaseBand);
 
   const crownMidBand = new THREE.Mesh(
@@ -11097,7 +10812,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
   const mukutDomeGeo = new THREE.LatheGeometry(mukutProfile, 24);
   mukutDomeGeo.computeVertexNormals();
   const mukutDome = new THREE.Mesh(mukutDomeGeo, goldMat);
-  mukutDome.castShadow = true;
+  mukutDome.castShadow = false;
   crownGroup.add(mukutDome);
 
   // Scalloped Amalaka Jewel Ring & Top Pearl Kalasha Finial
@@ -11160,7 +10875,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
 
     const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), skinMat);
     shoulderCap.position.set(-sideSign * 0.008, -0.006, 0);
-    shoulderCap.castShadow = true;
+    shoulderCap.castShadow = false;
     armPivot.add(shoulderCap);
 
     // Sculpted Golden Skanda-Kavacha Pauldron attached to armPivot so it articulates smoothly without torso clipping
@@ -11171,7 +10886,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     pauldron.scale.set(1.02, 0.92, 1.05);
     pauldron.position.set(sideSign * 0.006, 0.012, 0);
     pauldron.rotation.z = -sideSign * 0.45;
-    pauldron.castShadow = true;
+    pauldron.castShadow = false;
     armPivot.add(pauldron);
 
     const pauldronGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.014, 0), rubyMat);
@@ -11190,7 +10905,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
       18
     );
     const upperArm = new THREE.Mesh(upperArmGeo, skinMat);
-    upperArm.castShadow = true;
+    upperArm.castShadow = false;
     upperArm.receiveShadow = true;
     armPivot.add(upperArm);
 
@@ -11219,7 +10934,7 @@ export function createHanumanModel(textures: ProceduralTextures): CharacterRig {
     );
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.y = 0.01;
-    forearm.castShadow = true;
+    forearm.castShadow = false;
     forearm.receiveShadow = true;
     elbowPivot.add(forearm);
 
@@ -11290,50 +11005,41 @@ export function createLakshmanModel(textures: ProceduralTextures): CharacterRig 
     normalScale: 0.12,
     cacheTag: 'lakshman',
   });
-  const naturalLipMat = new THREE.MeshPhysicalMaterial({
+  const naturalLipMat = new THREE.MeshStandardMaterial({
     color: 0xa66252,
     roughness: 0.4,
     metalness: 0.0,
-    ior: 1.4,
-    sheen: 0.2,
-    sheenColor: new THREE.Color(0xd9907e),
     flatShading: false,
   });
   naturalLipMat.userData.lifelikeSkin = true;
-  const naturalHairMat = new THREE.MeshPhysicalMaterial({
+  const naturalHairMat = new THREE.MeshStandardMaterial({
     color: 0x191311,
     roughness: 0.44,
     metalness: 0.04,
-    sheen: 0.34,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0x4b3528),
     flatShading: false,
   });
   naturalHairMat.userData.lifelikeSkin = true;
 
-  const silverGoldMat = new THREE.MeshPhysicalMaterial({
+  const silverGoldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     color: 0xdbe6f0,
     roughness: 0.24,
     metalness: 0.95,
-    clearcoat: 0.42,
   });
-  const emeraldSilkMat = new THREE.MeshPhysicalMaterial({
+  const emeraldSilkMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: 0x0f6e5c,
     roughness: 0.62,
     metalness: 0.14,
-    sheen: 0.72,
-    sheenColor: new THREE.Color(0xf6d88c),
   });
 
   // Replace Shyam-Varna skin/lips/hair with Lakshman's lifelike human complexion & emerald-silver silk
   rig.root.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh) return;
-    const mat = m.material as THREE.MeshPhysicalMaterial;
+    const mat = m.material as THREE.MeshStandardMaterial;
     if (!mat) return;
     if (mat.map === textures.royalSkin && mat.color.getHex() === 0xffffff) {
       m.material = fairSkinMat;
@@ -11377,7 +11083,7 @@ export function createLakshmanModel(textures: ProceduralTextures): CharacterRig 
   sword.add(guard);
   const blade = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.72, 0.008), silverGoldMat);
   blade.position.y = 0.45;
-  blade.castShadow = true;
+  blade.castShadow = false;
   sword.add(blade);
   sword.position.set(-0.008, -0.28, 0.035);
   sword.rotation.x = Math.PI * 0.46;
@@ -11400,49 +11106,40 @@ export function createBharatModel(textures: ProceduralTextures): CharacterRig {
     normalScale: 0.13,
     cacheTag: 'bharat',
   });
-  const naturalLipMat = new THREE.MeshPhysicalMaterial({
+  const naturalLipMat = new THREE.MeshStandardMaterial({
     color: 0x945546,
     roughness: 0.42,
     metalness: 0.0,
-    ior: 1.4,
-    sheen: 0.18,
-    sheenColor: new THREE.Color(0xc98371),
     flatShading: false,
   });
   naturalLipMat.userData.lifelikeSkin = true;
-  const naturalHairMat = new THREE.MeshPhysicalMaterial({
+  const naturalHairMat = new THREE.MeshStandardMaterial({
     color: 0x1b1411,
     roughness: 0.45,
     metalness: 0.04,
-    sheen: 0.32,
-    sheenRoughness: 0.48,
-    sheenColor: new THREE.Color(0x4f382b),
     flatShading: false,
   });
   naturalHairMat.userData.lifelikeSkin = true;
 
-  const jadeMat = new THREE.MeshPhysicalMaterial({
+  const jadeMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
     normalMap: textures.silkNormal,
     color: 0x165e44,
     roughness: 0.58,
     metalness: 0.16,
-    sheen: 0.7,
-    sheenColor: new THREE.Color(0xffe082),
   });
-  const burnishedGoldMat = new THREE.MeshPhysicalMaterial({
+  const burnishedGoldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     color: 0xebb944,
     roughness: 0.25,
     metalness: 0.94,
-    clearcoat: 0.4,
   });
 
   rig.root.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh) return;
-    const mat = m.material as THREE.MeshPhysicalMaterial;
+    const mat = m.material as THREE.MeshStandardMaterial;
     if (!mat) return;
     if (mat.map === textures.royalSkin && mat.color.getHex() === 0xffffff) {
       m.material = bronzeSkinMat;
@@ -11510,7 +11207,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
   const rig = createHanumanModel(textures);
   rig.root.name = 'KingSugriva';
 
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -11518,7 +11215,6 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
     color: 0xf5c242,
     roughness: 0.24,
     metalness: 0.92,
-    clearcoat: 0.45,
   });
   const wingAmberMat = new THREE.MeshStandardMaterial({
     map: textures.silkGold,
@@ -11570,7 +11266,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
     );
     pauldron.scale.set(1.15, 0.82, 1.08);
     pauldron.position.set(side * 0.26, 0.44, 0.0);
-    pauldron.castShadow = true;
+    pauldron.castShadow = false;
     rig.torso.add(pauldron);
   });
 
@@ -11594,7 +11290,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
       new THREE.TubeGeometry(boneCurve, 12, 0.048, 7, false),
       goldMat
     );
-    bone.castShadow = true;
+    bone.castShadow = false;
     pivot.add(bone);
 
     // 11 layered sculpted primary & secondary wing feathers fanning wide
@@ -11615,7 +11311,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
       );
       feather.rotation.z = side * (0.28 + t * 0.62);
       feather.rotation.y = side * (-0.12 - t * 0.08);
-      feather.castShadow = true;
+      feather.castShadow = false;
       pivot.add(feather);
     }
     return pivot;
@@ -11640,7 +11336,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
     new THREE.TubeGeometry(tailCurve, 18, 0.078, 8, false),
     furGoldMat
   );
-  tailMesh.castShadow = true;
+  tailMesh.castShadow = false;
   tailPivot.add(tailMesh);
 
   const tailTip = new THREE.Mesh(
@@ -11661,7 +11357,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
       goldMat
     );
     forearmBracer.position.set(0, -0.16, 0.01);
-    forearmBracer.castShadow = true;
+    forearmBracer.castShadow = false;
     elbowPivot.add(forearmBracer);
 
     const pawGroup = new THREE.Group();
@@ -11671,7 +11367,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
       new THREE.BoxGeometry(0.24, 0.2, 0.17),
       furGoldMat
     );
-    palm.castShadow = true;
+    palm.castShadow = false;
     pawGroup.add(palm);
 
     const knuckleGuard = new THREE.Mesh(
@@ -11690,7 +11386,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
       );
       claw.rotation.x = Math.PI * 0.82;
       claw.position.set(fx, -0.135, 0.065);
-      claw.castShadow = true;
+      claw.castShadow = false;
       pawGroup.add(claw);
     }
 
@@ -11759,7 +11455,7 @@ export function createColossalGoldenArcherMonument(
     roughness: 0.78,
     metalness: 0.06,
   });
-  const gildedBronzeMat = new THREE.MeshPhysicalMaterial({
+  const gildedBronzeMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     roughnessMap: textures.armorRoughness,
@@ -11767,7 +11463,6 @@ export function createColossalGoldenArcherMonument(
     color: 0xf4c450,
     roughness: 0.28,
     metalness: 0.88,
-    clearcoat: 0.25,
   });
 
   // Grand tiered carved sandstone colonnade plinth (16m base -> 9m tall)
@@ -12011,7 +11706,7 @@ export function createFloatingCelestialIsland(
     roughness: 0.76,
     envMapIntensity: 0.98,
   });
-  const goldMat = new THREE.MeshPhysicalMaterial({
+  const goldMat = new THREE.MeshStandardMaterial({
     map: textures.armorMetal,
     normalMap: textures.armorNormal,
     normalScale: new THREE.Vector2(0.85, 0.85),
@@ -12020,13 +11715,9 @@ export function createFloatingCelestialIsland(
     color: 0xf5c852,
     roughness: 0.22,
     metalness: 0.94,
-    ior: 1.66,
-    anisotropy: 0.72,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.16,
     envMapIntensity: 1.42,
   });
-  const sandstoneMat = new THREE.MeshPhysicalMaterial({
+  const sandstoneMat = new THREE.MeshStandardMaterial({
     map: textures.sandstone,
     normalMap: textures.sandstoneNormal,
     normalScale: new THREE.Vector2(0.9, 0.9),
@@ -12184,7 +11875,7 @@ export function createMountainCaveModel(
     roughness: 0.88,
     flatShading: true,
   });
-  const crystalMat = new THREE.MeshPhysicalMaterial({
+  const crystalMat = new THREE.MeshStandardMaterial({
     color: spec.crystalHex,
     emissive: spec.crystalHex,
     emissiveIntensity: 1.35,
@@ -12329,12 +12020,11 @@ export function createMountainGardenModel(
     roughness: 0.78,
     flatShading: true,
   });
-  const poolWaterMat = new THREE.MeshPhysicalMaterial({
+  const poolWaterMat = new THREE.MeshStandardMaterial({
     map: textures.water,
     color: 0x3ec5d6,
     roughness: 0.14,
     metalness: 0.08,
-    clearcoat: 0.75,
   });
   const lanternGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffd770,
@@ -12480,7 +12170,7 @@ function buildQuadrupedLegs(
       coatMat
     );
     upper.position.y = -legLen * 0.5;
-    upper.castShadow = true;
+    upper.castShadow = false;
     pivot.add(upper);
 
     const paw = new THREE.Mesh(
@@ -12572,7 +12262,7 @@ export function createTigerModel(textures?: ProceduralTextures): WildlifeRig {
   const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25, 1), furMat);
   cranium.scale.set(1.04, 0.92, 1.06);
   cranium.position.set(0, 0.05, 0.12);
-  cranium.castShadow = true;
+  cranium.castShadow = false;
   headPivot.add(cranium);
 
   const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.22), creamMat);
@@ -12676,7 +12366,7 @@ export function createLionModel(textures?: ProceduralTextures): WildlifeRig {
   const maneRuff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 1), maneMat);
   maneRuff.scale.set(1.08, 1.12, 0.95);
   maneRuff.position.set(0, 0.04, 0.04);
-  maneRuff.castShadow = true;
+  maneRuff.castShadow = false;
   headPivot.add(maneRuff);
 
   const chestMane = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.48, 7), maneMat);
@@ -12729,10 +12419,9 @@ export function createWildElephantModel(textures?: ProceduralTextures): Wildlife
     roughness: 0.86,
     flatShading: true,
   });
-  const tuskMat = new THREE.MeshPhysicalMaterial({
+  const tuskMat = new THREE.MeshStandardMaterial({
     color: 0xf4ecd6,
     roughness: 0.32,
-    clearcoat: 0.25,
     flatShading: true,
   });
 
@@ -12761,7 +12450,7 @@ export function createWildElephantModel(textures?: ProceduralTextures): Wildlife
   headPivot.position.set(0, 2.18, 1.32);
 
   const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.74, 1), hideMat);
-  cranium.castShadow = true;
+  cranium.castShadow = false;
   headPivot.add(cranium);
 
   const earPivots: THREE.Group[] = [];

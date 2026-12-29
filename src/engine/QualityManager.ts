@@ -77,10 +77,11 @@ export interface FrameScaleAdjustment {
   resolutionChanged: boolean;
 }
 
-const MIN_DYNAMIC_RES_SCALE = 1.0;
+const MIN_DYNAMIC_RES_SCALE = 0.65;
 
-function quantizeResScale(_v: number): number {
-  return 1.0;
+function quantizeResScale(v: number): number {
+  const clamped = Math.max(MIN_DYNAMIC_RES_SCALE, Math.min(1.0, v));
+  return Math.round(clamped * 20) / 20;
 }
 
 function clampTierToCeiling(
@@ -146,33 +147,33 @@ export function buildQualityProfile(
   const msaaLow = isSoftwareGl ? 0 : Math.min(2, maxSamples || 2);
 
   if (tier === 'EXTREME' && !isSoftwareGl) {
-    const texSize: TextureResolutionTier = maxTex >= 4096 ? 2048 : 1024;
-    const keyShadow = Math.min(maxTex, 4096);
+    const texSize: TextureResolutionTier = maxTex >= 4096 ? 1024 : 512;
+    const keyShadow = Math.min(maxTex, 2048);
     return {
       tier: 'EXTREME',
-      pixelRatioCap: isMobile ? 2.5 : 3.0,
+      pixelRatioCap: isMobile ? 1.5 : 1.75,
       keyShadowSize: keyShadow,
-      shadowFrustumHalf: 42,
+      shadowFrustumHalf: 32,
       shadowType: THREE.PCFSoftShadowMap,
       shadowsEnabled: true,
-      torchShadowSize: Math.min(maxTex, 1024),
-      torchShadowEnabled: true,
-      maxActiveNightLamps: isMobile ? 4 : 8,
-      composerSamples: msaaHigh,
-      composerHalfFloat: true,
-      underwaterScale: 1.0,
+      torchShadowSize: Math.min(maxTex, 512),
+      torchShadowEnabled: !isMobile,
+      maxActiveNightLamps: isMobile ? 3 : 6,
+      composerSamples: isMobile ? 0 : msaaLow,
+      composerHalfFloat: !isMobile,
+      underwaterScale: 0.85,
       postProcessScale: 1.0,
-      sharpnessFactor: 1.0,
-      edgeEnhanceIntensity: 1.0,
+      sharpnessFactor: 0.85,
+      edgeEnhanceIntensity: 0.85,
       smoothFilterStrength: 0.0,
       toneMapping: THREE.ACESFilmicToneMapping,
-      particleScale: isMobile ? 1.15 : 1.5,
-      cameraFar: 8200,
+      particleScale: isMobile ? 0.9 : 1.15,
+      cameraFar: 6200,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: 16,
+      anisotropyCap: 8,
       skipNonEssentialMipmaps: false,
-      distanceCullScale: isMobile ? 3.2 : 4.5,
+      distanceCullScale: isMobile ? 2.4 : 3.2,
       shaderLevel: 'FULL',
       allowEnvIbl: true,
       vramBudgetMb,
@@ -186,33 +187,33 @@ export function buildQualityProfile(
 
   if (tier === 'ULTRA' && !isSoftwareGl) {
     const texSize: TextureResolutionTier =
-      vramBudgetMb >= 280 && maxTex >= 4096 ? 2048 : 1024;
-    const keyShadow = Math.min(maxTex, isMobile ? 2048 : 4096);
+      vramBudgetMb >= 320 && maxTex >= 4096 ? 1024 : 512;
+    const keyShadow = Math.min(maxTex, isMobile ? 1024 : 2048);
     return {
       tier: 'ULTRA',
-      pixelRatioCap: isMobile ? 2.5 : 3.0,
+      pixelRatioCap: isMobile ? 1.25 : 1.5,
       keyShadowSize: keyShadow,
-      shadowFrustumHalf: isMobile ? 30 : 36,
+      shadowFrustumHalf: isMobile ? 20 : 24,
       shadowType: THREE.PCFSoftShadowMap,
       shadowsEnabled: true,
-      torchShadowSize: Math.min(maxTex, 1024),
-      torchShadowEnabled: true,
-      maxActiveNightLamps: isMobile ? 4 : 6,
-      composerSamples: msaaHigh,
-      composerHalfFloat: true,
-      underwaterScale: 1.0,
+      torchShadowSize: 0,
+      torchShadowEnabled: false,
+      maxActiveNightLamps: isMobile ? 2 : 4,
+      composerSamples: 0,
+      composerHalfFloat: false,
+      underwaterScale: 0.78,
       postProcessScale: 1.0,
-      sharpnessFactor: 1.0,
-      edgeEnhanceIntensity: 1.0,
+      sharpnessFactor: 0.8,
+      edgeEnhanceIntensity: 0.8,
       smoothFilterStrength: 0.0,
       toneMapping: THREE.ACESFilmicToneMapping,
-      particleScale: isMobile ? 1.0 : 1.25,
-      cameraFar: 7600,
+      particleScale: isMobile ? 0.75 : 1.0,
+      cameraFar: 5800,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: 16,
+      anisotropyCap: 8,
       skipNonEssentialMipmaps: false,
-      distanceCullScale: isMobile ? 2.8 : 3.8,
+      distanceCullScale: isMobile ? 2.1 : 2.8,
       shaderLevel: 'FULL',
       allowEnvIbl: true,
       vramBudgetMb,
@@ -226,37 +227,33 @@ export function buildQualityProfile(
 
   if (tier === 'HIGH' && !isSoftwareGl) {
     const texSize: TextureResolutionTier =
-      vramBudgetMb >= 380 && !isMobile && maxTex >= 4096
-        ? 2048
-        : vramBudgetMb < 140
-        ? 512
-        : 1024;
-    const keyShadow = Math.min(maxTex, isMobile ? 2048 : 4096);
+      vramBudgetMb >= 280 && !isMobile ? 1024 : 512;
+    const keyShadow = Math.min(maxTex, 1024);
     return {
       tier: 'HIGH',
-      pixelRatioCap: isMobile ? 2.5 : 3.0,
+      pixelRatioCap: isMobile ? 1.25 : 1.5,
       keyShadowSize: keyShadow,
-      shadowFrustumHalf: isMobile ? 26 : 32,
+      shadowFrustumHalf: isMobile ? 20 : 24,
       shadowType: THREE.PCFShadowMap,
       shadowsEnabled: true,
-      torchShadowSize: Math.min(maxTex, 1024),
-      torchShadowEnabled: true,
-      maxActiveNightLamps: isMobile ? 3 : 5,
-      composerSamples: msaaHigh,
-      composerHalfFloat: vramBudgetMb >= 220 && !isMobile,
-      underwaterScale: 1.0,
+      torchShadowSize: 0,
+      torchShadowEnabled: false,
+      maxActiveNightLamps: isMobile ? 2 : 3,
+      composerSamples: 0,
+      composerHalfFloat: false,
+      underwaterScale: 0.75,
       postProcessScale: 1.0,
-      sharpnessFactor: 1.0,
-      edgeEnhanceIntensity: 1.0,
+      sharpnessFactor: 0.75,
+      edgeEnhanceIntensity: 0.75,
       smoothFilterStrength: 0.0,
       toneMapping: THREE.ACESFilmicToneMapping,
-      particleScale: isHighEndDesktop ? 1.1 : 0.9,
-      cameraFar: 7000,
+      particleScale: isHighEndDesktop ? 0.9 : 0.7,
+      cameraFar: 5200,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: 16,
+      anisotropyCap: 4,
       skipNonEssentialMipmaps: false,
-      distanceCullScale: isMobile ? 2.4 : 3.2,
+      distanceCullScale: isMobile ? 1.9 : 2.4,
       shaderLevel: 'FULL',
       allowEnvIbl: true,
       vramBudgetMb,
@@ -269,32 +266,32 @@ export function buildQualityProfile(
   }
 
   if (tier === 'MEDIUM' && !isSoftwareGl) {
-    const texSize: TextureResolutionTier = vramBudgetMb < 105 ? 512 : 1024;
+    const texSize: TextureResolutionTier = 512;
     return {
       tier: 'MEDIUM',
-      pixelRatioCap: 2.0,
-      keyShadowSize: Math.min(maxTex, 2048),
-      shadowFrustumHalf: 22,
+      pixelRatioCap: 1.2,
+      keyShadowSize: Math.min(maxTex, 1024),
+      shadowFrustumHalf: 18,
       shadowType: THREE.PCFShadowMap,
       shadowsEnabled: true,
-      torchShadowSize: 512,
-      torchShadowEnabled: vramBudgetMb >= 120,
-      maxActiveNightLamps: 2,
-      composerSamples: msaaHigh,
+      torchShadowSize: 0,
+      torchShadowEnabled: false,
+      maxActiveNightLamps: 1,
+      composerSamples: 0,
       composerHalfFloat: false,
-      underwaterScale: 1.0,
+      underwaterScale: 0.75,
       postProcessScale: 1.0,
-      sharpnessFactor: 1.0,
-      edgeEnhanceIntensity: 1.0,
+      sharpnessFactor: 0.7,
+      edgeEnhanceIntensity: 0.7,
       smoothFilterStrength: 0.0,
       toneMapping: THREE.ACESFilmicToneMapping,
-      particleScale: 0.55,
-      cameraFar: 6000,
+      particleScale: 0.45,
+      cameraFar: 4600,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: 16,
+      anisotropyCap: 4,
       skipNonEssentialMipmaps: false,
-      distanceCullScale: 2.0,
+      distanceCullScale: 1.7,
       shaderLevel: 'BALANCED',
       allowEnvIbl: true,
       vramBudgetMb,
@@ -302,7 +299,7 @@ export function buildQualityProfile(
       motionBlurEnabled: false,
       cloudDetailEnabled: true,
       waterfallDetailEnabled: true,
-      shaderSlopeBlendEnabled: true,
+      shaderSlopeBlendEnabled: false,
     };
   }
 
@@ -311,31 +308,31 @@ export function buildQualityProfile(
 
   return {
     tier: 'LOW',
-    pixelRatioCap: 2.0,
-    keyShadowSize: Math.min(maxTex, 1024),
-    shadowFrustumHalf: 18,
+    pixelRatioCap: 1.0,
+    keyShadowSize: Math.min(maxTex, 512),
+    shadowFrustumHalf: 16,
     shadowType: THREE.PCFShadowMap,
-    shadowsEnabled: !isSoftwareGl && (!isVeryWeak || vramBudgetMb >= 64),
+    shadowsEnabled: !isSoftwareGl && !isVeryWeak,
     torchShadowSize: 0,
     torchShadowEnabled: false,
     maxActiveNightLamps: isVeryWeak || isSoftwareGl ? 0 : 1,
-    composerSamples: msaaLow,
+    composerSamples: 0,
     composerHalfFloat: false,
-    underwaterScale: 1.0,
+    underwaterScale: 0.7,
     postProcessScale: 1.0,
-    sharpnessFactor: 1.0,
-    edgeEnhanceIntensity: 1.0,
+    sharpnessFactor: 0.5,
+    edgeEnhanceIntensity: 0.5,
     smoothFilterStrength: 0.0,
     toneMapping: THREE.ACESFilmicToneMapping,
-    particleScale: 0.3,
-    cameraFar: 5200,
+    particleScale: 0.25,
+    cameraFar: 4000,
     fogFarScale: 0.0,
     textureSize: tightTex,
-    anisotropyCap: 16,
-    skipNonEssentialMipmaps: vramBudgetMb < 80,
-    distanceCullScale: 1.6,
+    anisotropyCap: 2,
+    skipNonEssentialMipmaps: true,
+    distanceCullScale: 1.4,
     shaderLevel: 'FAST',
-    allowEnvIbl: vramBudgetMb >= 70 && !isSoftwareGl,
+    allowEnvIbl: vramBudgetMb >= 90 && !isSoftwareGl,
     vramBudgetMb,
     bloomEnabled: false,
     motionBlurEnabled: false,

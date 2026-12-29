@@ -298,6 +298,14 @@ import {
   type ViradhaUpdateCallbacks,
 } from './rishiVillageViradha';
 import {
+  buildOrchard30kmSystem,
+  type Orchard30kmSystem,
+} from './orchard30kmSystem';
+import {
+  buildAdivasiVillageSystem,
+  type AdivasiVillageSystem,
+} from './adivasiVillageSystem';
+import {
   CinematicColorGradingShader,
   createHeroContactShadow,
   createSacredEmissiveMaps,
@@ -1294,6 +1302,9 @@ export class RamayanaWorldEngine {
   private trainingWeaponsWorld: TrainingWeaponsWorld | null = null;
   private hanumanRescue: HanumanRescueSystem | null = null;
   private rishiViradha: RishiVillageViradhaSystem | null = null;
+  private orchard30km: Orchard30kmSystem | null = null;
+  private adivasiVillage: AdivasiVillageSystem | null = null;
+  private shadowFrameCounter = 0;
   private viradhaGadaMesh: THREE.Group | null = null;
   private viradhaGadaAttachedTo: THREE.Object3D | null = null;
   private missionPathfinding: MissionPathfindingSystem | null = null;
@@ -1819,7 +1830,8 @@ export class RamayanaWorldEngine {
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !this.isSoftwareGl;
     renderer.shadowMap.type = profile.shadowType;
-    renderer.shadowMap.autoUpdate = profile.tier !== 'LOW';
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = !this.isSoftwareGl;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -2201,9 +2213,9 @@ export class RamayanaWorldEngine {
       (profile.tier === 'HIGH' || profile.tier === 'ULTRA' || profile.tier === 'EXTREME')
     ) {
       const bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(w, h),
-        profile.tier === 'EXTREME' ? 0.28 : profile.tier === 'ULTRA' ? 0.22 : 0.16,
-        profile.tier === 'EXTREME' ? 0.34 : 0.28,
+        new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+        profile.tier === 'EXTREME' ? 0.26 : profile.tier === 'ULTRA' ? 0.2 : 0.14,
+        profile.tier === 'EXTREME' ? 0.32 : 0.26,
         profile.tier === 'EXTREME' ? 0.90 : 0.93
       );
       composer.addPass(bloomPass);
@@ -2267,7 +2279,8 @@ export class RamayanaWorldEngine {
     this.renderer.toneMapping = profile.toneMapping;
     this.renderer.shadowMap.enabled = shadowsActive;
     this.renderer.shadowMap.type = profile.shadowType;
-    this.renderer.shadowMap.autoUpdate = shadowsActive && profile.tier !== 'LOW';
+    // Throttle shadow map rebuilds manually in the frame loop so GPU/CPU save 50-75% shadow cost!
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = shadowsActive;
     this.keyLight.castShadow = shadowsActive;
 
@@ -2348,7 +2361,7 @@ export class RamayanaWorldEngine {
     this.astraVfx?.setShaderQuality(this.dynamicScaler.getTargetShaderLevel());
 
     if (!this.isSoftwareGl) {
-      if (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002) {
+      if (profile.bloomEnabled || this.cameraSubmerged > 0.002) {
         this.rebuildPostComposer(width, height, profile);
       } else {
         this.disposePostComposer();
@@ -2773,32 +2786,29 @@ export class RamayanaWorldEngine {
     const arrowVaneGeo = pm.registerSharedGeometry(new THREE.BoxGeometry(0.004, 0.042, 0.16));
 
     const arrowShaftMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xf2c84b,
         emissive: 0x6b4b08,
         emissiveIntensity: 0.45,
         roughness: 0.3,
         metalness: 0.75,
-        ior: 1.56,
         envMapIntensity: 1.0,
       })
     );
     const arrowTipMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xffe07d,
         emissive: 0xd9a120,
         emissiveIntensity: 1.1,
         roughness: 0.18,
         metalness: 0.9,
-        ior: 1.62,
         envMapIntensity: 1.0,
       })
     );
     const arrowVaneMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xc9382a,
         roughness: 0.58,
-        sheen: 0.45,
         envMapIntensity: 1.0,
       })
     );
@@ -2849,19 +2859,17 @@ export class RamayanaWorldEngine {
     const chakraHaloGeo = pm.registerSharedGeometry(new THREE.TorusGeometry(0.55, 0.11, 8, 24));
 
     const chakraGoldMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xffd24d,
         emissive: 0xd99b1e,
         emissiveIntensity: 1.1,
         roughness: 0.16,
         metalness: 0.92,
-        ior: 1.62,
-        clearcoat: 0.6,
         envMapIntensity: 1.0,
       })
     );
     const chakraFireOuterMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xff5a12,
         emissive: 0xff4206,
         emissiveIntensity: 2.2,
@@ -2872,7 +2880,7 @@ export class RamayanaWorldEngine {
       })
     );
     const chakraFireCoreMat = pm.registerSharedMaterial(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xffdf70,
         emissive: 0xffbf38,
         emissiveIntensity: 2.6,
@@ -3727,15 +3735,13 @@ export class RamayanaWorldEngine {
 
     await checkStage(0.08, 'Sculpting celestial sky & displaced terrain chunks');
 
-    // 1. Multi-Zone Stylized Low-Poly Displaced Open-World Terrain with Clean Facets & Volcanic Magma Seams
-    const terrainMat = new THREE.MeshPhysicalMaterial({
+    // 1. Multi-Zone Stylized Displaced Open-World Terrain (MeshStandardMaterial slashes per-pixel BRDF cost)
+    const terrainMat = new THREE.MeshStandardMaterial({
       map: textures.grassEarth,
       vertexColors: true,
       flatShading: true,
       roughness: 0.92,
       metalness: 0.02,
-      ior: 1.45,
-      specularIntensity: 0.22,
     });
     this.terrainShaderUniforms = {
       uSlopeDetail: { value: initProf.shaderSlopeBlendEnabled ? 1.0 : 0.0 },
@@ -4068,15 +4074,13 @@ export class RamayanaWorldEngine {
     await checkStage(0.28, 'Laying Ayodhya stone avenues & Sarayu bridges');
 
     // 2. Royal Sandstone Pathways & 2.5 km Royal Highway (strictly non-overlapping segments; crossroads replaced by carpet or solid grass)
-    const roadMat = new THREE.MeshPhysicalMaterial({
+    const roadMat = new THREE.MeshStandardMaterial({
       map: textures.avenueStone,
       normalMap: textures.avenueNormal,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: textures.avenueRoughness,
       roughness: 0.84,
       metalness: 0.04,
-      ior: 1.52,
-      specularIntensity: 0.48,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -4158,17 +4162,13 @@ export class RamayanaWorldEngine {
 
     // Single flush non-overlapping Royal Red Carpet pad at the main Sabha Crossroad (0, -56),
     // while outer crossroad boxes (-36, -56), (-14, -56), and (+18, -56) remain clean solid green grass!
-    const crossroadCarpetMat = new THREE.MeshPhysicalMaterial({
+    const crossroadCarpetMat = new THREE.MeshStandardMaterial({
       map: textures.redCarpet,
       normalMap: textures.redCarpetNormal,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: textures.redCarpetRoughness,
       roughness: 0.82,
       metalness: 0.05,
-      ior: 1.48,
-      sheen: 0.72,
-      sheenRoughness: 0.62,
-      sheenColor: new THREE.Color(0xff9b7a),
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -4459,7 +4459,6 @@ export class RamayanaWorldEngine {
 
         const cap = new THREE.Mesh(archCapGeo, bridgeTrimMat);
         cap.position.set(0, 0, offsetZ);
-        cap.castShadow = true;
         cap.receiveShadow = true;
         bridgeGroup.add(cap);
 
@@ -5580,6 +5579,19 @@ export class RamayanaWorldEngine {
     this.scene.add(this.rishiViradha.group);
     for (let i = 0; i < this.rishiViradha.circleColliders.length; i++) {
       const c = this.rishiViradha.circleColliders[i];
+      this.circleColliders.push({ x: c.x, z: c.z, radius: c.r, height: 6 });
+    }
+
+    // Streaming 30 km circular GPU-instanced orchard & Banyan (Vad/Teta/Apple/Mango/Banana/Guava) ecosystem
+    const isLowPerf = this.qualityManager.getProfile().particleScale < 0.75;
+    this.orchard30km = buildOrchard30kmSystem(isLowPerf);
+    this.scene.add(this.orchard30km.group);
+
+    // 20-House Adivasi Gram with Warli mud architecture & High-Graphic Sculpted PBR villagers
+    this.adivasiVillage = buildAdivasiVillageSystem(isLowPerf);
+    this.scene.add(this.adivasiVillage.group);
+    for (let i = 0; i < this.adivasiVillage.circleColliders.length; i++) {
+      const c = this.adivasiVillage.circleColliders[i];
       this.circleColliders.push({ x: c.x, z: c.z, radius: c.r, height: 6 });
     }
 
@@ -15766,6 +15778,13 @@ export class RamayanaWorldEngine {
       );
     }
 
+    if (this.orchard30km) {
+      this.orchard30km.update(this.playerX, this.playerZ);
+    }
+    if (this.adivasiVillage) {
+      this.adivasiVillage.update(dt, elapsed, this.playerX, this.playerZ);
+    }
+
     // Update 3D pathfinding directional arrows & pulsing objective circle every frame
     if (this.missionPathfinding) {
       this.missionPathfinding.update(
@@ -20221,6 +20240,19 @@ export class RamayanaWorldEngine {
         return true;
       }
     }
+    if (this.adivasiVillage) {
+      const adivasiLine = this.adivasiVillage.talkToNearestAdivasi(this.playerX, this.playerZ);
+      if (adivasiLine) {
+        this.npcCaption = {
+          speakerLabel: 'वनवासी समाज (Adivasi Gram)',
+          hindiText: adivasiLine,
+          role: 'CITIZEN',
+          expiresAtMs: performance.now() + 5500,
+        };
+        this.emitHud();
+        return true;
+      }
+    }
     const npc = this.findNearestTalkableNpc(7.5);
     if (!npc) return false;
     // Gently orient the NPC toward the player during conversation
@@ -20438,9 +20470,6 @@ export class RamayanaWorldEngine {
       }
 
       const profile = this.qualityManager.getProfile();
-      if (profile.tier === 'LOW' && (this.simFrameCounter & 1) === 0) {
-        this.renderer.shadowMap.needsUpdate = true;
-      }
 
       if (this.mode === 'PLAYING') {
         this.stepSimulation(dt, elapsed);
@@ -20526,16 +20555,41 @@ export class RamayanaWorldEngine {
         return;
       }
 
-      // Real-time planar river reflection pass (hardware GPU MEDIUM+ when above water)
+      // Throttled shadow map update cadence — keeps shadows smooth while slashing shadow GPU/CPU cost by 50-75%!
+      if (
+        !this.isSoftwareGl &&
+        this.renderer.shadowMap.enabled
+      ) {
+        const sCadence =
+          profile.tier === 'EXTREME'
+            ? 1
+            : profile.tier === 'ULTRA'
+            ? 2
+            : profile.tier === 'HIGH'
+            ? 3
+            : profile.tier === 'MEDIUM'
+            ? 4
+            : 6;
+        this.shadowFrameCounter = (this.shadowFrameCounter + 1) | 0;
+        if (this.shadowFrameCounter % sCadence === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+      }
+
+      // Real-time planar river reflection ONLY when within 240m of Sarayu River (saves full second scene pass elsewhere!)
+      const distToRiverX = Math.abs(this.playerX - riverCenterX(this.playerZ));
+      const nearRiverForRefl =
+        distToRiverX < 240 && this.playerZ > -245 && this.playerZ < 2215;
       if (
         !this.isSoftwareGl &&
         this.planarWaterRefl &&
         this.waterShaderUniforms &&
         this.cameraSubmerged < 0.08 &&
+        nearRiverForRefl &&
         profile.tier !== 'LOW' &&
         this.worldReady
       ) {
-        const reflW = profile.tier === 'EXTREME' ? 640 : profile.tier === 'ULTRA' || profile.tier === 'HIGH' ? 512 : 320;
+        const reflW = profile.tier === 'EXTREME' ? 384 : profile.tier === 'ULTRA' ? 320 : 256;
         const reflH = Math.round(reflW * 0.5625);
         this.planarWaterRefl.ensureTarget(reflW, reflH);
         const reflActive = this.planarWaterRefl.update(
@@ -20544,7 +20598,7 @@ export class RamayanaWorldEngine {
           this.camera,
           this.infiniteRiver?.waterMesh ?? this.waterMesh,
           {
-            throttleEvery: this.hardwareEnvelope.isMobile || profile.tier === 'MEDIUM' ? 2 : 1,
+            throttleEvery: profile.tier === 'EXTREME' ? 2 : 3,
             enabled: true,
           }
         );
@@ -20559,8 +20613,11 @@ export class RamayanaWorldEngine {
         this.waterShaderUniforms.uReflEnabled.value = 0.0;
       }
 
-      // Always run filmic color grading + selective bloom composer on hardware GPUs (MEDIUM+)
-      if (!this.isSoftwareGl && (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002)) {
+      // Skip heavy multi-pass EffectComposer unless bloom is enabled or underwater for locked 60 FPS
+      const useComposer =
+        !this.isSoftwareGl &&
+        (this.cameraSubmerged > 0.002 || profile.bloomEnabled);
+      if (useComposer) {
         if (!this.composer || this.composerDirty) {
           const rw = this.container.clientWidth || window.innerWidth;
           const rh = this.container.clientHeight || window.innerHeight;
