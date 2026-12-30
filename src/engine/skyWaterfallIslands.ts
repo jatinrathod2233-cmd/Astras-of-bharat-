@@ -6,6 +6,11 @@ import {
   WaterfallSkyIslandSpec,
 } from './worldData';
 import type { ProceduralTextures } from './textures';
+import {
+  attachDynamicWindShader,
+  buildRealisticBroadleafTreeGeos,
+  getBotanicalFoliageTextures,
+} from './proceduralTreesPbr';
 
 export interface SkyWaterfallIslandsSystem {
   group: THREE.Group;
@@ -77,6 +82,8 @@ function buildOneWaterfallIsland(
   mistMat: THREE.MeshBasicMaterial,
   splashGeo: THREE.BufferGeometry,
   mistGeo: THREE.BufferGeometry,
+  skyTreeTrunkGeo: THREE.BufferGeometry,
+  skyTreeCrownGeo: THREE.BufferGeometry,
   isMobile: boolean
 ): IslandAnimEntry {
   const rng = makeRng(spec.seed * 31 + 7);
@@ -147,28 +154,26 @@ function buildOneWaterfallIsland(
   shikhara.position.set(0, 9.8 * s, -4.6 * s);
   g.add(shikhara);
 
-  // Small miniature emerald trees on the floating island crown
+  // Realistic 3D PBR branching emerald trees on the floating island crown
   const treeCount = isMobile ? 3 : 5;
   for (let t = 0; t < treeCount; t++) {
     const tAng = (t / treeCount) * Math.PI * 1.4 + Math.PI * 0.8 + (rng() - 0.5) * 0.35;
     const tRad = (8.8 + rng() * 3.8) * s;
     const tx = Math.cos(tAng) * tRad;
     const tz = Math.sin(tAng) * tRad;
-    const tScale = (0.75 + rng() * 0.45) * s;
+    const tScale = (0.78 + rng() * 0.42) * s;
+    const tYaw = rng() * Math.PI * 2;
 
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28 * tScale, 0.44 * tScale, 3.6 * tScale, 6),
-      barkMat
-    );
-    trunk.position.set(tx, 1.6 * s + 1.8 * tScale, tz);
+    const trunk = new THREE.Mesh(skyTreeTrunkGeo, barkMat);
+    trunk.position.set(tx, 1.5 * s, tz);
+    trunk.rotation.y = tYaw;
+    trunk.scale.setScalar(tScale);
     g.add(trunk);
 
-    const crown = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(2.55 * tScale, 1),
-      leafMat
-    );
-    crown.scale.set(1.15, 0.78, 1.12);
-    crown.position.set(tx, 1.6 * s + 4.4 * tScale, tz);
+    const crown = new THREE.Mesh(skyTreeCrownGeo, leafMat);
+    crown.position.set(tx, 1.5 * s, tz);
+    crown.rotation.y = tYaw;
+    crown.scale.setScalar(tScale);
     g.add(crown);
   }
 
@@ -273,16 +278,46 @@ export function buildSkyWaterfallIslandsSystem(
     roughness: 0.28,
     metalness: 0.82,
   });
-  const barkMat = new THREE.MeshStandardMaterial({
-    map: textures.bark,
-    color: 0x7d6247,
-    roughness: 0.92,
+  const bot = getBotanicalFoliageTextures();
+  const skyTree = buildRealisticBroadleafTreeGeos({
+    height: 6.2,
+    baseRadius: 0.42,
+    crownSpread: 2.75,
+    branchCount: 5,
+    rootButtresses: 3,
+    seed: 919,
+    cardScale: 2.6,
+    cardsPerBranch: isMobile ? 2 : 3,
+    rootSink: 0.4,
   });
-  const leafMat = new THREE.MeshStandardMaterial({
-    map: textures.banyanLeaf,
-    color: 0x5da14e,
-    roughness: 0.76,
-  });
+  const barkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: textures.bark,
+      normalMap: textures.barkNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: textures.barkRoughness,
+      color: 0x7d6247,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.4,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 6.2, swayAmp: 0.14, speed: 1.4 }
+  );
+  const leafMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: bot.broadleafMap,
+      normalMap: bot.broadleafNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: bot.roughnessMap,
+      color: 0xd8f3c6,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.48,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'CANOPY', baseY: 1.5, heightSpan: 6.2, swayAmp: 0.28, flutterAmp: 0.085, speed: 1.55 }
+  );
   const waterPoolMat = new THREE.MeshStandardMaterial({
     color: 0x38b6d9,
     emissive: 0x0d5c75,
@@ -359,6 +394,8 @@ export function buildSkyWaterfallIslandsSystem(
       mistMat,
       splashGeo,
       mistGeo,
+      skyTree.trunkGeo,
+      skyTree.crownGeo,
       isMobile
     );
     group.add(entry.islandGroup);

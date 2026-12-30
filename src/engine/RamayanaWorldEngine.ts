@@ -310,6 +310,17 @@ import {
   getProceduralPbrBank,
 } from './proceduralPbr';
 import {
+  attachDynamicWindShader,
+  buildBotanicalFernClumpGeo,
+  buildBotanicalShrubGeo,
+  buildRealisticBroadleafTreeGeos,
+  buildRealisticPineConiferGeos,
+  buildWindLeavesAtmosphere,
+  getBotanicalFoliageTextures,
+  updateGlobalWind,
+  type WindLeavesAtmosphere,
+} from './proceduralTreesPbr';
+import {
   CinematicColorGradingShader,
   createHeroContactShadow,
   createSacredEmissiveMaps,
@@ -1307,6 +1318,7 @@ export class RamayanaWorldEngine {
   private hanumanRescue: HanumanRescueSystem | null = null;
   private rishiViradha: RishiVillageViradhaSystem | null = null;
   private orchard30km: Orchard30kmSystem | null = null;
+  private windLeaves: WindLeavesAtmosphere | null = null;
   private adivasiVillage: AdivasiVillageSystem | null = null;
   private shadowFrameCounter = 0;
   private viradhaGadaMesh: THREE.Group | null = null;
@@ -1776,7 +1788,7 @@ export class RamayanaWorldEngine {
     // Attempt 1: Preferred hardware WebGL2 renderer
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !this.isSoftwareGl,
+        antialias: !this.isSoftwareGl && !this.hardwareEnvelope.isMobile,
         powerPreference: 'high-performance',
         alpha: false,
         stencil: false,
@@ -2163,7 +2175,10 @@ export class RamayanaWorldEngine {
   private getEffectivePixelRatio(profile: QualityProfile): number {
     if (this.isSoftwareGl) return 1;
     const nativeDpr = Math.max(1, window.devicePixelRatio || 1);
-    return Math.min(nativeDpr, Math.max(2, profile.pixelRatioCap));
+    const baseCap = Math.min(nativeDpr, profile.pixelRatioCap);
+    const drs = this.qualityManager.getDynamicResolutionScale();
+    const minFloor = this.hardwareEnvelope.isMobile ? 0.55 : 0.7;
+    return Math.max(minFloor, Math.min(baseCap, baseCap * drs));
   }
 
   private handleVisibilityChange = (): void => {
@@ -2421,7 +2436,7 @@ export class RamayanaWorldEngine {
     const height = this.container.clientHeight || window.innerHeight;
     const pr = this.getEffectivePixelRatio(profile);
     this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     if (this.composer) {
       const w = Math.max(64, Math.floor(width));
       const h = Math.max(64, Math.floor(height));
@@ -5595,6 +5610,10 @@ export class RamayanaWorldEngine {
     this.orchard30km = buildOrchard30kmSystem(isLowPerf);
     this.scene.add(this.orchard30km.group);
 
+    // Atmospheric wind-blown leaves drifting around the player in the global breeze (1 draw call)
+    this.windLeaves = buildWindLeavesAtmosphere(isLowPerf);
+    this.scene.add(this.windLeaves.group);
+
     // 20-House Adivasi Gram with Warli mud architecture & High-Graphic Sculpted PBR villagers
     this.adivasiVillage = buildAdivasiVillageSystem(isLowPerf);
     this.scene.add(this.adivasiVillage.group);
@@ -5618,74 +5637,92 @@ export class RamayanaWorldEngine {
       return (seed - 1) / 2147483646;
     };
 
-    // Stylized Low-Poly Himalayan Pine Conifer Geometry (deep root skirt + taller clear emerald tiers)
-    const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.44, 4.4, 6);
-    pineTrunkGeo.translate(0, 1.6, 0); // extends -0.6m into slopes while clearing +2.8m upward
-    const pineTrunkMat = new THREE.MeshStandardMaterial({
-      map: textures.bark,
-      color: 0x6b472b,
-      roughness: 0.9,
-      flatShading: true,
+    // Realistic 3D PBR Himalayan Pine Conifer (curved tapered trunk + 5 tiered whorls of drooping needle boughs)
+    const bot = getBotanicalFoliageTextures();
+    const isLowPerfForest = this.qualityManager.getProfile().particleScale < 0.75;
+    const pineTree = buildRealisticPineConiferGeos(505);
+    const pineTrunkGeo = pineTree.trunkGeo;
+    const pineFoliageGeo = pineTree.crownGeo;
+
+    const pineTrunkMat = attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.bark,
+        normalMap: textures.barkNormal,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughnessMap: textures.barkRoughness,
+        color: 0x6b482c,
+        roughness: 0.94,
+        metalness: 0.0,
+        envMapIntensity: 0.38,
+      }),
+      { mode: 'TRUNK', baseY: 0, heightSpan: 9.8, swayAmp: 0.16, speed: 1.38 }
+    );
+
+    const pineFoliageMat = attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        map: bot.pineBoughMap,
+        normalMap: bot.pineBoughNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: bot.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.8,
+        metalness: 0.0,
+        envMapIntensity: 0.45,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+      }),
+      { mode: 'CANOPY', baseY: 2.0, heightSpan: 9.6, swayAmp: 0.32, flutterAmp: 0.085, speed: 1.55 }
+    );
+
+    // Realistic 3D PBR Himalayan Broadleaf Deodar/Oak Tree (root buttresses + branching limbs + cupped leaf cards)
+    const broadTree = buildRealisticBroadleafTreeGeos({
+      height: 8.6,
+      baseRadius: 0.52,
+      crownSpread: 3.4,
+      branchCount: 5,
+      rootButtresses: 4,
+      seed: 606,
+      cardScale: 3.1,
+      cardsPerBranch: isLowPerfForest ? 2 : 3,
+      rootSink: 0.7,
     });
+    const broadTrunkGeo = broadTree.trunkGeo;
+    const broadCrownGeo = broadTree.crownGeo;
 
-    const tier1 = new THREE.ConeGeometry(2.35, 3.4, 7);
-    tier1.translate(0, 4.55, 0);
-    const tier2 = new THREE.ConeGeometry(1.85, 3.0, 7);
-    tier2.translate(0, 6.55, 0);
-    const tier3 = new THREE.ConeGeometry(1.25, 2.5, 7);
-    tier3.translate(0, 8.35, 0);
-    const pineFoliageGeo = mergeGeometries([tier1, tier2, tier3], false);
-    tier1.dispose();
-    tier2.dispose();
-    tier3.dispose();
+    const broadCrownMat = attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        map: bot.broadleafMap,
+        normalMap: bot.broadleafNormal,
+        normalScale: new THREE.Vector2(0.88, 0.88),
+        roughnessMap: bot.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0.0,
+        envMapIntensity: 0.48,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+      }),
+      { mode: 'CANOPY', baseY: 1.8, heightSpan: 8.6, swayAmp: 0.3, flutterAmp: 0.09, speed: 1.5 }
+    );
 
-    const pineFoliageMat = new THREE.MeshStandardMaterial({
-      map: textures.foliage,
-      color: 0xffffff,
-      roughness: 0.82,
-      flatShading: true,
-    });
+    // Realistic botanical multi-card flowering/alpine shrubs (replaces dodecahedrons)
+    const shrubGeo = buildBotanicalShrubGeo();
 
-    // Himalayan Broadleaf Deodar/Oak Tree Geometry (deep root anchor + clear trunk height)
-    const broadTrunkGeo = new THREE.CylinderGeometry(0.24, 0.5, 4.0, 6);
-    broadTrunkGeo.translate(0, 1.4, 0); // extends -0.6m down into sloped earth
-    const crownA = new THREE.DodecahedronGeometry(2.2, 1);
-    crownA.scale(1.15, 0.82, 1.15);
-    crownA.translate(0, 4.7, 0);
-    const crownB = new THREE.DodecahedronGeometry(1.45, 0);
-    crownB.translate(1.1, 4.2, 0.65);
-    const crownC = new THREE.DodecahedronGeometry(1.35, 0);
-    crownC.translate(-1.0, 4.4, -0.7);
-    const broadCrownGeo = mergeGeometries([crownA, crownB, crownC], false);
-    crownA.dispose();
-    crownB.dispose();
-    crownC.dispose();
-
-    const shrubGeo = new THREE.DodecahedronGeometry(0.95, 0);
-    shrubGeo.scale(1.25, 0.72, 1.15);
-    shrubGeo.translate(0, 0.42, 0);
-
-    // PCG Slope-Normal-Aligned Alpine Fern & Mountain Grass Clump Geometry (3 crossed tapered blades)
-    const blade1 = new THREE.ConeGeometry(0.32, 1.12, 4);
-    blade1.translate(0, 0.56, 0);
-    const blade2 = new THREE.ConeGeometry(0.28, 0.96, 4);
-    blade2.rotateZ(0.28);
-    blade2.rotateY(2.1);
-    blade2.translate(0.12, 0.48, 0.08);
-    const blade3 = new THREE.ConeGeometry(0.27, 0.92, 4);
-    blade3.rotateZ(-0.26);
-    blade3.rotateY(-1.9);
-    blade3.translate(-0.12, 0.46, -0.08);
-    const grassClumpGeo = mergeGeometries([blade1, blade2, blade3], false);
-    blade1.dispose();
-    blade2.dispose();
-    blade3.dispose();
-    const grassClumpMat = new THREE.MeshStandardMaterial({
-      map: textures.foliage,
-      color: 0xffffff,
-      roughness: 0.84,
-      flatShading: true,
-    });
+    // Arched outward-curving alpine fern & grass blades (replaces pyramid cones)
+    const grassClumpGeo = buildBotanicalFernClumpGeo();
+    const grassClumpMat = attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        normalMap: textures.grassNormal,
+        normalScale: new THREE.Vector2(0.6, 0.6),
+        roughnessMap: bot.roughnessMap,
+        color: 0xffffff,
+        roughness: 0.82,
+        metalness: 0.0,
+        envMapIntensity: 0.44,
+        side: THREE.DoubleSide,
+      }),
+      { mode: 'GRASS', baseY: 0, heightSpan: 1.25, swayAmp: 0.24, flutterAmp: 0.055, speed: 2.4 }
+    );
 
     const boulderGeo = new THREE.DodecahedronGeometry(1.3, 0);
     const boulderMat = new THREE.MeshStandardMaterial({
@@ -5923,11 +5960,12 @@ export class RamayanaWorldEngine {
       sectors: Map<string, PCGInstanceItem[]>,
       trunkGeo: THREE.BufferGeometry,
       crownGeo: THREE.BufferGeometry,
+      crownMat: THREE.MeshStandardMaterial,
       keepDist: number
     ) => {
       sectors.forEach((items) => {
         const trunks = new THREE.InstancedMesh(trunkGeo, pineTrunkMat, items.length);
-        const crowns = new THREE.InstancedMesh(crownGeo, pineFoliageMat, items.length);
+        const crowns = new THREE.InstancedMesh(crownGeo, crownMat, items.length);
         trunks.castShadow = !this.isSoftwareGl;
         crowns.castShadow = !this.isSoftwareGl;
         crowns.receiveShadow = true;
@@ -5949,15 +5987,19 @@ export class RamayanaWorldEngine {
           _dummy.updateMatrix();
           trunks.setMatrixAt(i, _dummy.matrix);
           crowns.setMatrixAt(i, _dummy.matrix);
-          tint.setRGB(it.r, it.g, it.b);
+          tint.setRGB(
+            THREE.MathUtils.clamp(it.r * 2.1, 0.45, 1.05),
+            THREE.MathUtils.clamp(it.g * 2.0, 0.55, 1.1),
+            THREE.MathUtils.clamp(it.b * 2.0, 0.42, 1.0)
+          );
           crowns.setColorAt(i, tint);
 
-          const pad = 3.2 * it.scale;
+          const pad = 3.8 * it.scale;
           if (it.x - pad < minX) minX = it.x - pad;
           if (it.y - 0.5 < minY) minY = it.y - 0.5;
           if (it.z - pad < minZ) minZ = it.z - pad;
           if (it.x + pad > maxX) maxX = it.x + pad;
-          if (it.y + 10.5 * it.scale > maxY) maxY = it.y + 10.5 * it.scale;
+          if (it.y + 11.2 * it.scale > maxY) maxY = it.y + 11.2 * it.scale;
           if (it.z + pad > maxZ) maxZ = it.z + pad;
         }
         trunks.instanceMatrix.needsUpdate = true;
@@ -5974,11 +6016,11 @@ export class RamayanaWorldEngine {
       });
     };
 
-    emitSectorTrees(pineSectors, pineTrunkGeo, pineFoliageGeo, 145);
-    emitSectorTrees(broadSectors, broadTrunkGeo, broadCrownGeo, 145);
+    emitSectorTrees(pineSectors, pineTrunkGeo, pineFoliageGeo, pineFoliageMat, 145);
+    emitSectorTrees(broadSectors, broadTrunkGeo, broadCrownGeo, broadCrownMat, 145);
 
     shrubSectors.forEach((items) => {
-      const mesh = new THREE.InstancedMesh(shrubGeo, pineFoliageMat, items.length);
+      const mesh = new THREE.InstancedMesh(shrubGeo, broadCrownMat, items.length);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       let minX = Infinity;
@@ -15804,8 +15846,14 @@ export class RamayanaWorldEngine {
       );
     }
 
+    // Advance global GPU wind gusts once per frame (zero CPU per-tree cost)
+    updateGlobalWind(elapsed);
+
     if (this.orchard30km) {
       this.orchard30km.update(this.playerX, this.playerZ);
+    }
+    if (this.windLeaves) {
+      this.windLeaves.update(dt, elapsed, this.playerX, this.playerY, this.playerZ);
     }
     if (this.adivasiVillage) {
       this.adivasiVillage.update(dt, elapsed, this.playerX, this.playerZ);
@@ -20496,7 +20544,8 @@ export class RamayanaWorldEngine {
       if (this.mode === 'PLAYING') {
         this.stepSimulation(dt, elapsed);
         this.hudEmitAccum += dt;
-        if (this.hudEmitAccum >= 0.16) {
+        const hudInterval = this.hardwareEnvelope.isMobile ? 0.2 : 0.16;
+        if (this.hudEmitAccum >= hudInterval) {
           this.hudEmitAccum = 0;
           this.emitHud();
         }
@@ -20583,16 +20632,18 @@ export class RamayanaWorldEngine {
         this.renderer.shadowMap.enabled
       ) {
         const isMob = this.hardwareEnvelope.isMobile;
-        const sCadence =
+        const hzScale = Math.max(1, Math.round(this.qualityManager.getTargetFps() / 60));
+        const baseCadence =
           profile.tier === 'EXTREME'
-            ? isMob ? 3 : 1
+            ? isMob ? 4 : 1
             : profile.tier === 'ULTRA'
-            ? isMob ? 4 : 2
+            ? isMob ? 5 : 2
             : profile.tier === 'HIGH'
-            ? isMob ? 5 : 3
+            ? isMob ? 6 : 3
             : profile.tier === 'MEDIUM'
-            ? isMob ? 6 : 4
-            : 6;
+            ? isMob ? 7 : 4
+            : 8;
+        const sCadence = isMob ? baseCadence * hzScale : baseCadence;
         this.shadowFrameCounter = (this.shadowFrameCounter + 1) | 0;
         if (this.shadowFrameCounter % sCadence === 0) {
           this.renderer.shadowMap.needsUpdate = true;
@@ -20637,10 +20688,13 @@ export class RamayanaWorldEngine {
         this.waterShaderUniforms.uReflEnabled.value = 0.0;
       }
 
-      // Skip heavy multi-pass EffectComposer unless bloom is enabled or underwater for locked 60 FPS
+      // Skip heavy multi-pass EffectComposer on mobile LOW/MEDIUM & desktop non-bloom for 60-120 FPS
+      const allowUnderwaterPass =
+        this.cameraSubmerged > 0.002 &&
+        !(this.hardwareEnvelope.isMobile && profile.tier === 'LOW');
       const useComposer =
         !this.isSoftwareGl &&
-        (this.cameraSubmerged > 0.002 || profile.bloomEnabled);
+        (allowUnderwaterPass || profile.bloomEnabled);
       if (useComposer) {
         if (!this.composer || this.composerDirty) {
           const rw = this.container.clientWidth || window.innerWidth;
@@ -20737,6 +20791,13 @@ export class RamayanaWorldEngine {
     this.scene.environment = null;
     this.textures?.dispose();
     this.textures = null;
+    this.windLeaves?.dispose();
+    this.windLeaves = null;
+    try {
+      getBotanicalFoliageTextures().dispose();
+    } catch {
+      // Ignore if botanical textures were already disposed
+    }
     try {
       getProceduralPbrBank().dispose();
     } catch {

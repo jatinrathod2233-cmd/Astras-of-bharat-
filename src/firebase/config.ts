@@ -4,12 +4,32 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 20,
+        },
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db: Firestore = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -70,18 +90,60 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration (client appears offline).');
-      return false;
-    }
-    // A permission-denied response confirms the client reached the Firestore server cleanly.
-    return true;
-  }
+let connectionCheckInFlight: Promise<boolean> | null = null;
+
+function isOfflineNetworkError(error: unknown): boolean {
+  if (!error) return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'unavailable' || code === 'failed-precondition') return true;
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    msg.includes('the client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('backend didn\'t respond') ||
+    msg.includes('network')
+  );
 }
 
-void testConnection();
+export async function testConnection(): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  if (connectionCheckInFlight) return connectionCheckInFlight;
+
+  connectionCheckInFlight = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return true;
+    } catch (error) {
+      if (isOfflineNetworkError(error)) {
+        console.warn('Firestore is temporarily unreachable; running in offline mode until connected.');
+        return false;
+      }
+      // A permission-denied response confirms the client reached the Firestore server cleanly.
+      return true;
+    } finally {
+      connectionCheckInFlight = null;
+    }
+  })();
+
+  return connectionCheckInFlight;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void testConnection();
+  });
+
+  const runInitialCheck = () => {
+    if (document.visibilityState === 'hidden') return;
+    void testConnection();
+  };
+
+  // Defer startup probe slightly so initial 3D WebGL shader compilation doesn't stall the 10s backend check.
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => window.setTimeout(runInitialCheck, 1500), { timeout: 4000 });
+  } else {
+    window.setTimeout(runInitialCheck, 2000);
+  }
+}

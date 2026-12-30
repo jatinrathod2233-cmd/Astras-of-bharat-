@@ -77,7 +77,7 @@ export interface FrameScaleAdjustment {
   resolutionChanged: boolean;
 }
 
-const MIN_DYNAMIC_RES_SCALE = 0.55;
+const MIN_DYNAMIC_RES_SCALE = 0.5;
 
 function quantizeResScale(v: number): number {
   const clamped = Math.max(MIN_DYNAMIC_RES_SCALE, Math.min(1.0, v));
@@ -151,9 +151,9 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, 2048);
     return {
       tier: 'EXTREME',
-      pixelRatioCap: isMobile ? 1.25 : 1.75,
+      pixelRatioCap: isMobile ? 1.15 : 1.75,
       keyShadowSize: isMobile ? Math.min(maxTex, 1024) : keyShadow,
-      shadowFrustumHalf: isMobile ? 20 : 32,
+      shadowFrustumHalf: isMobile ? 18 : 32,
       shadowType: isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap,
       shadowsEnabled: true,
       torchShadowSize: isMobile ? 0 : Math.min(maxTex, 512),
@@ -191,9 +191,9 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, isMobile ? 1024 : 2048);
     return {
       tier: 'ULTRA',
-      pixelRatioCap: isMobile ? 1.15 : 1.5,
+      pixelRatioCap: isMobile ? 1.05 : 1.5,
       keyShadowSize: isMobile ? Math.min(maxTex, 1024) : keyShadow,
-      shadowFrustumHalf: isMobile ? 18 : 24,
+      shadowFrustumHalf: isMobile ? 16 : 24,
       shadowType: isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap,
       shadowsEnabled: true,
       torchShadowSize: 0,
@@ -231,9 +231,9 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, 1024);
     return {
       tier: 'HIGH',
-      pixelRatioCap: isMobile ? 1.1 : 1.5,
+      pixelRatioCap: isMobile ? 1.0 : 1.5,
       keyShadowSize: isMobile ? Math.min(maxTex, 512) : keyShadow,
-      shadowFrustumHalf: isMobile ? 16 : 24,
+      shadowFrustumHalf: isMobile ? 14 : 24,
       shadowType: THREE.PCFShadowMap,
       shadowsEnabled: true,
       torchShadowSize: 0,
@@ -269,9 +269,9 @@ export function buildQualityProfile(
     const texSize: TextureResolutionTier = 512;
     return {
       tier: 'MEDIUM',
-      pixelRatioCap: isMobile ? 1.0 : 1.2,
+      pixelRatioCap: isMobile ? 0.9 : 1.2,
       keyShadowSize: isMobile ? Math.min(maxTex, 512) : Math.min(maxTex, 1024),
-      shadowFrustumHalf: isMobile ? 14 : 18,
+      shadowFrustumHalf: isMobile ? 13 : 18,
       shadowType: THREE.PCFShadowMap,
       shadowsEnabled: true,
       torchShadowSize: 0,
@@ -308,9 +308,9 @@ export function buildQualityProfile(
 
   return {
     tier: 'LOW',
-    pixelRatioCap: isMobile ? 0.85 : 1.0,
+    pixelRatioCap: isMobile ? 0.8 : 1.0,
     keyShadowSize: Math.min(maxTex, 512),
-    shadowFrustumHalf: 14,
+    shadowFrustumHalf: 12,
     shadowType: THREE.PCFShadowMap,
     shadowsEnabled: !isSoftwareGl && !isVeryWeak && !isMobile,
     torchShadowSize: 0,
@@ -375,6 +375,9 @@ export class QualityManager {
 
   // Continuous closed-loop Dynamic Resolution Scaling (DRS) + Launch Benchmark Lock
   private targetFps = 60;
+  private detectedRefreshHz = 60;
+  private refreshFastFrames = 0;
+  private refresh90Frames = 0;
   private dynamicResScale = 1.0;
   private resCooldownTimer = 2.0;
   private resDownAccum = 0;
@@ -483,7 +486,9 @@ export class QualityManager {
   public applyBenchmarkLock(report: LaunchBenchmarkReport): boolean {
     this.benchmarkReport = report;
     applyBenchmarkToEnvelope(this.envelope, report);
-    this.targetFps = report.targetFps;
+    this.targetFps = this.isSoftwareGl
+      ? 30
+      : Math.max(report.targetFps, this.detectedRefreshHz);
     this.dynamicResScale = this.isSoftwareGl
       ? 1.0
       : quantizeResScale(report.recommendedResScale);
@@ -675,6 +680,23 @@ export class QualityManager {
     const dtDelta = Math.abs(rawDtSec - this.emaDt);
     this.emaDt += (rawDtSec - this.emaDt) * 0.08;
 
+    // Zero-GC 90Hz / 120Hz display refresh-rate auto-detection from rAF intervals
+    if (!this.isSoftwareGl && this.detectedRefreshHz < 120) {
+      if (rawDtSec >= 0.005 && rawDtSec <= 0.0096) {
+        this.refreshFastFrames++;
+        if (this.refreshFastFrames >= 14) {
+          this.detectedRefreshHz = 120;
+          this.targetFps = 120;
+        }
+      } else if (this.detectedRefreshHz < 90 && rawDtSec >= 0.0096 && rawDtSec <= 0.0126) {
+        this.refresh90Frames++;
+        if (this.refresh90Frames >= 16) {
+          this.detectedRefreshHz = 90;
+          this.targetFps = Math.max(this.targetFps, 90);
+        }
+      }
+    }
+
     if (!allowAutoScale || this.isSoftwareGl) {
       return this.frameResult;
     }
@@ -689,7 +711,8 @@ export class QualityManager {
 
       // Continuous Dynamic Resolution Scaling operates even when user manually chooses a tier
       // to strictly prevent thermal throttling and hold locked FPS, while AUTO also steps tiers.
-      if (avgDtSec > targetBudgetSec * 1.1 || dtDelta > 0.014) {
+      const jitterThreshold = Math.max(0.007, targetBudgetSec * 0.9);
+      if (avgDtSec > targetBudgetSec * 1.1 || dtDelta > jitterThreshold) {
         this.resDownAccum += rawDtSec;
         this.resUpAccum = Math.max(0, this.resUpAccum - rawDtSec * 2.0);
         if (
@@ -746,15 +769,20 @@ export class QualityManager {
       return this.frameResult;
     }
 
-    // Detect thermal throttling signature: sustained severe frame-time spikes/jitter (>32ms or >14ms jitter)
-    if (rawDtSec > 0.032 || dtDelta > 0.015) {
+    const activeTargetFps = Math.max(30, this.targetFps);
+    const activeBudgetSec = 1.0 / activeTargetFps;
+
+    // Detect thermal throttling signature relative to active 60/90/120Hz budget
+    if (rawDtSec > activeBudgetSec * 1.9 || dtDelta > activeBudgetSec * 0.95) {
       this.thermalSpikeAccum += rawDtSec;
     } else {
       this.thermalSpikeAccum = Math.max(0, this.thermalSpikeAccum - rawDtSec * 0.5);
     }
 
-    // Hysteresis deadband: < 45 FPS for 2.5s OR sustained thermal spikes for 3.2s steps down
-    if (this.averageFps < 45.0 || this.thermalSpikeAccum >= 3.2) {
+    // Hysteresis deadband scaled to target FPS: < 76% of target for 2.5s steps down
+    const stepDownFps = Math.max(26, activeTargetFps * 0.76);
+    const stepUpFps = activeTargetFps * 0.94;
+    if (this.averageFps < stepDownFps || this.thermalSpikeAccum >= 3.2) {
       this.lowFpsAccum += rawDtSec;
       this.highFpsAccum = Math.max(0, this.highFpsAccum - rawDtSec * 2.0);
       if (this.lowFpsAccum >= 2.5 || this.thermalSpikeAccum >= 3.2) {
@@ -762,7 +790,7 @@ export class QualityManager {
         return this.frameResult;
       }
     } else if (
-      this.averageFps > 58.0 &&
+      this.averageFps > stepUpFps &&
       this.dynamicResScale >= 0.95 &&
       this.thermalLockTimer <= 0 &&
       !this.memoryLockedUpgrades &&

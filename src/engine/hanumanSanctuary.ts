@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { ProceduralTextures } from './textures';
 import type { BoxCollider } from './worldData';
+import {
+  attachDynamicWindShader,
+  buildRealisticBroadleafTreeGeos,
+  getBotanicalFoliageTextures,
+} from './proceduralTreesPbr';
 
 export const HANUMAN_ISLAND_SPEC = {
   centerX: 1260,
@@ -546,9 +551,19 @@ export function createHanumanSkySanctuary(
     group.add(pool);
   });
 
-  // Instanced sacred trees flanking the 2 km island plateau
-  const trunkGeo = new THREE.CylinderGeometry(0.6, 1.05, 9.5, 7);
-  const canopyGeo = new THREE.DodecahedronGeometry(4.6, 1);
+  // Instanced realistic 3D PBR branching sacred trees flanking the 2 km island plateau
+  const bot = getBotanicalFoliageTextures();
+  const sacredTree = buildRealisticBroadleafTreeGeos({
+    height: 12.2,
+    baseRadius: 0.92,
+    crownSpread: 5.4,
+    branchCount: 6,
+    rootButtresses: 4,
+    seed: 777,
+    cardScale: 4.5,
+    cardsPerBranch: 4,
+    rootSink: 0.5,
+  });
   const treePositions: Array<[number, number, number]> = [];
   for (let tx = 410; tx <= 2120; tx += 52) {
     if (Math.abs(tx - MEDITATING_HANUMAN_POS.x) < 58) continue;
@@ -558,30 +573,48 @@ export function createHanumanSkySanctuary(
     treePositions.push([tx, centerZ - Math.min(hw - 20, 74 + (tx % 28)), 0.9 + ((tx * 17) % 5) * 0.14]);
     treePositions.push([tx + 18, centerZ + Math.min(hw - 20, 74 + ((tx * 7) % 28)), 0.9 + ((tx * 13) % 5) * 0.14]);
   }
-  const trunks = new THREE.InstancedMesh(
-    trunkGeo,
-    new THREE.MeshStandardMaterial({ map: textures.bark, color: 0x624228, roughness: 0.9 }),
-    treePositions.length
+  const treeTrunkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: textures.bark,
+      normalMap: textures.barkNormal,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: textures.barkRoughness,
+      color: 0x6b4a2e,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.4,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 12.2, swayAmp: 0.16, speed: 1.35 }
   );
-  const canopies = new THREE.InstancedMesh(
-    canopyGeo,
-    new THREE.MeshStandardMaterial({ map: textures.foliage, color: 0x2f7d32, roughness: 0.78 }),
-    treePositions.length
+  const treeCanopyMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: bot.broadleafMap,
+      normalMap: bot.broadleafNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: bot.roughnessMap,
+      color: 0xd0f0be,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.48,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'CANOPY', baseY: 2.2, heightSpan: 11.5, swayAmp: 0.34, flutterAmp: 0.095, speed: 1.55 }
   );
+  const trunks = new THREE.InstancedMesh(sacredTree.trunkGeo, treeTrunkMat, treePositions.length);
+  const canopies = new THREE.InstancedMesh(sacredTree.crownGeo, treeCanopyMat, treePositions.length);
   treePositions.forEach(([tx, tz, sc], idx) => {
-    dummy.position.set(tx, deckY + 4.7 * sc, tz);
+    dummy.position.set(tx, deckY - 0.15, tz);
     dummy.rotation.set(0, idx * 1.1, 0);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     trunks.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tx, deckY + 10.6 * sc, tz);
-    dummy.scale.set(sc * 1.22, sc * 0.92, sc * 1.22);
-    dummy.updateMatrix();
     canopies.setMatrixAt(idx, dummy.matrix);
   });
   trunks.instanceMatrix.needsUpdate = true;
   canopies.instanceMatrix.needsUpdate = true;
+  trunks.computeBoundingSphere();
+  canopies.computeBoundingSphere();
   group.add(trunks, canopies);
 
   // Instanced Rajpath lamp pillars with glowing golden braziers

@@ -11,6 +11,7 @@ import {
   groundHeightAt,
 } from './worldData';
 import type { ProceduralTextures } from './textures';
+import { attachDynamicWindShader } from './proceduralTreesPbr';
 
 function sampleBanyanGroundY(x: number, z: number): number {
   const g = groundHeightAt(x, z);
@@ -968,31 +969,40 @@ export function buildBanyanAndPrimatesSystem(
     roughness: 0.96,
   });
 
-  // Seamless opaque Ficus canopy PBR materials with waxy sheen, veins & zero holes
-  const canopyDarkMat = new THREE.MeshStandardMaterial({
-    map: textures.banyanLeaf,
-    normalMap: textures.banyanLeafNormal,
-    normalScale: new THREE.Vector2(1.05, 1.05),
-    roughnessMap: textures.banyanLeafRoughness,
-    color: 0x629150,
-    roughness: 0.74,
-  });
-  const canopyMidMat = new THREE.MeshStandardMaterial({
-    map: textures.banyanLeaf,
-    normalMap: textures.banyanLeafNormal,
-    normalScale: new THREE.Vector2(1.0, 1.0),
-    roughnessMap: textures.banyanLeafRoughness,
-    color: 0x8aba65,
-    roughness: 0.72,
-  });
-  const canopyLightMat = new THREE.MeshStandardMaterial({
-    map: textures.banyanLeaf,
-    normalMap: textures.banyanLeafNormal,
-    normalScale: new THREE.Vector2(0.95, 0.95),
-    roughnessMap: textures.banyanLeafRoughness,
-    color: 0xb8de7a,
-    roughness: 0.68,
-  });
+  // Seamless opaque Ficus canopy PBR materials with waxy sheen, veins & dynamic GPU wind
+  const canopyDarkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: textures.banyanLeaf,
+      normalMap: textures.banyanLeafNormal,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: textures.banyanLeafRoughness,
+      color: 0x629150,
+      roughness: 0.74,
+    }),
+    { mode: 'CANOPY', baseY: 4, heightSpan: 12, swayAmp: 0.34, flutterAmp: 0.085, speed: 1.45 }
+  );
+  const canopyMidMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: textures.banyanLeaf,
+      normalMap: textures.banyanLeafNormal,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: textures.banyanLeafRoughness,
+      color: 0x8aba65,
+      roughness: 0.72,
+    }),
+    { mode: 'CANOPY', baseY: 4, heightSpan: 12, swayAmp: 0.36, flutterAmp: 0.09, speed: 1.52 }
+  );
+  const canopyLightMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: textures.banyanLeaf,
+      normalMap: textures.banyanLeafNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: textures.banyanLeafRoughness,
+      color: 0xb8de7a,
+      roughness: 0.68,
+    }),
+    { mode: 'CANOPY', baseY: 4, heightSpan: 12, swayAmp: 0.38, flutterAmp: 0.095, speed: 1.6 }
+  );
   const mossPadMat = new THREE.MeshStandardMaterial({
     map: textures.grassEarth,
     normalMap: textures.grassNormal,

@@ -7,6 +7,11 @@ import {
   mountainStreamProximity,
   mountainTrailProximity,
 } from './worldData';
+import {
+  attachDynamicWindShader,
+  buildBotanicalShrubGeo,
+  getBotanicalFoliageTextures,
+} from './proceduralTreesPbr';
 
 export interface CherryPlantState {
   x: number;
@@ -198,14 +203,16 @@ export function buildMountainFloraAndCherries(
   }
 
   const grassGeo = createGrassClumpGeometry();
-  const grassMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.84,
-    metalness: 0.0,
-    envMapIntensity: 0.45,
-    side: THREE.DoubleSide,
-  });
-  grassMat.userData.__skipUniversalPbr = true;
+  const grassMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'GRASS', baseY: 0, heightSpan: 1.15, swayAmp: 0.24, flutterAmp: 0.055, speed: 2.5 }
+  );
   const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPositions.length);
   grassInst.frustumCulled = false;
 
@@ -334,14 +341,24 @@ export function buildMountainFloraAndCherries(
     addCherryCandidate(x, z);
   }
 
-  // Rounded lush bush foliage InstancedMesh
-  const bushGeo = new THREE.DodecahedronGeometry(0.72, 1);
-  const bushMat = new THREE.MeshStandardMaterial({
-    map: textures.foliage,
-    color: 0x2d7a2d,
-    roughness: 0.78,
-    metalness: 0.02,
-  });
+  // Realistic botanical alpha-cutout cherry bush foliage with dynamic wind sway
+  const bot = getBotanicalFoliageTextures();
+  const bushGeo = buildBotanicalShrubGeo();
+  const bushMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      map: bot.broadleafMap,
+      normalMap: bot.broadleafNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: bot.roughnessMap,
+      color: 0xc2e6b0,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.45,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'GRASS', baseY: 0, heightSpan: 1.25, swayAmp: 0.16, flutterAmp: 0.055, speed: 2.0 }
+  );
   const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, cherryPlants.length);
   bushInst.frustumCulled = false;
 
@@ -373,9 +390,9 @@ export function buildMountainFloraAndCherries(
 
   for (let i = 0; i < cherryPlants.length; i++) {
     const p = cherryPlants[i];
-    _dummy.position.set(p.x, p.y + 0.52 * p.scale, p.z);
+    _dummy.position.set(p.x, p.y - 0.06, p.z);
     _dummy.rotation.set(0, i * 1.17, 0);
-    _dummy.scale.set(p.scale * 1.18, p.scale * 0.92, p.scale * 1.18);
+    _dummy.scale.set(p.scale * 1.08, p.scale * 0.96, p.scale * 1.08);
     _dummy.updateMatrix();
     bushInst.setMatrixAt(i, _dummy.matrix);
 

@@ -15,19 +15,25 @@ import {
   riverHalfWidth,
 } from './worldData';
 import { getProceduralPbrBank } from './proceduralPbr';
+import {
+  attachDynamicWindShader,
+  buildRealisticBananaLeafGeo,
+  buildRealisticBroadleafTreeGeos,
+  getBotanicalFoliageTextures,
+} from './proceduralTreesPbr';
 
 /**
- * Streaming 30 km circular GPU-instanced orchard & sacred Banyan ecosystem
+ * Streaming 30 km circular GPU-instanced realistic 3D PBR orchard & sacred Banyan ecosystem
  * covering the realm in a 360° circle around Tapovan & the whole world:
- *   1. Vad (Banyan) with aerial prop roots & red/orange Teta figs
- *   2. Safarjan (Apple) with crimson apples
- *   3. Keri (Mango) with golden-amber mangoes
- *   4. Kela (Banana) with broad curved leaves & yellow banana bunches
- *   5. Jamrukh (Guava) with pale yellow-green guavas
+ *   1. Vad (Banyan) with multi-branch canopy, flared roots, aerial prop roots & Teta figs
+ *   2. Safarjan (Apple) with branching limbs & crimson apples
+ *   3. Keri (Mango) with lush branching canopy & golden-amber mangoes
+ *   4. Kela (Banana) with arched V-folded alpha-cutout fronds & golden banana bunches
+ *   5. Jamrukh (Guava) with branching canopy & pale yellow-green guavas
  *
- * Uses deterministic world-grid hashing and ONLY updates instance matrices when
- * the player moves across a 96m cell boundary — keeping runtime overhead near zero
- * with ~16 GPU draw calls across the entire 30 km radius!
+ * Uses deterministic world-grid hashing, GPU vertex-shader dynamic wind gusts, and
+ * ONLY updates instance matrices when the player moves across a cell boundary — zero CPU
+ * wind overhead across the entire 30 km radius!
  */
 export interface Orchard30kmSystem {
   group: THREE.Group;
@@ -106,41 +112,6 @@ function isExcludedFromOrchard(x: number, z: number): boolean {
   return false;
 }
 
-function createLeafCanopyGeo(radius: number, heightScale: number): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(radius, 10, 8);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const bump =
-      1 +
-      0.11 * Math.sin(vx * 1.4 + vz * 1.1) +
-      0.08 * Math.cos(vy * 2.1 - vx * 0.9);
-    pos.setXYZ(i, vx * bump, vy * heightScale * bump, vz * bump);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function createCurvedBananaLeafGeo(): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(0.68, 3.2, 2, 6);
-  geo.translate(0, 1.55, 0);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const t = Math.max(0, Math.min(1, y / 3.2));
-    // Arch gracefully outward and downward like a lush banana frond
-    const widthTaper = Math.sin(t * Math.PI * 0.92 + 0.14);
-    const zArch = Math.pow(t, 1.7) * 1.25;
-    const vCup = Math.abs(x) * 0.22;
-    pos.setXYZ(i, x * widthTaper, y * (1 - t * 0.18), zArch - vCup);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
 export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
   const group = new THREE.Group();
   group.name = 'ORCHARD_30KM_ECOSYSTEM';
@@ -152,137 +123,175 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
   const maxBanana = isMobile ? 80 : 140;
   const maxGuava = isMobile ? 72 : 128;
 
-  // Shared Geometries
-  const vadTrunkGeo = new THREE.CylinderGeometry(0.85, 1.55, 5.8, 8);
-  vadTrunkGeo.translate(0, 2.75, 0);
-  const vadRootGeo = new THREE.CylinderGeometry(0.11, 0.18, 5.2, 5);
-  vadRootGeo.translate(0, 2.45, 0);
-  const vadCrownGeo = createLeafCanopyGeo(5.6, 0.62);
-  vadCrownGeo.translate(0, 6.2, 0);
+  // Realistic 3D branching PBR tree geometries (root buttresses + curved limbs + alpha-cutout botanical leaf cards)
+  const vadTree = buildRealisticBroadleafTreeGeos({
+    height: 9.2,
+    baseRadius: 1.05,
+    crownSpread: 5.8,
+    branchCount: 6,
+    rootButtresses: 5,
+    seed: 101,
+    cardScale: 5.1,
+    cardsPerBranch: isMobile ? 3 : 4,
+    rootSink: 0.45,
+  });
+  const vadRootGeo = new THREE.CylinderGeometry(0.1, 0.17, 5.2, 5);
+  vadRootGeo.translate(0, 2.5, 0);
 
-  const treeTrunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 3.6, 7);
-  treeTrunkGeo.translate(0, 1.7, 0);
-  const appleCrownGeo = createLeafCanopyGeo(2.85, 0.86);
-  appleCrownGeo.translate(0, 4.4, 0);
-  const mangoCrownGeo = createLeafCanopyGeo(3.35, 0.78);
-  mangoCrownGeo.translate(0, 4.7, 0);
-  const guavaCrownGeo = createLeafCanopyGeo(2.45, 0.82);
-  guavaCrownGeo.translate(0, 3.8, 0);
+  const appleTree = buildRealisticBroadleafTreeGeos({
+    height: 6.4,
+    baseRadius: 0.44,
+    crownSpread: 2.85,
+    branchCount: 5,
+    rootButtresses: 3,
+    seed: 202,
+    cardScale: 2.65,
+    cardsPerBranch: isMobile ? 2 : 3,
+    rootSink: 0.4,
+  });
+  const mangoTree = buildRealisticBroadleafTreeGeos({
+    height: 7.0,
+    baseRadius: 0.52,
+    crownSpread: 3.35,
+    branchCount: 6,
+    rootButtresses: 4,
+    seed: 303,
+    cardScale: 3.05,
+    cardsPerBranch: isMobile ? 2 : 3,
+    rootSink: 0.42,
+  });
+  const guavaTree = buildRealisticBroadleafTreeGeos({
+    height: 5.6,
+    baseRadius: 0.36,
+    crownSpread: 2.5,
+    branchCount: 5,
+    rootButtresses: 3,
+    seed: 404,
+    cardScale: 2.4,
+    cardsPerBranch: isMobile ? 2 : 3,
+    rootSink: 0.38,
+  });
 
-  const bananaStemGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.1, 7);
-  bananaStemGeo.translate(0, 1.48, 0);
-  const bananaLeafGeo = createCurvedBananaLeafGeo();
+  const bananaStemGeo = new THREE.CylinderGeometry(0.17, 0.28, 3.2, 7);
+  bananaStemGeo.translate(0, 1.52, 0);
+  const bananaLeafGeo = buildRealisticBananaLeafGeo();
   const bananaBunchGeo = new THREE.CylinderGeometry(0.2, 0.13, 0.95, 6);
 
   const fruitGeo = new THREE.SphereGeometry(0.22, 6, 5);
 
-  // Shared PBR Materials with tactile normal & roughness maps (zero extra draw calls!)
+  // Shared PBR Materials + Botanical Alpha-Cutout Textures + GPU Dynamic Wind Movement
   const pbr = getProceduralPbrBank(isMobile ? 2 : 4);
+  const bot = getBotanicalFoliageTextures();
   const barkPack = pbr.packs.WOOD_BARK;
-  const leafPack = pbr.packs.FOLIAGE;
   const fruitPack = pbr.packs.FRUIT_CERAMIC;
 
-  const vadBarkMat = new THREE.MeshStandardMaterial({
-    color: 0x5c4632,
-    normalMap: barkPack.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: barkPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const warmBarkMat = new THREE.MeshStandardMaterial({
-    color: 0x6b472a,
-    normalMap: barkPack.normalMap,
-    normalScale: new THREE.Vector2(0.6, 0.6),
-    roughnessMap: barkPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const lightBarkMat = new THREE.MeshStandardMaterial({
-    color: 0x876a4b,
-    normalMap: barkPack.normalMap,
-    normalScale: new THREE.Vector2(0.52, 0.52),
-    roughnessMap: barkPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const vadLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x1c5e2c,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const appleLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x2f7d32,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const mangoLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x1b6e2f,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const guavaLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x4b8f3a,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 1.0,
-  });
-  const bananaStemMat = new THREE.MeshStandardMaterial({
-    color: 0x5b8a36,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 0.96,
-  });
-  const bananaLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x3f912e,
-    normalMap: leafPack.normalMap,
-    normalScale: new THREE.Vector2(0.5, 0.5),
-    roughnessMap: leafPack.roughnessMap,
-    roughness: 0.88,
-    side: THREE.DoubleSide,
-  });
+  const vadBarkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x624a34,
+      normalMap: barkPack.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: barkPack.roughnessMap,
+      roughness: 0.95,
+      metalness: 0.0,
+      envMapIntensity: 0.38,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 9.2, swayAmp: 0.13, speed: 1.3 }
+  );
+  const warmBarkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x6f4a2d,
+      normalMap: barkPack.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: barkPack.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.38,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 6.8, swayAmp: 0.15, speed: 1.4 }
+  );
+  const lightBarkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x8d7050,
+      normalMap: barkPack.normalMap,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: barkPack.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.4,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 5.6, swayAmp: 0.14, speed: 1.45 }
+  );
 
-  // Bright glossy PBR fruits (Teta figs, Safarjan apples, Keri mangoes, Kela bunches, Jamrukh guavas)
-  const tetaMat = new THREE.MeshStandardMaterial({
-    color: 0xe34a27,
-    normalMap: fruitPack.normalMap,
-    normalScale: new THREE.Vector2(0.24, 0.24),
-    roughnessMap: fruitPack.roughnessMap,
-    roughness: 0.95,
-  });
-  const appleMat = new THREE.MeshStandardMaterial({
-    color: 0xd91f2b,
-    normalMap: fruitPack.normalMap,
-    normalScale: new THREE.Vector2(0.2, 0.2),
-    roughnessMap: fruitPack.roughnessMap,
-    roughness: 0.78,
-  });
-  const mangoMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    normalMap: fruitPack.normalMap,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-    roughnessMap: fruitPack.roughnessMap,
-    roughness: 0.82,
-  });
-  const bananaBunchMat = new THREE.MeshStandardMaterial({
-    color: 0xeab308,
-    normalMap: fruitPack.normalMap,
-    normalScale: new THREE.Vector2(0.26, 0.26),
-    roughnessMap: fruitPack.roughnessMap,
-    roughness: 0.92,
-  });
-  const guavaMat = new THREE.MeshStandardMaterial({
-    color: 0x84cc16,
-    normalMap: fruitPack.normalMap,
-    normalScale: new THREE.Vector2(0.24, 0.24),
-    roughnessMap: fruitPack.roughnessMap,
-    roughness: 0.88,
-  });
+  const makeLeafCardMat = (color: number, heightSpan: number, swayAmp: number, flutterAmp: number) =>
+    attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        color,
+        map: bot.broadleafMap,
+        normalMap: bot.broadleafNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughnessMap: bot.roughnessMap,
+        roughness: 0.82,
+        metalness: 0.0,
+        envMapIntensity: 0.48,
+        alphaTest: 0.45,
+        side: THREE.DoubleSide,
+      }),
+      { mode: 'CANOPY', baseY: 1.8, heightSpan, swayAmp, flutterAmp, speed: 1.5 }
+    );
+
+  const vadLeafMat = makeLeafCardMat(0xd4f0c4, 9.2, 0.28, 0.09);
+  const appleLeafMat = makeLeafCardMat(0xdaf0c0, 6.4, 0.24, 0.085);
+  const mangoLeafMat = makeLeafCardMat(0xcdeab8, 7.0, 0.26, 0.09);
+  const guavaLeafMat = makeLeafCardMat(0xe1f2c8, 5.6, 0.23, 0.08);
+
+  const bananaStemMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c8b37,
+      normalMap: barkPack.normalMap,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughnessMap: bot.roughnessMap,
+      roughness: 0.86,
+      metalness: 0.0,
+      envMapIntensity: 0.42,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 3.2, swayAmp: 0.16, speed: 1.65 }
+  );
+  const bananaLeafMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: bot.bananaLeafMap,
+      normalMap: bot.bananaLeafNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: bot.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.0,
+      envMapIntensity: 0.52,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'CANOPY', baseY: 0, heightSpan: 3.6, swayAmp: 0.34, flutterAmp: 0.09, speed: 1.85 }
+  );
+
+  // Glossy PBR fruits anchored near branch tips with gentle matching wind sway
+  const makeFruitMat = (color: number, roughness: number, heightSpan: number) =>
+    attachDynamicWindShader(
+      new THREE.MeshStandardMaterial({
+        color,
+        normalMap: fruitPack.normalMap,
+        normalScale: new THREE.Vector2(0.22, 0.22),
+        roughnessMap: fruitPack.roughnessMap,
+        roughness,
+        metalness: 0.0,
+        envMapIntensity: 0.65,
+      }),
+      { mode: 'TRUNK', baseY: 0, heightSpan, swayAmp: 0.14, speed: 1.4 }
+    );
+
+  const tetaMat = makeFruitMat(0xe34a27, 0.88, 9.2);
+  const appleMat = makeFruitMat(0xd91f2b, 0.62, 6.4);
+  const mangoMat = makeFruitMat(0xf59e0b, 0.68, 7.0);
+  const bananaBunchMat = makeFruitMat(0xeab308, 0.78, 3.2);
+  const guavaMat = makeFruitMat(0x84cc16, 0.76, 5.6);
 
   const makeInst = (
     geo: THREE.BufferGeometry,
@@ -298,20 +307,20 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
     return inst;
   };
 
-  // Vad (Banyan) + aerial prop roots + Teta figs (3 draw calls)
-  const vadTrunks = makeInst(vadTrunkGeo, vadBarkMat, maxVad);
+  // Vad (Banyan) + aerial prop roots + Teta figs (4 draw calls)
+  const vadTrunks = makeInst(vadTree.trunkGeo, vadBarkMat, maxVad);
   const vadRoots = makeInst(vadRootGeo, vadBarkMat, maxVad * 4);
-  const vadCrowns = makeInst(vadCrownGeo, vadLeafMat, maxVad);
+  const vadCrowns = makeInst(vadTree.crownGeo, vadLeafMat, maxVad);
   const vadTetas = makeInst(fruitGeo, tetaMat, maxVad * 5);
 
   // Safarjan (Apple) (3 draw calls)
-  const appleTrunks = makeInst(treeTrunkGeo, warmBarkMat, maxApple);
-  const appleCrowns = makeInst(appleCrownGeo, appleLeafMat, maxApple);
+  const appleTrunks = makeInst(appleTree.trunkGeo, warmBarkMat, maxApple);
+  const appleCrowns = makeInst(appleTree.crownGeo, appleLeafMat, maxApple);
   const appleFruits = makeInst(fruitGeo, appleMat, maxApple * 4);
 
   // Keri (Mango) (3 draw calls)
-  const mangoTrunks = makeInst(treeTrunkGeo, warmBarkMat, maxMango);
-  const mangoCrowns = makeInst(mangoCrownGeo, mangoLeafMat, maxMango);
+  const mangoTrunks = makeInst(mangoTree.trunkGeo, warmBarkMat, maxMango);
+  const mangoCrowns = makeInst(mangoTree.crownGeo, mangoLeafMat, maxMango);
   const mangoFruits = makeInst(fruitGeo, mangoMat, maxMango * 4);
 
   // Kela (Banana) (3 draw calls)
@@ -320,8 +329,8 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
   const bananaBunches = makeInst(bananaBunchGeo, bananaBunchMat, maxBanana);
 
   // Jamrukh (Guava) (3 draw calls)
-  const guavaTrunks = makeInst(treeTrunkGeo, lightBarkMat, maxGuava);
-  const guavaCrowns = makeInst(guavaCrownGeo, guavaLeafMat, maxGuava);
+  const guavaTrunks = makeInst(guavaTree.trunkGeo, lightBarkMat, maxGuava);
+  const guavaCrowns = makeInst(guavaTree.crownGeo, guavaLeafMat, maxGuava);
   const guavaFruits = makeInst(fruitGeo, guavaMat, maxGuava * 4);
 
   const _m = new THREE.Matrix4();
@@ -330,9 +339,34 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
   const _euler = new THREE.Euler();
   const _scale = new THREE.Vector3();
   const _col = new THREE.Color();
+  const _tipLocal = new THREE.Vector3();
 
   let lastRebuildX = Number.NaN;
   let lastRebuildZ = Number.NaN;
+
+  const placeFruitAtTip = (
+    inst: THREE.InstancedMesh,
+    idx: number,
+    wx: number,
+    wy: number,
+    wz: number,
+    yaw: number,
+    sc: number,
+    tip: THREE.Vector3,
+    sx: number,
+    sy: number,
+    sz: number,
+    dropY: number
+  ) => {
+    _tipLocal.set(tip.x, tip.y - dropY, tip.z).multiplyScalar(sc).applyAxisAngle(_upAxis, yaw);
+    _pos.set(wx + _tipLocal.x, wy + _tipLocal.y, wz + _tipLocal.z);
+    _scale.set(sx * sc, sy * sc, sz * sc);
+    _euler.set(0, yaw, 0);
+    _quat.setFromEuler(_euler);
+    _m.compose(_pos, _quat, _scale);
+    inst.setMatrixAt(idx, _m);
+  };
+  const _upAxis = new THREE.Vector3(0, 1, 0);
 
   const rebuildAround = (focusX: number, focusZ: number) => {
     lastRebuildX = focusX;
@@ -359,7 +393,6 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
     for (let ix = minCx; ix <= maxCx; ix++) {
       for (let iz = minCz; iz <= maxCz; iz++) {
         const spawnRoll = hash2D(ix, iz, 1);
-        // Lush density without choking sightlines or FPS (~66% cells populated)
         if (spawnRoll < 0.34) continue;
 
         const jx = (hash2D(ix, iz, 2) - 0.5) * CELL_SIZE * 0.78;
@@ -388,39 +421,47 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
             : 'GUAVA';
 
         const yaw = hash2D(ix, iz, 5) * Math.PI * 2;
-        const sc = 0.85 + hash2D(ix, iz, 6) * 0.36;
-        const tintShift = 0.9 + hash2D(ix, iz, 7) * 0.2;
+        const sc = 0.86 + hash2D(ix, iz, 6) * 0.36;
+        const tintShift = 0.86 + hash2D(ix, iz, 7) * 0.24;
 
         if (species === 'VAD' && cVad < maxVad) {
           _euler.set(0, yaw, 0);
           _quat.setFromEuler(_euler);
-          _pos.set(wx, wy - 0.15, wz);
+          _pos.set(wx, wy - 0.14, wz);
           _scale.set(sc, sc, sc);
           _m.compose(_pos, _quat, _scale);
           vadTrunks.setMatrixAt(cVad, _m);
           vadCrowns.setMatrixAt(cVad, _m);
-          _col.setRGB(0.11 * tintShift, 0.37 * tintShift, 0.17 * tintShift);
+          _col.setRGB(0.84 * tintShift, 0.96 * tintShift, 0.76 * tintShift);
           vadCrowns.setColorAt(cVad, _col);
 
-          // 4 aerial prop roots anchoring the Banyan canopy down into the soil
+          // 4 aerial prop roots anchoring the Banyan branches into the earth
           for (let r = 0; r < 4 && cVadRoot < maxVad * 4; r++) {
-            const ra = yaw + (r / 4) * Math.PI * 2 + hash2D(ix, iz, 10 + r) * 0.5;
-            const rd = (2.6 + hash2D(ix, iz, 20 + r) * 1.4) * sc;
+            const ra = yaw + (r / 4) * Math.PI * 2 + hash2D(ix, iz, 10 + r) * 0.45;
+            const rd = (2.4 + hash2D(ix, iz, 20 + r) * 1.45) * sc;
             _pos.set(wx + Math.cos(ra) * rd, wy - 0.1, wz + Math.sin(ra) * rd);
-            _scale.set(sc * 0.9, sc * 0.92, sc * 0.9);
+            _scale.set(sc * 0.88, sc * 0.96, sc * 0.88);
             _m.compose(_pos, _quat, _scale);
             vadRoots.setMatrixAt(cVadRoot++, _m);
           }
 
-          // 5 bright red-orange Teta figs dotting the Banyan canopy
+          // 5 bright red-orange Teta figs hanging under actual branch tips
+          const tips = vadTree.branchTips;
           for (let f = 0; f < 5 && cVadTeta < maxVad * 5; f++) {
-            const fa = yaw + (f / 5) * Math.PI * 2 + 0.3;
-            const fr = (3.4 + hash2D(ix, iz, 30 + f) * 1.8) * sc;
-            const fy = (4.9 + hash2D(ix, iz, 40 + f) * 1.9) * sc;
-            _pos.set(wx + Math.cos(fa) * fr, wy + fy, wz + Math.sin(fa) * fr);
-            _scale.setScalar(1.05 * sc);
-            _m.compose(_pos, _quat, _scale);
-            vadTetas.setMatrixAt(cVadTeta++, _m);
+            placeFruitAtTip(
+              vadTetas,
+              cVadTeta++,
+              wx,
+              wy - 0.14,
+              wz,
+              yaw,
+              sc,
+              tips[f % tips.length],
+              1.08,
+              1.08,
+              1.08,
+              0.7 + hash2D(ix, iz, 30 + f) * 0.65
+            );
           }
           cVad++;
         } else if (species === 'APPLE' && cApple < maxApple) {
@@ -431,17 +472,25 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
           _m.compose(_pos, _quat, _scale);
           appleTrunks.setMatrixAt(cApple, _m);
           appleCrowns.setMatrixAt(cApple, _m);
-          _col.setRGB(0.19 * tintShift, 0.49 * tintShift, 0.2 * tintShift);
+          _col.setRGB(0.88 * tintShift, 0.98 * tintShift, 0.78 * tintShift);
           appleCrowns.setColorAt(cApple, _col);
 
+          const tips = appleTree.branchTips;
           for (let f = 0; f < 4 && cAppleF < maxApple * 4; f++) {
-            const fa = yaw + (f / 4) * Math.PI * 2;
-            const fr = (1.85 + hash2D(ix, iz, 50 + f) * 0.9) * sc;
-            const fy = (3.4 + hash2D(ix, iz, 60 + f) * 1.8) * sc;
-            _pos.set(wx + Math.cos(fa) * fr, wy + fy, wz + Math.sin(fa) * fr);
-            _scale.setScalar(1.18 * sc);
-            _m.compose(_pos, _quat, _scale);
-            appleFruits.setMatrixAt(cAppleF++, _m);
+            placeFruitAtTip(
+              appleFruits,
+              cAppleF++,
+              wx,
+              wy - 0.12,
+              wz,
+              yaw,
+              sc,
+              tips[f % tips.length],
+              1.18,
+              1.18,
+              1.18,
+              0.42 + hash2D(ix, iz, 50 + f) * 0.45
+            );
           }
           cApple++;
         } else if (species === 'MANGO' && cMango < maxMango) {
@@ -452,17 +501,25 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
           _m.compose(_pos, _quat, _scale);
           mangoTrunks.setMatrixAt(cMango, _m);
           mangoCrowns.setMatrixAt(cMango, _m);
-          _col.setRGB(0.11 * tintShift, 0.44 * tintShift, 0.18 * tintShift);
+          _col.setRGB(0.8 * tintShift, 0.95 * tintShift, 0.72 * tintShift);
           mangoCrowns.setColorAt(cMango, _col);
 
+          const tips = mangoTree.branchTips;
           for (let f = 0; f < 4 && cMangoF < maxMango * 4; f++) {
-            const fa = yaw + (f / 4) * Math.PI * 2 + 0.2;
-            const fr = (2.15 + hash2D(ix, iz, 70 + f) * 1.05) * sc;
-            const fy = (3.5 + hash2D(ix, iz, 80 + f) * 1.9) * sc;
-            _pos.set(wx + Math.cos(fa) * fr, wy + fy, wz + Math.sin(fa) * fr);
-            _scale.set(0.95 * sc, 1.38 * sc, 0.95 * sc);
-            _m.compose(_pos, _quat, _scale);
-            mangoFruits.setMatrixAt(cMangoF++, _m);
+            placeFruitAtTip(
+              mangoFruits,
+              cMangoF++,
+              wx,
+              wy - 0.12,
+              wz,
+              yaw,
+              sc,
+              tips[f % tips.length],
+              0.96,
+              1.38,
+              0.96,
+              0.55 + hash2D(ix, iz, 70 + f) * 0.55
+            );
           }
           cMango++;
         } else if (species === 'BANANA' && cBanana < maxBanana) {
@@ -473,12 +530,12 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
           _m.compose(_pos, _quat, _scale);
           bananaStems.setMatrixAt(cBanana, _m);
 
-          // 5 fanned arching broad banana fronds
+          // 5 fanned arched V-folded botanical banana fronds swaying in wind
           for (let l = 0; l < 5 && cBananaL < maxBanana * 5; l++) {
             const la = yaw + (l / 5) * Math.PI * 2 + hash2D(ix, iz, 90 + l) * 0.25;
-            _euler.set(0.92 + hash2D(ix, iz, 100 + l) * 0.26, la, 0);
+            _euler.set(0.88 + hash2D(ix, iz, 100 + l) * 0.28, la, 0);
             _quat.setFromEuler(_euler);
-            _pos.set(wx, wy + 2.85 * sc, wz);
+            _pos.set(wx, wy + 2.95 * sc, wz);
             _scale.set(sc, sc, sc);
             _m.compose(_pos, _quat, _scale);
             bananaLeaves.setMatrixAt(cBananaL++, _m);
@@ -489,9 +546,9 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
           _euler.set(0.18, ba, 0);
           _quat.setFromEuler(_euler);
           _pos.set(
-            wx + Math.sin(ba) * 0.42 * sc,
-            wy + 2.25 * sc,
-            wz + Math.cos(ba) * 0.42 * sc
+            wx + Math.sin(ba) * 0.44 * sc,
+            wy + 2.3 * sc,
+            wz + Math.cos(ba) * 0.44 * sc
           );
           _scale.set(sc, sc, sc);
           _m.compose(_pos, _quat, _scale);
@@ -505,17 +562,25 @@ export function buildOrchard30kmSystem(isMobile = false): Orchard30kmSystem {
           _m.compose(_pos, _quat, _scale);
           guavaTrunks.setMatrixAt(cGuava, _m);
           guavaCrowns.setMatrixAt(cGuava, _m);
-          _col.setRGB(0.3 * tintShift, 0.56 * tintShift, 0.22 * tintShift);
+          _col.setRGB(0.9 * tintShift, 1.0 * tintShift, 0.8 * tintShift);
           guavaCrowns.setColorAt(cGuava, _col);
 
+          const tips = guavaTree.branchTips;
           for (let f = 0; f < 4 && cGuavaF < maxGuava * 4; f++) {
-            const fa = yaw + (f / 4) * Math.PI * 2 + 0.4;
-            const fr = (1.6 + hash2D(ix, iz, 110 + f) * 0.8) * sc;
-            const fy = (2.9 + hash2D(ix, iz, 120 + f) * 1.45) * sc;
-            _pos.set(wx + Math.cos(fa) * fr, wy + fy, wz + Math.sin(fa) * fr);
-            _scale.setScalar(1.08 * sc);
-            _m.compose(_pos, _quat, _scale);
-            guavaFruits.setMatrixAt(cGuavaF++, _m);
+            placeFruitAtTip(
+              guavaFruits,
+              cGuavaF++,
+              wx,
+              wy - 0.12,
+              wz,
+              yaw,
+              sc,
+              tips[f % tips.length],
+              1.08,
+              1.08,
+              1.08,
+              0.38 + hash2D(ix, iz, 110 + f) * 0.4
+            );
           }
           cGuava++;
         }

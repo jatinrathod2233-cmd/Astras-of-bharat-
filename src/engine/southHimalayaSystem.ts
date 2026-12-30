@@ -5,6 +5,13 @@ import {
   SOUTH_HIMALAYA_PEAKS,
 } from './worldData';
 import { appendTerrainEdgeSkirts } from './infiniteTerrain';
+import { getProceduralPbrBank } from './proceduralPbr';
+import {
+  attachDynamicWindShader,
+  buildBotanicalShrubGeo,
+  buildRealisticPineConiferGeos,
+  getBotanicalFoliageTextures,
+} from './proceduralTreesPbr';
 
 export interface SouthHimalayaSystem {
   group: THREE.Group;
@@ -544,26 +551,43 @@ export function buildSouthHimalayaSystem(isLowSpec: boolean): SouthHimalayaSyste
     group.add(beacon);
   }
 
-  // ── 3. Dense Snow-Laden Conifer Forests (460 instanced pines seated deeply) ─
+  // ── 3. Realistic 3D PBR Snow-Dusted Himalayan Conifer Forests (2 draw calls!) ─
   const treeCount = isLowSpec ? 240 : 460;
-  const trunkGeo = new THREE.CylinderGeometry(0.32, 0.62, 6.0, 6);
-  trunkGeo.translate(0, 1.6, 0); // roots sink -1.4m deep so zero trees ever float on slopes
-  const tier1Geo = new THREE.ConeGeometry(4.2, 6.2, 7);
-  tier1Geo.translate(0, 5.4, 0);
-  const tier2Geo = new THREE.ConeGeometry(3.2, 5.4, 7);
-  tier2Geo.translate(0, 8.8, 0);
-  const tier3Geo = new THREE.ConeGeometry(2.1, 4.6, 7);
-  tier3Geo.translate(0, 11.8, 0);
-  const cap1Geo = new THREE.ConeGeometry(4.0, 2.7, 7);
-  cap1Geo.translate(0, 6.85, 0);
-  const cap2Geo = new THREE.ConeGeometry(3.0, 2.4, 7);
-  cap2Geo.translate(0, 10.05, 0);
-  const cap3Geo = new THREE.ConeGeometry(2.0, 2.25, 7);
-  cap3Geo.translate(0, 12.7, 0);
+  const pbr = getProceduralPbrBank(isLowSpec ? 2 : 4);
+  const bot = getBotanicalFoliageTextures();
+  const barkPack = pbr.packs.WOOD_BARK;
+  const snowPine = buildRealisticPineConiferGeos(808);
+  // Scale up to majestic Himalayan conifer height while keeping deep root anchor
+  snowPine.trunkGeo.scale(1.55, 1.55, 1.55);
+  snowPine.crownGeo.scale(1.55, 1.55, 1.55);
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.92 });
-  const pineGreenMat = new THREE.MeshStandardMaterial({ color: 0x1e4d3b, roughness: 0.85 });
-  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.72, metalness: 0.04 });
+  const trunkMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c422f,
+      normalMap: barkPack.normalMap,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: barkPack.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.36,
+    }),
+    { mode: 'TRUNK', baseY: 0, heightSpan: 15.2, swayAmp: 0.24, speed: 1.7 }
+  );
+  const pineBoughSnowMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xdff1ea, // frosty snow-dusted alpine spruce tint
+      map: bot.pineBoughMap,
+      normalMap: bot.pineBoughNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: bot.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.54,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'CANOPY', baseY: 3.0, heightSpan: 14.5, swayAmp: 0.48, flutterAmp: 0.13, speed: 1.95 }
+  );
 
   const treeTransforms: Array<{ x: number; y: number; z: number; s: number; ry: number }> = [];
   let attempts = 0;
@@ -581,40 +605,55 @@ export function buildSouthHimalayaSystem(isLowSpec: boolean): SouthHimalayaSyste
     treeTransforms.push({ x, y, z, s: 0.9 + rng() * 1.15, ry: rng() * Math.PI * 2 });
   }
 
-  const instTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeTransforms.length);
-  const instT1 = new THREE.InstancedMesh(tier1Geo, pineGreenMat, treeTransforms.length);
-  const instT2 = new THREE.InstancedMesh(tier2Geo, pineGreenMat, treeTransforms.length);
-  const instT3 = new THREE.InstancedMesh(tier3Geo, pineGreenMat, treeTransforms.length);
-  const instC1 = new THREE.InstancedMesh(cap1Geo, snowCapMat, treeTransforms.length);
-  const instC2 = new THREE.InstancedMesh(cap2Geo, snowCapMat, treeTransforms.length);
-  const instC3 = new THREE.InstancedMesh(cap3Geo, snowCapMat, treeTransforms.length);
+  const instTrunks = new THREE.InstancedMesh(snowPine.trunkGeo, trunkMat, treeTransforms.length);
+  const instCrowns = new THREE.InstancedMesh(snowPine.crownGeo, pineBoughSnowMat, treeTransforms.length);
 
   const dummy = new THREE.Object3D();
+  const frostTint = new THREE.Color();
   for (let i = 0; i < treeTransforms.length; i++) {
     const tr = treeTransforms[i];
-    dummy.position.set(tr.x, tr.y, tr.z);
+    dummy.position.set(tr.x, tr.y - 0.3, tr.z);
     dummy.rotation.set(0, tr.ry, 0);
     dummy.scale.setScalar(tr.s);
     dummy.updateMatrix();
     instTrunks.setMatrixAt(i, dummy.matrix);
-    instT1.setMatrixAt(i, dummy.matrix);
-    instT2.setMatrixAt(i, dummy.matrix);
-    instT3.setMatrixAt(i, dummy.matrix);
-    instC1.setMatrixAt(i, dummy.matrix);
-    instC2.setMatrixAt(i, dummy.matrix);
-    instC3.setMatrixAt(i, dummy.matrix);
+    instCrowns.setMatrixAt(i, dummy.matrix);
+    const snowAmt = Math.min(1, Math.max(0, (tr.y - 120) / 380));
+    frostTint.setRGB(
+      0.72 + snowAmt * 0.28,
+      0.86 + snowAmt * 0.14,
+      0.78 + snowAmt * 0.22
+    );
+    instCrowns.setColorAt(i, frostTint);
   }
-  for (const m of [instTrunks, instT1, instT2, instT3, instC1, instC2, instC3]) {
-    m.instanceMatrix.needsUpdate = true;
-    m.frustumCulled = false;
-    group.add(m);
-  }
+  instTrunks.instanceMatrix.needsUpdate = true;
+  instCrowns.instanceMatrix.needsUpdate = true;
+  if (instCrowns.instanceColor) instCrowns.instanceColor.needsUpdate = true;
+  instTrunks.frustumCulled = false;
+  instCrowns.frustumCulled = false;
+  instTrunks.computeBoundingSphere();
+  instCrowns.computeBoundingSphere();
+  group.add(instTrunks, instCrowns);
 
-  // ── 4. Frosty Shrubs (160) & Snow-Dusted Granite Boulders (140) ─────────────
+  // ── 4. Frosty Botanical Shrubs (160) & Snow-Dusted Granite Boulders (140) ─
   const shrubCount = isLowSpec ? 80 : 160;
-  const shrubGeo = new THREE.DodecahedronGeometry(1.5, 0);
-  shrubGeo.translate(0, 0.55, 0);
-  const shrubMat = new THREE.MeshStandardMaterial({ color: 0xcbe3d9, roughness: 0.88 });
+  const shrubGeo = buildBotanicalShrubGeo();
+  shrubGeo.scale(1.6, 1.35, 1.6);
+  const shrubMat = attachDynamicWindShader(
+    new THREE.MeshStandardMaterial({
+      color: 0xdff0e8,
+      map: bot.broadleafMap,
+      normalMap: bot.broadleafNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: bot.roughnessMap,
+      roughness: 0.82,
+      metalness: 0.0,
+      envMapIntensity: 0.48,
+      alphaTest: 0.45,
+      side: THREE.DoubleSide,
+    }),
+    { mode: 'GRASS', baseY: 0, heightSpan: 1.8, swayAmp: 0.28, flutterAmp: 0.075, speed: 2.3 }
+  );
   const instShrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubCount);
   let placed = 0;
   attempts = 0;
@@ -625,14 +664,15 @@ export function buildSouthHimalayaSystem(isLowSpec: boolean): SouthHimalayaSyste
     const y = groundHeightAt(x, z);
     if (y < 10 || y > 920) continue;
     dummy.position.set(x, y - 0.15, z);
-    dummy.rotation.set(rng() * 0.25, rng() * Math.PI * 2, rng() * 0.25);
-    dummy.scale.set(0.9 + rng() * 1.1, 0.65 + rng() * 0.55, 0.9 + rng() * 1.1);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.scale.set(0.9 + rng() * 1.1, 0.72 + rng() * 0.55, 0.9 + rng() * 1.1);
     dummy.updateMatrix();
     instShrubs.setMatrixAt(placed++, dummy.matrix);
   }
   instShrubs.count = placed;
   instShrubs.instanceMatrix.needsUpdate = true;
   instShrubs.frustumCulled = false;
+  instShrubs.computeBoundingSphere();
   group.add(instShrubs);
 
   const rockCount = isLowSpec ? 70 : 140;
