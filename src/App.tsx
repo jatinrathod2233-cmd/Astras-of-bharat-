@@ -280,6 +280,7 @@ function AppInner() {
   astraBagOpenRef.current = astraBagOpen;
   const [weaponDrawerOpen, setWeaponDrawerOpen] = useState(false);
   const [booksModalOpen, setBooksModalOpen] = useState(false);
+  const [viradhaHintOpen, setViradhaHintOpen] = useState(false);
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const worldMapOpenRef = useRef(false);
   worldMapOpenRef.current = worldMapOpen;
@@ -704,7 +705,11 @@ function AppInner() {
       } else if (e.code === 'KeyR') {
         engine.input.astraPressed = true;
       } else if (e.code === 'KeyX') {
-        engine.input.shootAstraPressed = true;
+        if (hudRef.current.viradhaMukti?.phase === 'BOSS_FIGHT') {
+          engine.triggerViradhaBossMove('DHAKKA');
+        } else {
+          engine.input.shootAstraPressed = true;
+        }
       } else if (e.code === 'KeyQ' && !e.repeat) {
         const snapshot = hudRef.current;
         if (availableUnlockedCountRef.current > 0) {
@@ -1126,6 +1131,15 @@ function AppInner() {
             onTapTalkNpc={handleTapTalkNpc}
             onToggleSit={handleToggleSit}
             onOpenMap={() => setWorldMapOpen(true)}
+            showMissionHintToggle={Boolean(
+              hud.viradhaMukti &&
+                (hud.viradhaMukti.phase === 'GO_TO_VILLAGE' ||
+                  hud.viradhaMukti.phase === 'CLEAR_GUARDS' ||
+                  hud.viradhaMukti.phase === 'BOSS_FIGHT' ||
+                  (hud.viradhaMukti.phase === 'COMPLETE' && hud.viradhaMukti.inRishiVillage))
+            )}
+            missionHintOpen={viradhaHintOpen}
+            onToggleMissionHint={() => setViradhaHintOpen((prev) => !prev)}
           />
         )}
 
@@ -1328,6 +1342,7 @@ function AppInner() {
         {mode === 'PLAYING' && hud.viradhaMukti && (
           <ViradhaMuktiHUD
             state={hud.viradhaMukti}
+            showMissionHint={viradhaHintOpen}
             onAcceptMessenger={() => engineRef.current?.acceptViradhaMessengerQuest()}
             onTriggerMove={(move) => engineRef.current?.triggerViradhaBossMove(move)}
             onContinueAfterBrahma={() => engineRef.current?.continueViradhaAfterBrahma()}

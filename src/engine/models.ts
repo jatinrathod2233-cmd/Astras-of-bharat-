@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachHuman206BoneSkeleton } from './humanSkeleton206';
 import { DemonVariant, NpcRole } from '../types/world';
 import { ProceduralTextures } from './textures';
 import {
@@ -3999,6 +4000,9 @@ export function createCitizenModel(
 
   // Uniform class height scaling preserves true anatomical proportions without distortion
   root.scale.setScalar(anat.overallScale);
+
+  // Attach full 206-bone human skeleton atlas & 640-muscle anatomical mapping to every NPC
+  attachHuman206BoneSkeleton(root, `NPC_${role}`, false);
 
   return {
     root,

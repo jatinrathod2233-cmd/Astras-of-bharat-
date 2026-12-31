@@ -1379,6 +1379,179 @@ class SoundEngine {
     clang.stop(now + 0.26);
   }
 
+  /** Heavy air-slicing whoosh when a colossal Gada or hero lunge swings. */
+  public playGadaWhoosh(pitch = 1.0): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+    const buffer = this.getNoiseBuffer(ctx);
+    if (!buffer) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(190 * pitch, now);
+    bp.frequency.exponentialRampToValueAtTime(640 * pitch, now + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(140 * pitch, now + 0.34);
+    bp.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(out);
+    src.start(now);
+    src.stop(now + 0.38);
+  }
+
+  /** Visceral bone-thud punch / shove impact for hand-to-hand Viradha combat. */
+  public playHeavyPunchImpact(strength = 1.0): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+    pulseAndroidHaptic(Math.round(55 * strength), Math.min(255, Math.round(210 * strength)));
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.62 * Math.min(1.3, strength), now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.22);
+
+    const buffer = this.getNoiseBuffer(ctx);
+    if (buffer) {
+      const slap = ctx.createBufferSource();
+      slap.buffer = buffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1250, now);
+      bp.Q.value = 1.1;
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.38 * Math.min(1.2, strength), now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      slap.connect(bp);
+      bp.connect(sg);
+      sg.connect(out);
+      slap.start(now);
+      slap.stop(now + 0.12);
+    }
+  }
+
+  /** Deep monstrous Rakshasa war roar / pain bellow synthesized via formant sawtooth + noise. */
+  public playViradhaRoar(intensity = 1.0): void {
+    if (this.muted) return;
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutputNode(ctx, true);
+
+    const dur = 0.72 + intensity * 0.35;
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(98, now);
+    osc1.frequency.linearRampToValueAtTime(126, now + 0.14);
+    osc1.frequency.exponentialRampToValueAtTime(52, now + dur);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(50, now);
+    osc2.frequency.exponentialRampToValueAtTime(34, now + dur);
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(380, now);
+    formant.frequency.linearRampToValueAtTime(620, now + 0.2);
+    formant.frequency.exponentialRampToValueAtTime(240, now + dur);
+    formant.Q.value = 2.8;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.46 * Math.min(1.25, intensity), now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(formant);
+    osc2.connect(formant);
+    formant.connect(gain);
+    gain.connect(out);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur + 0.04);
+    osc2.stop(now + dur + 0.04);
+
+    // Growl grit noise layer
+    const buffer = this.getNoiseBuffer(ctx);
+    if (buffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = buffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(480, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.22 * intensity, now + 0.08);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.9);
+      n.connect(lp);
+      lp.connect(ng);
+      ng.connect(out);
+      n.start(now);
+      n.stop(now + dur);
+    }
+  }
+
+  /** Dramatic voiced battle argument / shout lines (Viradha, Lord Ram, Lakshman, Guards). */
+  public playCombatDialogue(
+    speaker: 'VIRADHA' | 'RAM' | 'LAKSHMAN' | 'GUARD',
+    text: string
+  ): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking) {
+        // Don't interrupt high-priority Brahma speech; only swap overlapping combat shouts
+        if (Date.now() < this.brahmaVoiceActiveUntilMs) return;
+        synth.cancel();
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'hi-IN';
+      if (speaker === 'VIRADHA') {
+        utter.pitch = 0.42;
+        utter.rate = 0.88;
+        utter.volume = 0.95;
+      } else if (speaker === 'GUARD') {
+        utter.pitch = 0.62;
+        utter.rate = 1.02;
+        utter.volume = 0.85;
+      } else if (speaker === 'LAKSHMAN') {
+        utter.pitch = 1.04;
+        utter.rate = 1.08;
+        utter.volume = 0.92;
+      } else {
+        utter.pitch = 0.86;
+        utter.rate = 0.96;
+        utter.volume = 0.95;
+      }
+      const hiVoice = this.cachedVoices.find((v) => /hi[-_]IN/i.test(v.lang));
+      if (hiVoice) utter.voice = hiVoice;
+      synth.speak(utter);
+    } catch {
+      // Safe fallback when speechSynthesis is restricted on a device
+    }
+  }
+
   /** Thunderous earth-splitting crack & rumble when hero opens the pit. */
   public playGroundCrackImpact(): void {
     const ctx = this.getContext();

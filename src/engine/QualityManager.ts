@@ -77,7 +77,7 @@ export interface FrameScaleAdjustment {
   resolutionChanged: boolean;
 }
 
-const MIN_DYNAMIC_RES_SCALE = 0.5;
+const MIN_DYNAMIC_RES_SCALE = 0.78;
 
 function quantizeResScale(v: number): number {
   const clamped = Math.max(MIN_DYNAMIC_RES_SCALE, Math.min(1.0, v));
@@ -151,7 +151,7 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, 2048);
     return {
       tier: 'EXTREME',
-      pixelRatioCap: isMobile ? 1.15 : 1.75,
+      pixelRatioCap: isMobile ? 2.0 : 2.0,
       keyShadowSize: isMobile ? Math.min(maxTex, 1024) : keyShadow,
       shadowFrustumHalf: isMobile ? 18 : 32,
       shadowType: isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap,
@@ -191,7 +191,7 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, isMobile ? 1024 : 2048);
     return {
       tier: 'ULTRA',
-      pixelRatioCap: isMobile ? 1.05 : 1.5,
+      pixelRatioCap: isMobile ? 1.75 : 1.75,
       keyShadowSize: isMobile ? Math.min(maxTex, 1024) : keyShadow,
       shadowFrustumHalf: isMobile ? 16 : 24,
       shadowType: isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap,
@@ -211,7 +211,7 @@ export function buildQualityProfile(
       cameraFar: isMobile ? 3800 : 5800,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: isMobile ? 2 : 8,
+      anisotropyCap: isMobile ? 4 : 8,
       skipNonEssentialMipmaps: false,
       distanceCullScale: isMobile ? 1.55 : 2.8,
       shaderLevel: 'FULL',
@@ -231,7 +231,7 @@ export function buildQualityProfile(
     const keyShadow = Math.min(maxTex, 1024);
     return {
       tier: 'HIGH',
-      pixelRatioCap: isMobile ? 1.0 : 1.5,
+      pixelRatioCap: isMobile ? 1.5 : 1.5,
       keyShadowSize: isMobile ? Math.min(maxTex, 512) : keyShadow,
       shadowFrustumHalf: isMobile ? 14 : 24,
       shadowType: THREE.PCFShadowMap,
@@ -251,8 +251,8 @@ export function buildQualityProfile(
       cameraFar: isMobile ? 3400 : 5200,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: isMobile ? 2 : 4,
-      skipNonEssentialMipmaps: isMobile,
+      anisotropyCap: isMobile ? 4 : 4,
+      skipNonEssentialMipmaps: false,
       distanceCullScale: isMobile ? 1.35 : 2.4,
       shaderLevel: isMobile ? 'BALANCED' : 'FULL',
       allowEnvIbl: true,
@@ -269,7 +269,7 @@ export function buildQualityProfile(
     const texSize: TextureResolutionTier = 512;
     return {
       tier: 'MEDIUM',
-      pixelRatioCap: isMobile ? 0.9 : 1.2,
+      pixelRatioCap: isMobile ? 1.25 : 1.25,
       keyShadowSize: isMobile ? Math.min(maxTex, 512) : Math.min(maxTex, 1024),
       shadowFrustumHalf: isMobile ? 13 : 18,
       shadowType: THREE.PCFShadowMap,
@@ -289,8 +289,8 @@ export function buildQualityProfile(
       cameraFar: isMobile ? 2800 : 4600,
       fogFarScale: 0.0,
       textureSize: texSize,
-      anisotropyCap: isMobile ? 2 : 4,
-      skipNonEssentialMipmaps: isMobile,
+      anisotropyCap: isMobile ? 4 : 4,
+      skipNonEssentialMipmaps: false,
       distanceCullScale: isMobile ? 1.15 : 1.7,
       shaderLevel: 'BALANCED',
       allowEnvIbl: true,
@@ -304,11 +304,11 @@ export function buildQualityProfile(
   }
 
   const tightTex: TextureResolutionTier =
-    vramBudgetMb <= 72 ? 256 : 512;
+    vramBudgetMb <= 64 ? 256 : 512;
 
   return {
     tier: 'LOW',
-    pixelRatioCap: isMobile ? 0.8 : 1.0,
+    pixelRatioCap: 1.0,
     keyShadowSize: Math.min(maxTex, 512),
     shadowFrustumHalf: 12,
     shadowType: THREE.PCFShadowMap,
@@ -328,8 +328,8 @@ export function buildQualityProfile(
     cameraFar: isMobile ? 2400 : 4000,
     fogFarScale: 0.0,
     textureSize: tightTex,
-    anisotropyCap: 1,
-    skipNonEssentialMipmaps: true,
+    anisotropyCap: 2,
+    skipNonEssentialMipmaps: vramBudgetMb <= 72,
     distanceCullScale: isMobile ? 0.95 : 1.4,
     shaderLevel: 'FAST',
     allowEnvIbl: vramBudgetMb >= 110 && !isSoftwareGl && !isMobile,

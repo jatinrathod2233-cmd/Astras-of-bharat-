@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type {
   PlayableHeroId,
   ViradhaFinisherStage,
@@ -14,6 +15,12 @@ import {
 } from './worldData';
 import { soundEngine } from '../utils/audio';
 import { getProceduralPbrBank } from './proceduralPbr';
+import {
+  attachBodybuilderMusculature,
+  attachHuman206BoneSkeleton,
+  buildBhisanRakshasaGada,
+  getSharedMusclePbrMaps,
+} from './humanSkeleton206';
 
 export const VIRADHA_ARENA_X = RISHI_VILLAGE_CENTER_X;
 export const VIRADHA_ARENA_Z = RISHI_VILLAGE_CENTER_Z + 18;
@@ -186,6 +193,7 @@ interface GuardAgent {
 
 interface ViradhaBossRig {
   root: THREE.Group;
+  modelPivot: THREE.Group;
   body: THREE.Group;
   head: THREE.Group;
   leftArm: THREE.Group;
@@ -197,6 +205,14 @@ interface ViradhaBossRig {
   dizzyGroup: THREE.Group;
   deflectShield: THREE.Mesh;
   skinMat: THREE.MeshStandardMaterial;
+  glbLoaded: boolean;
+  stoneStageRoot: THREE.Group;
+  stageWorldHeight: number;
+  glbMaterials: Array<{
+    mat: THREE.MeshStandardMaterial;
+    baseEmissive: THREE.Color;
+    baseEmissiveIntensity: number;
+  }>;
 }
 
 interface BrahmaRig {
@@ -331,6 +347,7 @@ export interface RishiVillageViradhaSystem {
     astrasUnlockedCount: number
   ) => ViradhaMuktiHudState;
   getTeleportPoint: (astrasUnlockedCount: number) => { x: number; z: number };
+  loadCustomGuardsModel: (source: string | File) => Promise<number>;
 }
 
 function makeRng(seed: number): () => number {
@@ -769,6 +786,9 @@ function buildHumanResident(
     body.add(book);
   }
 
+  // Attach full 206-bone human skeleton atlas & 640-muscle anatomical manifest to every Tapovan NPC
+  attachHuman206BoneSkeleton(g, isWife ? 'TAPOVAN_WIFE' : isChild ? 'TAPOVAN_CHILD' : 'TAPOVAN_RISHI', false);
+
   return {
     group: g,
     body,
@@ -1086,84 +1106,106 @@ function buildViradhaBossRig(): ViradhaBossRig {
   const root = new THREE.Group();
   root.name = 'VIRADHA_BOSS';
 
+  const muscleMaps = getSharedMusclePbrMaps();
+
+  // Hulk-sized muscular physique — NOT green! Fierce dark volcanic bronze/crimson Rakshasa tone
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0x3a141c,
-    roughness: 0.72,
-    metalness: 0.15,
-    emissive: 0x1a0408,
-    emissiveIntensity: 0.45,
+    color: 0x522118,
+    roughness: 0.78,
+    metalness: 0.04,
+    bumpMap: muscleMaps.bumpMap,
+    bumpScale: 0.12,
+    roughnessMap: muscleMaps.roughnessMap,
+    emissive: 0x260904,
+    emissiveIntensity: 0.18,
   });
+  const veinMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
   const armorMat = new THREE.MeshStandardMaterial({
-    color: 0x1f191e,
-    roughness: 0.42,
-    metalness: 0.72,
+    color: 0x1a171c,
+    roughness: 0.56,
+    metalness: 0.62,
   });
   const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xd99b26,
-    roughness: 0.32,
-    metalness: 0.82,
+    color: 0xc28a24,
+    roughness: 0.44,
+    metalness: 0.72,
   });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
-  const hornMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.45 });
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffbe0b });
+  const hornMat = new THREE.MeshStandardMaterial({ color: 0xd8cdb6, roughness: 0.64 });
 
   const body = new THREE.Group();
-  body.position.y = 2.0;
+  body.position.y = 2.08;
   root.add(body);
 
-  // Colossal muscular chest & shoulders
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.55, 1.05), skinMat);
-  chest.position.y = 0.72;
+  // Colossal Hulk-scale muscular core torso (with sculpted 600+ muscle anatomical overlays below)
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(1.92, 1.62, 1.12), skinMat);
+  chest.position.y = 0.78;
   chest.castShadow = true;
   body.add(chest);
 
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.32, 0.96), armorMat);
-  belt.position.y = 0.05;
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.36, 1.08), armorMat);
+  belt.position.y = 0.06;
   body.add(belt);
 
-  const skullBuckle = new THREE.Mesh(new THREE.SphereGeometry(0.24, 7, 6), goldMat);
-  skullBuckle.position.set(0, 0.06, 0.5);
+  const skullBuckle = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 7), goldMat);
+  skullBuckle.position.set(0, 0.08, 0.56);
   body.add(skullBuckle);
 
-  // Fierce horned demon head
+  // Fierce horned Rakshasa head with heavy brow ridge & war fangs
   const head = new THREE.Group();
-  head.position.set(0, 1.88, 0.08);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), skinMat);
+  head.position.set(0, 2.04, 0.12);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), skinMat);
+  skull.scale.set(1.06, 1.0, 1.04);
   head.add(skull);
 
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.54), skinMat);
+  jaw.position.set(0, -0.34, 0.18);
+  head.add(jaw);
+
   for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), eyeMat);
-    eye.position.set(sx * 0.2, 0.08, 0.46);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), eyeMat);
+    eye.position.set(sx * 0.22, 0.08, 0.50);
     head.add(eye);
 
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.86, 6), hornMat);
-    horn.position.set(sx * 0.42, 0.48, -0.04);
-    horn.rotation.set(-0.22, 0, -sx * 0.52);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.14), skinMat);
+    brow.position.set(sx * 0.22, 0.22, 0.49);
+    brow.rotation.z = sx * -0.26;
+    head.add(brow);
+
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.98, 7), hornMat);
+    horn.position.set(sx * 0.46, 0.52, -0.04);
+    horn.rotation.set(-0.22, 0, -sx * 0.54);
     head.add(horn);
 
-    const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 5), hornMat);
-    tusk.position.set(sx * 0.18, -0.22, 0.48);
+    const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.34, 6), hornMat);
+    tusk.position.set(sx * 0.2, -0.28, 0.50);
     tusk.rotation.x = Math.PI - 0.35;
     head.add(tusk);
   }
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.54, 0.26, 8), goldMat);
-  crown.position.y = 0.38;
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.58, 0.28, 8), goldMat);
+  crown.position.y = 0.42;
   head.add(crown);
   body.add(head);
 
-  // Massive Arms
+  // Massive Bodybuilder Arms
   const makeArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 1.15, 1.25, 0);
-    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 6), armorMat);
+    pivot.position.set(side * 1.32, 1.38, 0);
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 7), armorMat);
+    pauldron.position.y = 0.12;
     pivot.add(pauldron);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 1.05, 7), skinMat);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 1.12, 8), skinMat);
     upper.position.y = -0.52;
+    upper.castShadow = true;
     pivot.add(upper);
-    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.96, 7), armorMat);
-    fore.position.set(0, -1.35, 0.08);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 1.02, 8), armorMat);
+    fore.position.set(0, -1.36, 0.1);
+    fore.castShadow = true;
     pivot.add(fore);
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.24, 7, 6), skinMat);
-    fist.position.set(0, -1.85, 0.1);
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.30, 8, 7), skinMat);
+    fist.position.set(0, -1.94, 0.14);
+    fist.castShadow = true;
     pivot.add(fist);
     return pivot;
   };
@@ -1171,48 +1213,53 @@ function buildViradhaBossRig(): ViradhaBossRig {
   const rightArm = makeArm(1);
   body.add(leftArm, rightArm);
 
-  // Heavy iron war club
-  const club = new THREE.Group();
-  club.position.set(0, -1.9, 0.2);
-  club.rotation.x = Math.PI * 0.42;
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6), armorMat);
-  handle.position.y = 0.8;
-  club.add(handle);
-  const headClub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), armorMat);
-  headClub.position.y = 1.9;
-  club.add(headClub);
+  // Terrifying colossal spiked Bhisan Rakshasa Gada in Viradha's hand!
+  const club = buildBhisanRakshasaGada(armorMat, goldMat, emberMat, 1.38);
+  club.position.set(0.06, -1.92, 0.22);
+  club.rotation.x = Math.PI * 0.44;
   rightArm.add(club);
 
-  // Legs
+  // Massive Powerhouse Legs
   const makeLeg = (side: -1 | 1) => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.48, 2.0, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.25, 1.05, 7), skinMat);
+    pivot.position.set(side * 0.56, 2.08, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.30, 1.10, 8), skinMat);
     thigh.position.y = -0.52;
+    thigh.castShadow = true;
     pivot.add(thigh);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.98, 7), armorMat);
-    shin.position.y = -1.48;
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.25, 1.02, 8), armorMat);
+    shin.position.y = -1.52;
+    shin.castShadow = true;
     pivot.add(shin);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.68), armorMat);
+    foot.position.set(0, -1.98, 0.16);
+    pivot.add(foot);
     return pivot;
   };
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
   root.add(leftLeg, rightLeg);
 
-  // Boss menace aura ring
+  // Attach Hulk-scale sculpted bodybuilder musculature (640-muscle silhouette!)
+  attachBodybuilderMusculature(body, leftArm, rightArm, leftLeg, rightLeg, skinMat, veinMat, 1.52, -0.05, -0.06);
+
+  // Attach full LIVE 206-bone THREE.Bone human skeleton hierarchy + 640-muscle atlas to Viradha!
+  attachHuman206BoneSkeleton(root, 'VIRADHA_BOSS', true);
+
+  // Grounded menace aura ring (mounted in world group, NOT glued to Viradha's flying root!)
   const auraRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.6, 3.25, 28),
+    new THREE.RingGeometry(2.4, 2.95, 28),
     new THREE.MeshBasicMaterial({
       color: 0xf43f5e,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.34,
       depthWrite: false,
     })
   );
   auraRing.rotation.x = -Math.PI / 2;
   auraRing.position.y = 0.08;
-  root.add(auraRing);
+  auraRing.visible = false;
 
   // Clean translucent deflection flash (no wireframe sphere mesh)
   const deflectShield = new THREE.Mesh(
@@ -1254,8 +1301,19 @@ function buildViradhaBossRig(): ViradhaBossRig {
   }
   head.add(dizzyGroup);
 
-  return {
+  // Dedicated pivot for the user's EXACT untouched viradha.glb body (zero mesh/texture edits)
+  const modelPivot = new THREE.Group();
+  modelPivot.name = 'VIRADHA_EXACT_GLB_PIVOT';
+  root.add(modelPivot);
+
+  // Stationary round stone stage split cleanly from the bottom of viradha.glb so it stays planted in the world!
+  const stoneStageRoot = new THREE.Group();
+  stoneStageRoot.name = 'VIRADHA_STONE_STAGE';
+  stoneStageRoot.visible = false;
+
+  const rig: ViradhaBossRig = {
     root,
+    modelPivot,
     body,
     head,
     leftArm,
@@ -1267,7 +1325,191 @@ function buildViradhaBossRig(): ViradhaBossRig {
     dizzyGroup,
     deflectShield,
     skinMat,
+    glbLoaded: false,
+    stoneStageRoot,
+    stageWorldHeight: 0,
+    glbMaterials: [],
   };
+
+  // Stream exact untouched viradha.glb asynchronously so boot stays fast & responsive
+  const viradhaGlbLoader = new GLTFLoader();
+  viradhaGlbLoader
+    .loadAsync('/models/viradha.glb')
+    .then((gltf) => {
+      const STAGE_CUT_LOCAL_Y = 0.0895; // Exact flat-top boundary of the baked round stone pedestal
+      let sourceMesh: THREE.Mesh | null = null;
+      gltf.scene.traverse((obj) => {
+        if (!sourceMesh && (obj as THREE.Mesh).isMesh) {
+          sourceMesh = obj as THREE.Mesh;
+        }
+      });
+
+      const matRefs: ViradhaBossRig['glbMaterials'] = [];
+      const prepareMats = (raw: THREE.Material | THREE.Material[]) => {
+        const mats = Array.isArray(raw) ? raw : [raw];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std?.isMeshStandardMaterial) continue;
+          // Preserve original embedded textures & colors; only calm excess reflection glare
+          std.envMapIntensity = Math.min(0.32, std.envMapIntensity ?? 0.28);
+          std.roughness = Math.max(0.58, std.roughness ?? 0.72);
+          std.needsUpdate = true;
+          if (!matRefs.some((r) => r.mat === std)) {
+            matRefs.push({
+              mat: std,
+              baseEmissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+              baseEmissiveIntensity:
+                typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 0,
+            });
+          }
+        }
+      };
+
+      const foundMesh = sourceMesh as THREE.Mesh | null;
+      const srcIdx = foundMesh?.geometry?.index ?? null;
+      const srcPos = foundMesh?.geometry?.attributes?.position ?? null;
+      if (foundMesh && srcIdx && srcPos) {
+        const srcGeo = foundMesh.geometry;
+        const pos = srcPos;
+        const idx = srcIdx;
+        const triCount = Math.floor(idx.count / 3);
+        const stageIdxArr: number[] = [];
+        const bodyIdxArr: number[] = [];
+
+        // Partition triangles cleanly by centroid Y: bottom pedestal vs untouched Viradha body
+        for (let t = 0; t < triCount; t++) {
+          const a = idx.getX(t * 3);
+          const b = idx.getX(t * 3 + 1);
+          const c = idx.getX(t * 3 + 2);
+          const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+          if (cy < STAGE_CUT_LOCAL_Y) {
+            stageIdxArr.push(a, b, c);
+          } else {
+            bodyIdxArr.push(a, b, c);
+          }
+        }
+
+        // Compute body-only X/Z center & Y range so Viradha stands 5.2 m tall with feet strictly at y = 0
+        let bodyMinX = Infinity;
+        let bodyMaxX = -Infinity;
+        let bodyMinY = Infinity;
+        let bodyMaxY = -Infinity;
+        let bodyMinZ = Infinity;
+        let bodyMaxZ = -Infinity;
+        for (let i = 0; i < bodyIdxArr.length; i += 3) {
+          const vi = bodyIdxArr[i];
+          const vx = pos.getX(vi);
+          const vy = pos.getY(vi);
+          const vz = pos.getZ(vi);
+          if (vx < bodyMinX) bodyMinX = vx;
+          if (vx > bodyMaxX) bodyMaxX = vx;
+          if (vy < bodyMinY) bodyMinY = vy;
+          if (vy > bodyMaxY) bodyMaxY = vy;
+          if (vz < bodyMinZ) bodyMinZ = vz;
+          if (vz > bodyMaxZ) bodyMaxZ = vz;
+        }
+
+        const bodyHeightLocal = Math.max(0.001, bodyMaxY - bodyMinY);
+        const targetBodyHeight = 5.2;
+        const scaleFactor = targetBodyHeight / bodyHeightLocal;
+        const bodyCenterX = (bodyMinX + bodyMaxX) * 0.5;
+        const bodyCenterZ = (bodyMinZ + bodyMaxZ) * 0.5;
+
+        prepareMats(foundMesh.material);
+
+        // 1. Untouched Viradha body mesh (shares exact vertex/normal/UV buffers, zero distortion)
+        const bodyGeo = new THREE.BufferGeometry();
+        for (const attrName in srcGeo.attributes) {
+          bodyGeo.setAttribute(attrName, srcGeo.attributes[attrName]);
+        }
+        bodyGeo.setIndex(new THREE.Uint32BufferAttribute(bodyIdxArr, 1));
+        bodyGeo.computeBoundingSphere();
+
+        const bodyMesh = new THREE.Mesh(bodyGeo, foundMesh.material);
+        bodyMesh.name = 'VIRADHA_BODY_UNTOUCHED';
+        bodyMesh.castShadow = true;
+        bodyMesh.receiveShadow = true;
+        bodyMesh.scale.setScalar(scaleFactor);
+        bodyMesh.position.set(
+          -bodyCenterX * scaleFactor,
+          -bodyMinY * scaleFactor,
+          -bodyCenterZ * scaleFactor
+        );
+        modelPivot.add(bodyMesh);
+
+        // 2. Stationary round stone stage mesh planted permanently in the Tapovan arena
+        if (stageIdxArr.length > 0) {
+          const stageGeo = new THREE.BufferGeometry();
+          for (const attrName in srcGeo.attributes) {
+            stageGeo.setAttribute(attrName, srcGeo.attributes[attrName]);
+          }
+          stageGeo.setIndex(new THREE.Uint32BufferAttribute(stageIdxArr, 1));
+          stageGeo.computeBoundingSphere();
+
+          let stageMinY = Infinity;
+          let stageMaxY = -Infinity;
+          for (let i = 0; i < stageIdxArr.length; i += 3) {
+            const sy = pos.getY(stageIdxArr[i]);
+            if (sy < stageMinY) stageMinY = sy;
+            if (sy > stageMaxY) stageMaxY = sy;
+          }
+
+          const stageMesh = new THREE.Mesh(stageGeo, foundMesh.material);
+          stageMesh.name = 'VIRADHA_STONE_STAGE_MESH';
+          stageMesh.castShadow = true;
+          stageMesh.receiveShadow = true;
+          stageMesh.scale.setScalar(scaleFactor);
+          stageMesh.position.set(
+            -bodyCenterX * scaleFactor,
+            -stageMinY * scaleFactor,
+            -bodyCenterZ * scaleFactor
+          );
+          stoneStageRoot.add(stageMesh);
+          rig.stageWorldHeight = Math.max(0.25, (stageMaxY - stageMinY) * scaleFactor);
+        }
+      } else {
+        // Fallback if GLB structure differs
+        const model = gltf.scene;
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const scaleFactor = rawSize.y > 0.001 ? 5.2 / rawSize.y : 1.0;
+        model.scale.setScalar(scaleFactor);
+        model.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+        model.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          prepareMats(mesh.material);
+        });
+        modelPivot.add(model);
+      }
+
+      rig.glbMaterials = matRefs;
+      rig.glbLoaded = true;
+
+      // Hide fallback procedural body completely — show ONLY the exact viradha.glb body!
+      body.visible = false;
+      leftLeg.visible = false;
+      rightLeg.visible = false;
+
+      // Reposition overhead dizzy stars & shield cleanly around the exact 5.2m GLB stature
+      modelPivot.add(dizzyGroup);
+      dizzyGroup.position.set(0, 5.55, 0);
+      dizzyGroup.scale.setScalar(1.22);
+      deflectShield.position.y = 2.65;
+      deflectShield.scale.setScalar(1.16);
+    })
+    .catch((err) => {
+      console.warn('Could not load /models/viradha.glb; keeping fallback rig:', err);
+    });
+
+  return rig;
 }
 
 function buildLordBrahmaRig(): BrahmaRig {
@@ -1893,10 +2135,22 @@ export function buildRishiVillageAndViradhaSystem(
     });
   }
 
-  // 8. Six Viradha Rakshasa Guards patrolling the village edge
+  // 8. Six shredded bodybuilder Viradha Rakshasa Guards (206 bones & 640 muscles each!)
   const guards: GuardAgent[] = [];
-  const gSkinMat = new THREE.MeshStandardMaterial({ color: 0x5c1a24, roughness: 0.72 });
-  const gArmorMat = new THREE.MeshStandardMaterial({ color: 0x1e191e, roughness: 0.45, metalness: 0.6 });
+  const gMuscleMaps = getSharedMusclePbrMaps();
+  const gSkinMat = new THREE.MeshStandardMaterial({
+    color: 0x6a241b,
+    roughness: 0.78,
+    metalness: 0.04,
+    bumpMap: gMuscleMaps.bumpMap,
+    bumpScale: 0.09,
+    roughnessMap: gMuscleMaps.roughnessMap,
+  });
+  const gArmorMat = new THREE.MeshStandardMaterial({ color: 0x1e191e, roughness: 0.56, metalness: 0.60 });
+  const gBronzeMat = new THREE.MeshStandardMaterial({ color: 0xb07c26, roughness: 0.48, metalness: 0.70 });
+  const gEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+  const gHornMat = new THREE.MeshStandardMaterial({ color: 0xd4c7af, roughness: 0.65 });
+  const gEyeMat = new THREE.MeshBasicMaterial({ color: 0xffb703 });
   for (let i = 0; i < GUARD_COUNT; i++) {
     const ang = (i / GUARD_COUNT) * Math.PI * 2;
     const gx = VIRADHA_ARENA_X + Math.cos(ang) * 18;
@@ -1904,59 +2158,109 @@ export function buildRishiVillageAndViradhaSystem(
     const gy = groundHeightAt(gx, gz);
 
     const gr = new THREE.Group();
-    const torso = new THREE.Mesh(_sharedUnitBox, gSkinMat);
-    torso.scale.set(0.95, 1.05, 0.55);
-    torso.position.y = 1.5;
-    gr.add(torso);
-    const head = new THREE.Mesh(_sharedUnitSphere8, gSkinMat);
-    head.scale.setScalar(0.32);
-    head.position.y = 2.3;
-    gr.add(head);
+    const chestGroup = new THREE.Group();
+    chestGroup.position.y = 1.05;
+    gr.add(chestGroup);
 
-    // Proper shoulder/hip joint pivots so arms and legs swing cleanly around sockets!
+    const torso = new THREE.Mesh(_sharedUnitBox, gSkinMat);
+    torso.scale.set(1.06, 1.08, 0.62);
+    torso.position.y = 0.56;
+    torso.castShadow = true;
+    chestGroup.add(torso);
+
+    const gBelt = new THREE.Mesh(_sharedUnitBox, gArmorMat);
+    gBelt.scale.set(0.92, 0.22, 0.60);
+    gBelt.position.y = 0.04;
+    chestGroup.add(gBelt);
+
+    const gBuckle = new THREE.Mesh(_sharedUnitSphere8, gBronzeMat);
+    gBuckle.scale.setScalar(0.14);
+    gBuckle.position.set(0, 0.04, 0.31);
+    chestGroup.add(gBuckle);
+
+    const head = new THREE.Mesh(_sharedUnitSphere8, gSkinMat);
+    head.scale.set(0.35, 0.33, 0.35);
+    head.position.y = 1.40;
+    chestGroup.add(head);
+
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(_sharedUnitSphere8, gEyeMat);
+      eye.scale.setScalar(0.055);
+      eye.position.set(sx * 0.13, 1.44, 0.28);
+      chestGroup.add(eye);
+
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.42, 5), gHornMat);
+      horn.position.set(sx * 0.26, 1.66, 0);
+      horn.rotation.z = -sx * 0.48;
+      chestGroup.add(horn);
+    }
+
+    // Proper shoulder/hip joint pivots with broad bodybuilder stance
     const la = new THREE.Group();
-    la.position.set(-0.56, 1.9, 0);
-    const laMesh = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
-    laMesh.scale.set(0.13, 0.88, 0.13);
-    laMesh.position.y = -0.44;
+    la.position.set(-0.74, 0.96, 0);
+    const laMesh = new THREE.Mesh(_sharedUnitTaperCyl, gSkinMat);
+    laMesh.scale.set(0.18, 0.94, 0.18);
+    laMesh.position.y = -0.46;
+    laMesh.castShadow = true;
     la.add(laMesh);
-    gr.add(la);
+    const laBracer = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
+    laBracer.scale.set(0.15, 0.42, 0.15);
+    laBracer.position.y = -0.78;
+    la.add(laBracer);
+    chestGroup.add(la);
 
     const ra = new THREE.Group();
-    ra.position.set(0.56, 1.9, 0);
-    const raMesh = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
-    raMesh.scale.set(0.13, 0.88, 0.13);
-    raMesh.position.y = -0.44;
+    ra.position.set(0.74, 0.96, 0);
+    const raMesh = new THREE.Mesh(_sharedUnitTaperCyl, gSkinMat);
+    raMesh.scale.set(0.18, 0.94, 0.18);
+    raMesh.position.y = -0.46;
+    raMesh.castShadow = true;
     ra.add(raMesh);
-    gr.add(ra);
+    const raBracer = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
+    raBracer.scale.set(0.15, 0.42, 0.15);
+    raBracer.position.y = -0.78;
+    ra.add(raBracer);
+    // Heavy war club in each bodybuilder guard's hand
+    const gClub = buildBhisanRakshasaGada(gArmorMat, gBronzeMat, gEmberMat, 0.54);
+    gClub.position.set(0, -0.96, 0.12);
+    gClub.rotation.x = Math.PI * 0.45;
+    ra.add(gClub);
+    chestGroup.add(ra);
 
     const ll = new THREE.Group();
-    ll.position.set(-0.24, 0.96, 0);
-    const llMesh = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
-    llMesh.scale.set(0.15, 0.96, 0.15);
-    llMesh.position.y = -0.48;
+    ll.position.set(-0.30, 1.05, 0);
+    const llMesh = new THREE.Mesh(_sharedUnitTaperCyl, gSkinMat);
+    llMesh.scale.set(0.20, 1.05, 0.20);
+    llMesh.position.y = -0.52;
+    llMesh.castShadow = true;
     ll.add(llMesh);
     gr.add(ll);
 
     const rl = new THREE.Group();
-    rl.position.set(0.24, 0.96, 0);
-    const rlMesh = new THREE.Mesh(_sharedUnitTaperCyl, gArmorMat);
-    rlMesh.scale.set(0.15, 0.96, 0.15);
-    rlMesh.position.y = -0.48;
+    rl.position.set(0.30, 1.05, 0);
+    const rlMesh = new THREE.Mesh(_sharedUnitTaperCyl, gSkinMat);
+    rlMesh.scale.set(0.20, 1.05, 0.20);
+    rlMesh.position.y = -0.52;
+    rlMesh.castShadow = true;
     rl.add(rlMesh);
     gr.add(rl);
 
+    // Shredded bodybuilder musculature (600+ muscles contour!)
+    attachBodybuilderMusculature(chestGroup, la, ra, ll, rl, gSkinMat, null, 0.88, -0.02, -0.04);
+    // Full 206-bone skeleton & 640-muscle anatomical atlas per guard
+    attachHuman206BoneSkeleton(gr, `VIRADHA_GUARD_${i + 1}`, false);
+
     const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.16),
+      new THREE.PlaneGeometry(1.25, 0.16),
       new THREE.MeshBasicMaterial({ color: 0x1a090d, side: THREE.DoubleSide })
     );
-    hpBg.position.y = 3.05;
+    hpBg.position.y = 3.25;
     gr.add(hpBg);
     const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.08, 0.11),
+      new THREE.PlaneGeometry(1.18, 0.11),
       new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
     );
-    hpBarFill.position.set(0, 3.05, 0.02);
+    hpBarFill.position.set(0, 3.25, 0.02);
     gr.add(hpBarFill);
 
     gr.position.set(gx, gy, gz);
@@ -1988,6 +2292,13 @@ export function buildRishiVillageAndViradhaSystem(
   viradhaRig.root.position.set(VIRADHA_ARENA_X, viradhaBaseY, VIRADHA_ARENA_Z);
   viradhaRig.root.visible = false;
   group.add(viradhaRig.root);
+
+  // Mount stationary round stone stage & grounded aura ring directly in world group (never dragged by boss!)
+  viradhaRig.stoneStageRoot.position.set(VIRADHA_ARENA_X, viradhaBaseY, VIRADHA_ARENA_Z);
+  viradhaRig.stoneStageRoot.visible = false;
+  group.add(viradhaRig.stoneStageRoot);
+  viradhaRig.auraRing.position.set(VIRADHA_ARENA_X, viradhaBaseY + 0.08, VIRADHA_ARENA_Z);
+  group.add(viradhaRig.auraRing);
 
   const brahmaRig = buildLordBrahmaRig();
   group.add(brahmaRig.root);
@@ -2283,6 +2594,13 @@ export function buildRishiVillageAndViradhaSystem(
   let heroBasePos = new THREE.Vector3(VIRADHA_ARENA_X, viradhaBaseY, VIRADHA_ARENA_Z + 6.5);
   let lastHeroId: PlayableHeroId = 'RAM';
   let missionStartedOnce = false;
+  let stageJumpTimer = 0;
+  let stageJumpLanded = false;
+  const stageJumpStart = new THREE.Vector3();
+  const stageJumpEnd = new THREE.Vector3();
+  let stageColliderAdded = false;
+  let knockbackDirX = 0;
+  let knockbackDirZ = -1;
 
   const setPhase = (next: ViradhaMuktiPhase) => {
     phase = next;
@@ -2294,19 +2612,50 @@ export function buildRishiVillageAndViradhaSystem(
         g.hpBarFill.scale.x = 1;
       });
       viradhaRig.root.visible = true;
+      viradhaRig.stoneStageRoot.visible = true;
+      viradhaRig.auraRing.visible = false;
       viradhaRig.dizzyGroup.visible = false;
+      viradhaX = VIRADHA_ARENA_X;
+      viradhaZ = VIRADHA_ARENA_Z;
+      viradhaY = viradhaBaseY + viradhaRig.stageWorldHeight;
+      viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ);
+      stageJumpTimer = 0;
+      stageJumpLanded = false;
+      if (!stageColliderAdded) {
+        circleColliders.push({ x: VIRADHA_ARENA_X, z: VIRADHA_ARENA_Z, r: 1.55 });
+        stageColliderAdded = true;
+      }
     } else if (next === 'BOSS_FIGHT') {
       viradhaRig.root.visible = true;
+      viradhaRig.stoneStageRoot.visible = true;
+      viradhaRig.auraRing.visible = true;
       viradhaHp = VIRADHA_MAX_HP;
       viradhaHitCount = 0;
       viradhaStunTimer = 0;
       viradhaTelegraphTimer = 0;
-      viradhaX = VIRADHA_ARENA_X;
-      viradhaZ = VIRADHA_ARENA_Z;
-      viradhaY = viradhaBaseY;
       viradhaRig.dizzyGroup.visible = false;
+      // Dramatic step-down/leap OFF the stationary round stone stage onto the dirt ground!
+      stageJumpStart.set(VIRADHA_ARENA_X, viradhaBaseY + viradhaRig.stageWorldHeight, VIRADHA_ARENA_Z);
+      const dx = heroBasePos.x - VIRADHA_ARENA_X;
+      const dz = heroBasePos.z - VIRADHA_ARENA_Z;
+      const dLen = Math.hypot(dx, dz) || 1;
+      const landDist = 5.0;
+      stageJumpEnd.set(
+        VIRADHA_ARENA_X + (dx / dLen) * landDist,
+        groundHeightAt(VIRADHA_ARENA_X + (dx / dLen) * landDist, VIRADHA_ARENA_Z + (dz / dLen) * landDist),
+        VIRADHA_ARENA_Z + (dz / dLen) * landDist
+      );
+      viradhaYaw = Math.atan2(dx, dz);
+      viradhaX = stageJumpStart.x;
+      viradhaY = stageJumpStart.y;
+      viradhaZ = stageJumpStart.z;
+      stageJumpTimer = 1.05;
+      stageJumpLanded = false;
+      soundEngine.playGadaWhoosh(0.65);
     } else if (next === 'COMPLETE') {
       viradhaRig.root.visible = false;
+      viradhaRig.auraRing.visible = false;
+      viradhaRig.stoneStageRoot.visible = true;
       guards.forEach((g) => {
         g.root.visible = false;
       });
@@ -2332,14 +2681,26 @@ export function buildRishiVillageAndViradhaSystem(
     brahmaTimer = 0;
     brahmaVoiceDone = false;
     activeMove = null;
+    stageJumpTimer = 0;
     viradhaStunTimer = 0;
     hitStopTimer = 0;
+    viradhaRig.auraRing.visible = false;
+    viradhaRig.dizzyGroup.visible = false;
+    viradhaRig.modelPivot.position.set(0, 0, 0);
+    viradhaRig.modelPivot.rotation.set(0, 0, 0);
+    viradhaRig.modelPivot.scale.set(1, 1, 1);
+    viradhaY = groundHeightAt(viradhaX, viradhaZ);
+    viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ);
+    viradhaRig.root.rotation.set(0, Math.atan2(heroBasePos.x - viradhaX, heroBasePos.z - viradhaZ), 0);
+
     const address = HERO_HINDI_ADDRESS[heroId];
     brahmaLine = `${address}, कोई भी अस्त्र या शस्त्र विराध को मार नहीं सकता! इसका अंत करने के लिए तुम्हें इसे जीवित ही धरती में दफ़न करना होगा!`;
     cinematicCaption = null;
 
     brahmaRig.root.visible = true;
-    brahmaRig.root.position.set(viradhaX, viradhaBaseY + 1.8, viradhaZ - 3.6);
+    const bx = (viradhaX + heroBasePos.x) * 0.5 + 1.8;
+    const bz = (viradhaZ + heroBasePos.z) * 0.5 - 3.2;
+    brahmaRig.root.position.set(bx, groundHeightAt(bx, bz) + 1.8, bz);
     brahmaRig.root.lookAt(heroBasePos.x, viradhaBaseY + 2.6, heroBasePos.z);
 
     soundEngine.speakDivineHindiVoice(brahmaLine, {
@@ -2377,6 +2738,9 @@ export function buildRishiVillageAndViradhaSystem(
     });
     viradhaRig.root.visible = true;
     viradhaRig.dizzyGroup.visible = false;
+    viradhaRig.modelPivot.position.set(0, 0, 0);
+    viradhaRig.modelPivot.rotation.set(0, 0, 0);
+    viradhaRig.modelPivot.scale.set(1, 1, 1);
     viradhaRig.body.rotation.set(0, 0, 0);
     viradhaRig.head.rotation.set(0, 0, 0);
     viradhaRig.leftArm.rotation.set(0, 0, 0);
@@ -2420,7 +2784,7 @@ export function buildRishiVillageAndViradhaSystem(
       activeHeroId: PlayableHeroId,
       cb: ViradhaUpdateCallbacks
     ): boolean {
-      if (phase !== 'BOSS_FIGHT' || activeMove !== null || moveCooldown > 0) {
+      if (phase !== 'BOSS_FIGHT' || activeMove !== null || moveCooldown > 0 || stageJumpTimer > 0) {
         return false;
       }
       lastHeroId = activeHeroId;
@@ -2431,13 +2795,35 @@ export function buildRishiVillageAndViradhaSystem(
       moveCooldown = 0.55;
       viradhaHitCount++;
       viradhaTelegraphTimer = 0;
+      // Record real horizontal knockback vector from Hero -> Viradha so strikes push him away naturally
+      const kdx = viradhaX - heroBasePos.x;
+      const kdz = viradhaZ - heroBasePos.z;
+      const kd = Math.hypot(kdx, kdz) || 1;
+      knockbackDirX = kdx / kd;
+      knockbackDirZ = kdz / kd;
+      viradhaYaw = Math.atan2(-knockbackDirX, -knockbackDirZ);
       // Delay damage, shake, stun, shockwave & hit-stop until the EXACT visual strike frame in update()!
       if (move === 'GADA') {
+        soundEngine.playGadaWhoosh(0.85);
+        soundEngine.playCombatDialogue(
+          activeHeroId === 'LAKSHMAN' ? 'LAKSHMAN' : 'RAM',
+          'पापी विराध! आज तेरा अहंकार चूर हो जाएगा!'
+        );
         cb.onNotice('Charging Golden Gada Strike!');
       } else if (move === 'NECK_GRAB') {
+        soundEngine.playGadaWhoosh(1.15);
+        soundEngine.playCombatDialogue(
+          activeHeroId === 'LAKSHMAN' ? 'LAKSHMAN' : 'RAM',
+          'छोड़ दे निर्दोष ऋषियों को दुष्ट राक्षस!'
+        );
         cb.onNotice('Gala Pakad — Leaping Grapple!');
       } else {
-        cb.onNotice('Power Dhakka Thrust!');
+        soundEngine.playGadaWhoosh(1.25);
+        soundEngine.playCombatDialogue(
+          activeHeroId === 'LAKSHMAN' ? 'LAKSHMAN' : 'RAM',
+          'ले! यह महा-प्रहार झेल!'
+        );
+        cb.onNotice('Power X Strike!');
       }
       return true;
     },
@@ -2470,11 +2856,17 @@ export function buildRishiVillageAndViradhaSystem(
               g.alive = false;
               g.root.visible = false;
               guardsDefeated++;
+              soundEngine.playViradhaRoar(0.75);
               cb.onReward(45, 25);
               cb.onNotice(`Viradha Guard defeated (${guardsDefeated}/${GUARD_COUNT})`);
               if (guardsDefeated >= GUARD_COUNT) {
                 setPhase('BOSS_FIGHT');
-                cb.onNotice('Viradha Rakshas enters the battle! Use Dhakka, Gada & Gala Pakad!');
+                soundEngine.playViradhaRoar(1.25);
+                soundEngine.playCombatDialogue(
+                  'VIRADHA',
+                  'मूर्ख मानव! मेरे रक्षकों को मारकर तूने अपनी मौत बुला ली! आ, मेरी गदा का सामना कर!'
+                );
+                cb.onNotice('Viradha Rakshas enters the battle! Use X, Gada & Gala Pakad!');
               }
             }
             return true;
@@ -2485,12 +2877,13 @@ export function buildRishiVillageAndViradhaSystem(
       // 2. Viradha Boss is IMMUNE to Astras & Weapons — deflects with golden sparks!
       if ((phase === 'BOSS_FIGHT' || phase === 'CLEAR_GUARDS') && viradhaRig.root.visible) {
         const dist = Math.hypot(x - viradhaX, z - viradhaZ);
-        if (dist < 3.6 && Math.abs(y - (viradhaY + 2.4)) < 3.8) {
+        if (dist < 3.8 && Math.abs(y - (viradhaY + 2.6)) < 4.2) {
           deflectTimer = 0.65;
           immunityNotice = isAstra
             ? 'विराध पर किसी अस्त्र का प्रभाव नहीं! (Immune to Astras)'
-            : 'विराध पर किसी शस्त्र का प्रभाव नहीं! (Use Dhakka / Gada / Gala Pakad)';
+            : 'विराध पर किसी शस्त्र का प्रभाव नहीं! (Use X / Gada / Gala Pakad)';
           immunityNoticeTimer = 3.2;
+          soundEngine.playViradhaRoar(0.85);
           cb.onSpawnBurst(viradhaX, viradhaY + 2.6, viradhaZ, 'GOLD', 8);
           if (phase === 'BOSS_FIGHT') {
             viradhaHitCount++;
@@ -2745,12 +3138,14 @@ export function buildRishiVillageAndViradhaSystem(
       if (activeMove !== null) {
         const t = Math.min(1, activeMoveTimer / Math.max(0.01, activeMoveDuration));
         if (activeMove === 'DHAKKA') {
-          // Wind-up pull back (0..0.32) -> Explosive lunging two-palm thrust (0.32..0.52) -> Recovery
+          // Wind-up pull back (0..0.32) -> Explosive lunging two-palm thrust along real Hero->Viradha axis
           const lunge = t < 0.3 ? -0.18 * (t / 0.3) : t < 0.55 ? easeOutCubic((t - 0.3) / 0.25) : 1 - (t - 0.55) / 0.45;
+          const targetHx = viradhaX - knockbackDirX * 2.3;
+          const targetHz = viradhaZ - knockbackDirZ * 2.3;
           return {
-            x: THREE.MathUtils.lerp(heroBasePos.x, viradhaX, Math.max(0, lunge) * 0.52),
-            y: viradhaBaseY,
-            z: THREE.MathUtils.lerp(heroBasePos.z, viradhaZ + 2.15, Math.max(-0.2, lunge) * 0.92),
+            x: THREE.MathUtils.lerp(heroBasePos.x, targetHx, Math.max(-0.15, lunge) * 0.85),
+            y: groundHeightAt(targetHx, targetHz),
+            z: THREE.MathUtils.lerp(heroBasePos.z, targetHz, Math.max(-0.15, lunge) * 0.85),
             yaw: yawToViradha,
             hipY: 0.84,
             torsoX: 0.45 * lunge,
@@ -2804,11 +3199,13 @@ export function buildRishiVillageAndViradhaSystem(
         const grabIn = easeOutCubic(Math.min(1, t / 0.28));
         const slamDown = t > 0.72 ? easeInCubic((t - 0.72) / 0.28) : 0;
         const shake = t >= 0.28 && t <= 0.72 ? Math.sin((t - 0.28) * Math.PI * 12) * 0.18 : 0;
+        const gx = viradhaX - knockbackDirX * (1.75 - slamDown * 0.35);
+        const gz = viradhaZ - knockbackDirZ * (1.75 - slamDown * 0.35);
         return {
-          x: viradhaX,
-          y: viradhaBaseY + (1 - slamDown) * 1.35 * grabIn,
-          z: viradhaZ + 1.65 - slamDown * 0.4,
-          yaw: Math.PI,
+          x: gx,
+          y: groundHeightAt(gx, gz) + (1 - slamDown) * 1.35 * grabIn,
+          z: gz,
+          yaw: Math.atan2(knockbackDirX, knockbackDirZ),
           hipY: slamDown > 0.5 ? 0.78 : 0.9,
           torsoX: 0.18 + shake + slamDown * 0.35,
           torsoY: shake * 2.2,
@@ -3331,7 +3728,7 @@ export function buildRishiVillageAndViradhaSystem(
         }
       }
 
-      // Update Viradha Guard Rakshasas
+      // Update Viradha Bodybuilder Guard Rakshasas with fierce dynamic charge & club-swing animations
       if (!frozen && phase === 'CLEAR_GUARDS') {
         for (let i = 0; i < guards.length; i++) {
           const g = guards[i];
@@ -3339,23 +3736,46 @@ export function buildRishiVillageAndViradhaSystem(
           const dx = playerX - g.x;
           const dz = playerZ - g.z;
           const d = Math.hypot(dx, dz);
-          if (d < 42 && d > 2.4) {
-            const step = 3.8 * dt;
+          if (d < 42 && d > 2.6) {
+            const step = 4.2 * dt;
             g.x += (dx / d) * step;
             g.z += (dz / d) * step;
             g.y = groundHeightAt(g.x, g.z);
             g.yaw = Math.atan2(dx, dz);
-            g.phase += dt * 7.5;
-            g.leftLeg.rotation.x = Math.sin(g.phase) * 0.55;
-            g.rightLeg.rotation.x = -Math.sin(g.phase) * 0.55;
-          } else if (d <= 2.4) {
+            g.phase += dt * 9.0;
+            const sw = Math.sin(g.phase);
+            g.leftLeg.rotation.x = sw * 0.62;
+            g.rightLeg.rotation.x = -sw * 0.62;
+            g.leftArm.rotation.x = -sw * 0.55 - 0.15;
+            g.rightArm.rotation.x = -0.65 + sw * 0.45;
+            g.root.position.set(g.x, g.y + Math.abs(sw) * 0.08, g.z);
+          } else if (d <= 2.6) {
             g.attackCooldown -= dt;
-            if (g.attackCooldown <= 0) {
-              g.attackCooldown = 1.65;
-              callbacks.onDamagePlayer(6);
+            g.leftLeg.rotation.x *= 0.85;
+            g.rightLeg.rotation.x *= 0.85;
+            // Dramatic club wind-up before striking
+            if (g.attackCooldown < 0.48 && g.attackCooldown > 0) {
+              const lift = 1 - g.attackCooldown / 0.48;
+              g.rightArm.rotation.x = -0.4 - lift * 1.95;
+              g.leftArm.rotation.x = -0.3 - lift * 0.65;
+            } else {
+              g.rightArm.rotation.x *= 0.82;
+              g.leftArm.rotation.x *= 0.82;
             }
+            if (g.attackCooldown <= 0) {
+              g.attackCooldown = 1.55;
+              g.rightArm.rotation.x = 0.35;
+              soundEngine.playHeavyPunchImpact(0.75);
+              callbacks.onScreenShake(0.32);
+              callbacks.onDamagePlayer(6);
+              if (i % 3 === 0) {
+                soundEngine.playCombatDialogue('GUARD', 'मार दो इन्हें! विराध के सामने कोई नहीं टिकता!');
+              }
+            }
+            g.root.position.set(g.x, g.y, g.z);
+          } else {
+            g.root.position.set(g.x, g.y, g.z);
           }
-          g.root.position.set(g.x, g.y, g.z);
           g.root.rotation.y = g.yaw;
         }
       }
@@ -3364,8 +3784,21 @@ export function buildRishiVillageAndViradhaSystem(
       impactFlashAlpha = Math.max(0, impactFlashAlpha - dt * 3.8);
       if (viradhaHitFlashTimer > 0) {
         viradhaHitFlashTimer = Math.max(0, viradhaHitFlashTimer - dt);
-        viradhaRig.skinMat.emissive.setHex(viradhaHitFlashTimer > 0 ? 0xffd27d : 0x1a0408);
-        viradhaRig.skinMat.emissiveIntensity = viradhaHitFlashTimer > 0 ? 1.85 : 0.45;
+        const flashing = viradhaHitFlashTimer > 0;
+        viradhaRig.skinMat.emissive.setHex(flashing ? 0xffd27d : 0x1a0408);
+        viradhaRig.skinMat.emissiveIntensity = flashing ? 1.45 : 0.18;
+        if (viradhaRig.glbLoaded) {
+          for (let mi = 0; mi < viradhaRig.glbMaterials.length; mi++) {
+            const ref = viradhaRig.glbMaterials[mi];
+            if (flashing) {
+              ref.mat.emissive.setHex(0xffc96b);
+              ref.mat.emissiveIntensity = 0.95;
+            } else {
+              ref.mat.emissive.copy(ref.baseEmissive);
+              ref.mat.emissiveIntensity = ref.baseEmissiveIntensity;
+            }
+          }
+        }
       }
       if (fissureGlowAlpha > 0) {
         fissureGlowAlpha = Math.max(0, fissureGlowAlpha - dt * 0.42);
@@ -3382,78 +3815,171 @@ export function buildRishiVillageAndViradhaSystem(
         return dt * 0.08;
       })() : dt;
 
-      // Active Boss Combat Special Moves (Dhakka, Gada, Gala Pakad) + Stun & Club Telegraph
+      // Keep stationary round stone stage anchored at Tapovan arena & animate Viradha looming on top during CLEAR_GUARDS
+      if (!frozen && phase === 'CLEAR_GUARDS') {
+        viradhaRig.stoneStageRoot.visible = true;
+        viradhaRig.auraRing.visible = false;
+        viradhaX = VIRADHA_ARENA_X;
+        viradhaZ = VIRADHA_ARENA_Z;
+        viradhaY = viradhaBaseY + viradhaRig.stageWorldHeight;
+        viradhaYaw = Math.atan2(playerX - viradhaX, playerZ - viradhaZ);
+        viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ);
+        viradhaRig.root.rotation.set(0, viradhaYaw, 0);
+        viradhaRig.modelPivot.position.set(0, Math.sin(elapsed * 2.2) * 0.05, 0);
+        viradhaRig.modelPivot.rotation.set(
+          Math.sin(elapsed * 2.2) * 0.04,
+          Math.sin(elapsed * 1.1) * 0.08,
+          Math.sin(elapsed * 1.5) * 0.03
+        );
+        heroBasePos.set(playerX, playerY, playerZ);
+      }
+
+      // Active Boss Combat Special Moves (X / Gada / Gala Pakad) + Dramatic Stage Jump-Down + Stun & Telegraph
       if (phase === 'BOSS_FIGHT') {
+        // Dramatic leap/step-down OFF the round stone stage onto the dirt ground!
+        if (stageJumpTimer > 0) {
+          stageJumpTimer = Math.max(0, stageJumpTimer - simDt);
+          const u = 1 - stageJumpTimer / 1.05;
+          const easeU = easeInOutQuad(Math.min(1, u));
+          const arcY = Math.sin(u * Math.PI) * 1.85;
+          viradhaX = THREE.MathUtils.lerp(stageJumpStart.x, stageJumpEnd.x, easeU);
+          viradhaZ = THREE.MathUtils.lerp(stageJumpStart.z, stageJumpEnd.z, easeU);
+          viradhaY = THREE.MathUtils.lerp(stageJumpStart.y, stageJumpEnd.y, easeU) + arcY;
+          viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ);
+          viradhaRig.root.rotation.set(0, viradhaYaw, 0);
+          viradhaRig.modelPivot.position.set(0, 0, 0);
+          viradhaRig.modelPivot.rotation.set(Math.sin(u * Math.PI) * 0.34, 0, 0);
+          viradhaRig.auraRing.visible = false;
+          if (stageJumpTimer <= 0 && !stageJumpLanded) {
+            stageJumpLanded = true;
+            viradhaY = groundHeightAt(viradhaX, viradhaZ);
+            viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ);
+            viradhaRig.modelPivot.rotation.set(0, 0, 0);
+            viradhaRig.auraRing.visible = true;
+            soundEngine.playGadaHeavySlam();
+            soundEngine.playViradhaRoar(1.2);
+            callbacks.onScreenShake(1.1);
+            spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xf43f5e, 0.9, 9.5, 0.65);
+            spawnDustPlume(viradhaX, viradhaY, viradhaZ, 16, 1.35);
+            spawnDebris(viradhaX, viradhaY, viradhaZ, 10, 0.95);
+          }
+        }
+        // Keep grounded aura ring flat on terrain beneath Viradha (never floating mid-air!)
+        viradhaRig.auraRing.position.set(viradhaX, groundHeightAt(viradhaX, viradhaZ) + 0.08, viradhaZ);
         viradhaRig.auraRing.rotation.z += simDt * (viradhaTelegraphTimer > 0 ? 4.8 : 1.4);
-        if (activeMove !== null) {
+        if (stageJumpTimer <= 0 && activeMove !== null) {
           activeMoveTimer += simDt;
           const t = Math.min(1, activeMoveTimer / Math.max(0.01, activeMoveDuration));
           if (activeMove === 'DHAKKA') {
             if (t >= 0.34 && !activeMoveImpactFired) {
               activeMoveImpactFired = true;
               viradhaHp = Math.max(120, viradhaHp - 165);
-              hitStopTimer = 0.075;
-              impactFlashAlpha = 0.55;
-              viradhaHitFlashTimer = 0.16;
+              hitStopTimer = 0.085;
+              impactFlashAlpha = 0.62;
+              viradhaHitFlashTimer = 0.18;
               viradhaStunTimer = 2.0;
+              soundEngine.playHeavyPunchImpact(1.25);
               soundEngine.playPitSealBoom();
-              callbacks.onScreenShake(0.95);
-              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xfef08a, 0.8, 7.2, 0.5);
-              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 8, 1.0);
-              spawnDebris(viradhaX, viradhaY, viradhaZ, 6, 0.8);
-              callbacks.onSpawnBurst(viradhaX, viradhaY + 2.1, viradhaZ, 'WHITE', 12);
-              callbacks.onNotice('Dhakka Impact! Viradha staggered back!');
+              soundEngine.playViradhaRoar(0.95);
+              soundEngine.playCombatDialogue('VIRADHA', 'आह! यह कैसा बल है इस मानव में!');
+              callbacks.onScreenShake(1.05);
+              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xfef08a, 0.8, 7.6, 0.52);
+              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 10, 1.15);
+              spawnDebris(viradhaX, viradhaY, viradhaZ, 8, 0.9);
+              callbacks.onSpawnBurst(viradhaX, viradhaY + 2.1, viradhaZ, 'WHITE', 14);
+              callbacks.onNotice('Power X Impact! Viradha staggered back!');
             }
             const slide = t < 0.34 ? 0 : easeOutCubic((t - 0.34) / 0.66);
-            viradhaRig.body.rotation.x = -Math.sin(slide * Math.PI) * 0.58;
-            viradhaRig.leftArm.rotation.x = -0.7 * slide;
-            viradhaRig.rightArm.rotation.x = -0.7 * slide;
-            viradhaRig.root.position.set(viradhaX, viradhaY, viradhaZ - Math.sin(slide * Math.PI) * 3.8);
+            const recoil = Math.sin(slide * Math.PI);
+            viradhaRig.modelPivot.position.set(0, recoil * 0.24, 0);
+            viradhaRig.modelPivot.rotation.set(
+              -recoil * 0.56,
+              Math.sin(slide * Math.PI * 2) * 0.28,
+              Math.sin(slide * Math.PI * 3) * 0.08 * recoil
+            );
+            viradhaRig.body.rotation.x = -recoil * 0.68;
+            viradhaRig.body.rotation.y = Math.sin(slide * Math.PI * 2) * 0.22;
+            viradhaRig.head.rotation.x = -recoil * 0.42;
+            viradhaRig.leftArm.rotation.x = -0.95 * recoil;
+            viradhaRig.rightArm.rotation.x = -0.85 * recoil;
+            viradhaRig.leftLeg.rotation.x = 0.38 * recoil;
+            viradhaRig.rightLeg.rotation.x = -0.42 * recoil;
+            viradhaRig.root.position.set(
+              viradhaX + knockbackDirX * recoil * 4.2,
+              viradhaY + recoil * 0.25,
+              viradhaZ + knockbackDirZ * recoil * 4.2
+            );
           } else if (activeMove === 'GADA') {
             if (t >= 0.54 && !activeMoveImpactFired) {
               activeMoveImpactFired = true;
               viradhaHp = Math.max(120, viradhaHp - 230);
-              hitStopTimer = 0.1;
-              impactFlashAlpha = 0.78;
-              viradhaHitFlashTimer = 0.22;
+              hitStopTimer = 0.115;
+              impactFlashAlpha = 0.84;
+              viradhaHitFlashTimer = 0.24;
               viradhaStunTimer = 2.6;
               soundEngine.playGadaHeavySlam();
-              callbacks.onScreenShake(1.35);
-              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xfbbf24, 1.0, 9.5, 0.62);
-              spawnShockwave(viradhaX, viradhaY + 0.08, viradhaZ, 0xd6b07c, 0.8, 6.8, 0.5);
-              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 12, 1.25);
-              spawnDebris(viradhaX, viradhaY, viradhaZ, 10, 1.05);
-              callbacks.onSpawnBurst(viradhaX, viradhaY + 2.6, viradhaZ, 'GOLD', 18);
+              soundEngine.playHeavyPunchImpact(1.3);
+              soundEngine.playViradhaRoar(1.15);
+              soundEngine.playCombatDialogue('VIRADHA', 'रुक जा! तूझे मैं अपनी गदा से कुचल दूँगा!');
+              callbacks.onScreenShake(1.45);
+              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xfbbf24, 1.0, 10.2, 0.64);
+              spawnShockwave(viradhaX, viradhaY + 0.08, viradhaZ, 0xd6b07c, 0.8, 7.2, 0.52);
+              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 14, 1.35);
+              spawnDebris(viradhaX, viradhaY, viradhaZ, 12, 1.15);
+              callbacks.onSpawnBurst(viradhaX, viradhaY + 2.6, viradhaZ, 'GOLD', 20);
               callbacks.onNotice('Mighty Gada Strike! VIRADHA STUNNED!');
             }
             const hit = t < 0.54 ? 0 : Math.sin(((t - 0.54) / 0.46) * Math.PI);
-            viradhaRig.body.rotation.x = -hit * 0.64;
-            viradhaRig.head.rotation.z = hit * 0.52;
-            viradhaRig.root.position.set(viradhaX, viradhaY + hit * 0.35, viradhaZ - hit * 1.9);
+            const windup = t < 0.54 ? Math.sin((t / 0.54) * Math.PI) : 0;
+            viradhaRig.modelPivot.position.set(0, hit * 0.58 - windup * 0.08, 0);
+            viradhaRig.modelPivot.rotation.set(
+              -hit * 0.62 + windup * 0.14,
+              hit * 0.22,
+              hit * 0.34
+            );
+            viradhaRig.body.rotation.x = -hit * 0.72;
+            viradhaRig.body.rotation.z = hit * 0.22;
+            viradhaRig.head.rotation.z = hit * 0.58;
+            viradhaRig.leftArm.rotation.x = -hit * 1.15;
+            viradhaRig.rightArm.rotation.x = -0.35 + hit * 0.85;
+            viradhaRig.root.position.set(
+              viradhaX + knockbackDirX * hit * 2.25,
+              viradhaY + hit * 0.42,
+              viradhaZ + knockbackDirZ * hit * 2.25
+            );
           } else {
             // NECK_GRAB — frantic struggle -> heavy ground slam!
             if (t >= 0.78 && !activeMoveImpactFired) {
               activeMoveImpactFired = true;
               viradhaHp = Math.max(120, viradhaHp - 200);
-              hitStopTimer = 0.095;
-              impactFlashAlpha = 0.68;
-              viradhaHitFlashTimer = 0.2;
+              hitStopTimer = 0.11;
+              impactFlashAlpha = 0.75;
+              viradhaHitFlashTimer = 0.22;
               viradhaStunTimer = 2.8;
               soundEngine.playGroundCrackImpact();
-              callbacks.onScreenShake(1.3);
-              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xf97316, 1.0, 8.6, 0.58);
-              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 12, 1.3);
-              spawnDebris(viradhaX, viradhaY, viradhaZ, 10, 1.0);
-              callbacks.onSpawnBurst(viradhaX, viradhaY + 1.2, viradhaZ, 'GOLD', 14);
+              soundEngine.playViradhaRoar(1.25);
+              soundEngine.playCombatDialogue('VIRADHA', 'नहीं! यह कैसे संभव है? मेरा शरीर काँप रहा है!');
+              callbacks.onScreenShake(1.4);
+              spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xf97316, 1.0, 9.2, 0.6);
+              spawnDustPlume(viradhaX, viradhaY, viradhaZ, 14, 1.38);
+              spawnDebris(viradhaX, viradhaY, viradhaZ, 12, 1.08);
+              callbacks.onSpawnBurst(viradhaX, viradhaY + 1.2, viradhaZ, 'GOLD', 16);
               callbacks.onNotice('Gala Pakad Slam! VIRADHA STUNNED!');
             }
             const slam = t > 0.74 ? easeInCubic((t - 0.74) / 0.26) : 0;
-            viradhaRig.body.rotation.y = slam < 0.1 ? Math.sin(t * Math.PI * 10) * 0.28 : 0;
-            viradhaRig.body.rotation.x = -slam * 0.9;
-            viradhaRig.leftArm.rotation.x = -1.9 + Math.sin(t * 24) * 0.35;
-            viradhaRig.rightArm.rotation.x = -1.9 - Math.sin(t * 24) * 0.35;
-            viradhaRig.leftLeg.rotation.x = Math.sin(t * 26) * 0.48 * (1 - slam);
-            viradhaRig.rightLeg.rotation.x = -Math.sin(t * 26) * 0.48 * (1 - slam);
+            const thrash = slam < 0.1 ? Math.sin(t * Math.PI * 10) : 0;
+            viradhaRig.modelPivot.position.set(thrash * 0.14, slam < 0.1 ? 0.35 + Math.abs(thrash) * 0.18 : 0, 0);
+            viradhaRig.modelPivot.rotation.set(
+              -slam * 0.92,
+              thrash * 0.36,
+              thrash * 0.16 * (1 - slam)
+            );
+            viradhaRig.body.rotation.y = slam < 0.1 ? Math.sin(t * Math.PI * 10) * 0.34 : 0;
+            viradhaRig.body.rotation.x = -slam * 0.96;
+            viradhaRig.leftArm.rotation.x = -2.0 + Math.sin(t * 26) * 0.42;
+            viradhaRig.rightArm.rotation.x = -2.0 - Math.sin(t * 26) * 0.42;
+            viradhaRig.leftLeg.rotation.x = Math.sin(t * 28) * 0.55 * (1 - slam);
+            viradhaRig.rightLeg.rotation.x = -Math.sin(t * 28) * 0.55 * (1 - slam);
           }
 
           viradhaRig.dizzyGroup.visible = viradhaStunTimer > 0;
@@ -3461,6 +3987,8 @@ export function buildRishiVillageAndViradhaSystem(
 
           if (activeMoveTimer >= activeMoveDuration) {
             activeMove = null;
+            viradhaRig.modelPivot.position.set(0, 0, 0);
+            viradhaRig.modelPivot.rotation.set(0, 0, 0);
             viradhaRig.body.rotation.set(0, 0, 0);
             viradhaRig.head.rotation.set(0, 0, 0);
             viradhaRig.leftLeg.rotation.x = 0;
@@ -3471,13 +3999,23 @@ export function buildRishiVillageAndViradhaSystem(
               triggerBrahmaManifestation(activeHeroId);
             }
           }
-        } else {
+        } else if (stageJumpTimer <= 0) {
           // Track player hero position cleanly for cinematic framing
           heroBasePos.set(playerX, playerY, playerZ);
           if (viradhaStunTimer > 0) {
             viradhaStunTimer = Math.max(0, viradhaStunTimer - simDt);
             viradhaRig.dizzyGroup.visible = true;
             viradhaRig.dizzyGroup.rotation.y += simDt * 5.6;
+            viradhaRig.modelPivot.position.set(
+              Math.sin(elapsed * 3.8) * 0.12,
+              Math.abs(Math.sin(elapsed * 4.5)) * 0.08,
+              0
+            );
+            viradhaRig.modelPivot.rotation.set(
+              0.16 + Math.sin(elapsed * 4.5) * 0.08,
+              Math.sin(elapsed * 2.1) * 0.18,
+              Math.sin(elapsed * 3.8) * 0.15
+            );
             viradhaRig.body.rotation.x = 0.22 + Math.sin(elapsed * 4.5) * 0.08;
             viradhaRig.body.rotation.z = Math.sin(elapsed * 3.8) * 0.14;
             viradhaRig.head.rotation.z = Math.cos(elapsed * 5.0) * 0.18;
@@ -3496,31 +4034,68 @@ export function buildRishiVillageAndViradhaSystem(
               viradhaX += (dx / d) * 3.25 * simDt;
               viradhaZ += (dz / d) * 3.25 * simDt;
               viradhaY = groundHeightAt(viradhaX, viradhaZ);
-              const sw = Math.sin(elapsed * 5.4) * 0.44;
+              const stompPhase = elapsed * 5.4;
+              const sw = Math.sin(stompPhase) * 0.44;
+              viradhaRig.modelPivot.position.set(
+                0,
+                Math.abs(Math.sin(stompPhase)) * 0.24,
+                0
+              );
+              viradhaRig.modelPivot.rotation.set(
+                0.14 + Math.abs(Math.sin(stompPhase)) * 0.06,
+                Math.sin(stompPhase) * 0.13,
+                Math.sin(stompPhase) * 0.09
+              );
               viradhaRig.leftLeg.rotation.x = sw;
               viradhaRig.rightLeg.rotation.x = -sw;
               viradhaRig.leftArm.rotation.x = -sw * 0.6;
               viradhaRig.rightArm.rotation.x = -0.35 + sw * 0.5;
-              viradhaRig.body.rotation.x = 0.08;
+              viradhaRig.body.rotation.x = 0.12 + Math.abs(Math.sin(stompPhase)) * 0.06;
+              viradhaRig.body.rotation.y = Math.sin(stompPhase) * 0.12;
             } else if (d <= 3.8) {
               if (viradhaTelegraphTimer > 0) {
                 viradhaTelegraphTimer -= simDt;
-                viradhaRig.rightArm.rotation.x = -2.4;
-                viradhaRig.body.rotation.x = -0.18;
+                // Dramatic roar & coiled lean-back wind-up with tremor
+                const tremor = Math.sin(elapsed * 42) * 0.05;
+                viradhaRig.modelPivot.position.set(tremor, 0.26, 0);
+                viradhaRig.modelPivot.rotation.set(-0.30, 0.20 + tremor, tremor * 0.6);
+                viradhaRig.rightArm.rotation.x = -2.65;
+                viradhaRig.leftArm.rotation.x = -0.85;
+                viradhaRig.body.rotation.x = -0.24;
+                viradhaRig.body.rotation.y = 0.22;
                 (viradhaRig.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xff1e42);
                 if (viradhaTelegraphTimer <= 0) {
                   (viradhaRig.auraRing.material as THREE.MeshBasicMaterial).color.setHex(0xf43f5e);
-                  viradhaRig.rightArm.rotation.x = -0.25;
+                  viradhaRig.modelPivot.position.set(0, -0.05, 0.35);
+                  viradhaRig.modelPivot.rotation.set(0.36, -0.20, 0);
+                  viradhaRig.rightArm.rotation.x = 0.38;
+                  viradhaRig.body.rotation.x = 0.28;
+                  viradhaRig.body.rotation.y = -0.22;
+                  soundEngine.playGadaHeavySlam();
+                  soundEngine.playViradhaRoar(0.85);
                   callbacks.onDamagePlayer(10);
-                  callbacks.onScreenShake(0.58);
-                  spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xf43f5e, 0.7, 5.2, 0.45);
-                  spawnDustPlume(viradhaX, viradhaY, viradhaZ, 6, 0.85);
+                  callbacks.onScreenShake(0.75);
+                  spawnShockwave(viradhaX, viradhaY, viradhaZ, 0xf43f5e, 0.7, 5.8, 0.48);
+                  spawnDustPlume(viradhaX, viradhaY, viradhaZ, 9, 1.0);
                 }
               } else {
                 viradhaAttackCd -= simDt;
+                // Smooth return to grounded idle breathing & menacing sway (zero-GC)
+                const idleAlpha = Math.min(1, simDt * 6);
+                viradhaRig.modelPivot.position.x = THREE.MathUtils.lerp(viradhaRig.modelPivot.position.x, 0, idleAlpha);
+                viradhaRig.modelPivot.position.y = THREE.MathUtils.lerp(viradhaRig.modelPivot.position.y, Math.sin(elapsed * 2.2) * 0.06, idleAlpha);
+                viradhaRig.modelPivot.position.z = THREE.MathUtils.lerp(viradhaRig.modelPivot.position.z, 0, idleAlpha);
+                viradhaRig.modelPivot.rotation.set(
+                  THREE.MathUtils.lerp(viradhaRig.modelPivot.rotation.x, Math.sin(elapsed * 2.2) * 0.05, idleAlpha),
+                  THREE.MathUtils.lerp(viradhaRig.modelPivot.rotation.y, Math.sin(elapsed * 1.4) * 0.10, idleAlpha),
+                  THREE.MathUtils.lerp(viradhaRig.modelPivot.rotation.z, Math.sin(elapsed * 1.1) * 0.03, idleAlpha)
+                );
+                viradhaRig.body.rotation.x = Math.sin(elapsed * 2.8) * 0.06;
+                viradhaRig.body.rotation.y = Math.sin(elapsed * 1.4) * 0.1;
                 if (viradhaAttackCd <= 0) {
-                  viradhaAttackCd = 2.4;
-                  viradhaTelegraphTimer = 0.52;
+                  viradhaAttackCd = 2.25;
+                  viradhaTelegraphTimer = 0.56;
+                  soundEngine.playGadaWhoosh(0.75);
                 }
               }
             }
@@ -3607,7 +4182,7 @@ export function buildRishiVillageAndViradhaSystem(
           }
           const fall = u < 0.5 ? 0 : easeOutCubic(Math.min(1, (u - 0.5) / 0.34));
           const bounce = u > 0.76 && u < 0.92 ? Math.sin(((u - 0.76) / 0.16) * Math.PI) * 0.25 : 0;
-          viradhaRig.root.position.set(VIRADHA_PIT_X, pitBaseY + fall * 0.55 + bounce, VIRADHA_PIT_Z - 4.2 - fall * 0.4);
+          viradhaRig.root.position.set(VIRADHA_PIT_X, pitBaseY + fall * 0.95 + bounce, VIRADHA_PIT_Z - 4.2 - fall * 0.4);
           viradhaRig.root.rotation.x = -fall * Math.PI * 0.49;
           viradhaRig.leftArm.rotation.x = -fall * 0.65;
           viradhaRig.rightArm.rotation.x = -fall * 0.85;
@@ -3816,6 +4391,58 @@ export function buildRishiVillageAndViradhaSystem(
         finisherProgress: Number(finisherProgress.toFixed(2)),
         hitStopActive: hitStopTimer > 0,
       };
+    },
+
+    async loadCustomGuardsModel(source: string | File): Promise<number> {
+      const loader = new GLTFLoader();
+      const objectUrl = typeof source === 'string' ? null : URL.createObjectURL(source);
+      const url = objectUrl ?? (source as string);
+      try {
+        const gltf = await loader.loadAsync(url);
+        const template = gltf.scene;
+        const box = new THREE.Box3().setFromObject(template);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetHeight = 2.85;
+        const scale = size.y > 0.01 ? targetHeight / size.y : 1.0;
+
+        template.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            const std = mat as THREE.MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial) {
+              std.envMapIntensity = Math.min(0.28, std.envMapIntensity ?? 0.25);
+              std.roughness = Math.max(0.55, std.roughness ?? 0.72);
+              std.needsUpdate = true;
+            }
+          }
+        });
+
+        let applied = 0;
+        for (const g of guards) {
+          const hpBg = g.root.children.find(
+            (c) => c !== g.hpBarFill && (c as THREE.Mesh).isMesh && Math.abs(c.position.y - 3.25) < 0.1
+          );
+          for (let i = g.root.children.length - 1; i >= 0; i--) {
+            const child = g.root.children[i];
+            if (child === g.hpBarFill || child === hpBg) continue;
+            g.root.remove(child);
+          }
+          const clone = template.clone(true);
+          clone.scale.setScalar(scale);
+          const cb = new THREE.Box3().setFromObject(clone);
+          clone.position.y -= cb.min.y;
+          g.root.add(clone);
+          applied++;
+        }
+        return applied;
+      } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      }
     },
   };
 

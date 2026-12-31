@@ -1361,7 +1361,9 @@ export class RamayanaWorldEngine {
     uSlopeDetail: { value: number };
     uTerrTime: { value: number };
     uTerrDaylight: { value: number };
+    uUseCustomGround: { value: number };
   } | null = null;
+  private customGroundTextures: THREE.Texture[] = [];
   private waterShaderUniforms: {
     uTime: { value: number };
     uDaylight: { value: number };
@@ -1788,7 +1790,7 @@ export class RamayanaWorldEngine {
     // Attempt 1: Preferred hardware WebGL2 renderer
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !this.isSoftwareGl && !this.hardwareEnvelope.isMobile,
+        antialias: !this.isSoftwareGl && !this.hardwareEnvelope.isVeryWeak,
         powerPreference: 'high-performance',
         alpha: false,
         stencil: false,
@@ -1843,7 +1845,7 @@ export class RamayanaWorldEngine {
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = profile.toneMapping;
-    renderer.toneMappingExposure = 1.26;
+    renderer.toneMappingExposure = 0.94;
     renderer.setPixelRatio(this.getEffectivePixelRatio(profile));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -2177,7 +2179,7 @@ export class RamayanaWorldEngine {
     const nativeDpr = Math.max(1, window.devicePixelRatio || 1);
     const baseCap = Math.min(nativeDpr, profile.pixelRatioCap);
     const drs = this.qualityManager.getDynamicResolutionScale();
-    const minFloor = this.hardwareEnvelope.isMobile ? 0.55 : 0.7;
+    const minFloor = 1.0;
     return Math.max(minFloor, Math.min(baseCap, baseCap * drs));
   }
 
@@ -2235,9 +2237,9 @@ export class RamayanaWorldEngine {
     ) {
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-        profile.tier === 'EXTREME' ? 0.26 : profile.tier === 'ULTRA' ? 0.2 : 0.14,
-        profile.tier === 'EXTREME' ? 0.32 : 0.26,
-        profile.tier === 'EXTREME' ? 0.90 : 0.93
+        profile.tier === 'EXTREME' ? 0.09 : profile.tier === 'ULTRA' ? 0.07 : 0.05,
+        0.22,
+        profile.tier === 'EXTREME' ? 1.22 : 1.28
       );
       composer.addPass(bloomPass);
       this.bloomPass = bloomPass;
@@ -3278,20 +3280,25 @@ export class RamayanaWorldEngine {
             }
             if (isLifelikeSkin) {
               m.flatShading = false;
-              m.envMapIntensity = 0.78;
+              m.envMapIntensity = 0.24;
+              m.roughness = Math.max(0.72, m.roughness);
             } else if (isMetal) {
-              m.envMapIntensity = 1.38;
-              m.roughness = Math.min(0.42, Math.max(0.14, m.roughness));
+              m.envMapIntensity = 0.62;
+              m.roughness = Math.min(0.56, Math.max(0.30, m.roughness));
               if (m.isMeshPhysicalMaterial && !this.isSoftwareGl) {
-                m.clearcoat = Math.max(m.clearcoat || 0, 0.35);
-                m.clearcoatRoughness = Math.min(m.clearcoatRoughness || 0.25, 0.22);
+                m.clearcoat = Math.min(m.clearcoat || 0, 0.12);
+                m.clearcoatRoughness = Math.max(m.clearcoatRoughness || 0.38, 0.38);
               }
             } else {
-              m.envMapIntensity = Math.max(0.72, m.envMapIntensity || 0.85);
+              m.envMapIntensity = Math.min(0.28, m.envMapIntensity || 0.24);
+              m.roughness = Math.max(0.62, m.roughness);
+              if (m.isMeshPhysicalMaterial) {
+                m.clearcoat = Math.min(m.clearcoat || 0, 0.08);
+              }
             }
             m.needsUpdate = true;
           } else {
-            m.envMapIntensity = Math.max(0.72, m.envMapIntensity || 0.82);
+            m.envMapIntensity = Math.min(0.26, m.envMapIntensity || 0.22);
             if (this.isSoftwareGl) {
               m.normalMap = null;
               m.roughnessMap = null;
@@ -3771,18 +3778,22 @@ export class RamayanaWorldEngine {
       roughness: 0.92,
       metalness: 0.02,
     });
+    terrainMat.userData.isCustomGround = true;
     this.terrainShaderUniforms = {
       uSlopeDetail: { value: initProf.shaderSlopeBlendEnabled ? 1.0 : 0.0 },
       uTerrTime: { value: 0.0 },
       uTerrDaylight: { value: 1.0 },
+      uUseCustomGround: { value: 0.0 },
     };
-    terrainMat.customProgramCacheKey = () => 'ayodhya-terrain-pbr-v2';
+    terrainMat.customProgramCacheKey = () => 'ayodhya-terrain-pbr-v3';
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSlopeDetail = this.terrainShaderUniforms!.uSlopeDetail;
       shader.uniforms.uTerrTime = this.terrainShaderUniforms!.uTerrTime;
       shader.uniforms.uTerrDaylight = this.terrainShaderUniforms!.uTerrDaylight;
+      shader.uniforms.uUseCustomGround = this.terrainShaderUniforms!.uUseCustomGround;
       shader.vertexShader =
         `
+        uniform float uUseCustomGround;
         attribute vec2 aBakedLight;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
@@ -3795,6 +3806,22 @@ export class RamayanaWorldEngine {
           vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
           vTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);
           vBakedLight = aBakedLight;
+          if (uUseCustomGround > 0.5) {
+            // World-space seamless PBR tiling across Core chunks, infinite streamer & riverbanks
+            vec2 worldGroundUv = vTerrainWorldPos.xz * 0.085;
+            #ifdef USE_MAP
+              vMapUv = worldGroundUv;
+            #endif
+            #ifdef USE_AOMAP
+              vAoMapUv = worldGroundUv;
+            #endif
+            #ifdef USE_NORMALMAP
+              vNormalMapUv = worldGroundUv;
+            #endif
+            #ifdef USE_ROUGHNESSMAP
+              vRoughnessMapUv = worldGroundUv;
+            #endif
+          }
           `
         );
       shader.fragmentShader =
@@ -3802,6 +3829,7 @@ export class RamayanaWorldEngine {
         uniform float uSlopeDetail;
         uniform float uTerrTime;
         uniform float uTerrDaylight;
+        uniform float uUseCustomGround;
         varying vec3 vTerrainWorldPos;
         varying vec3 vTerrainWorldNorm;
         varying vec2 vBakedLight;
@@ -3811,6 +3839,10 @@ export class RamayanaWorldEngine {
             '#include <color_fragment>',
             `
             #include <color_fragment>
+            if (uUseCustomGround > 0.5) {
+              // Lift dark earthy PBR diffuse slightly so vertex biome tinting stays crisp & natural
+              diffuseColor.rgb = min(vec3(1.0), pow(max(diffuseColor.rgb, vec3(0.0001)), vec3(0.86)) * 1.42);
+            }
             // Zero-cost baked heightfield sky-AO & directional mountain/valley self-shadowing
             float bakedAO = mix(0.62, 1.0, vBakedLight.x);
             float bakedSun = mix(0.84, mix(0.64, 1.06, vBakedLight.y), uTerrDaylight);
@@ -3831,7 +3863,9 @@ export class RamayanaWorldEngine {
               vec3 alpineGrass = mix(vec3(0.16, 0.43, 0.14), vec3(0.30, 0.56, 0.19), macroC) * strataRipple;
               vec3 slopeRock = mix(vec3(0.42, 0.36, 0.28), vec3(0.14, 0.11, 0.14), isVolcanic) * strataRipple;
               vec3 slopeTint = mix(slopeRock, alpineGrass, isMountainZone);
-              diffuseColor.rgb = mix(diffuseColor.rgb, slopeTint, isMountainZone > 0.5 ? slopeAmt * 0.88 : slopeAmt * 0.68);
+              float mtnMix = uUseCustomGround > 0.5 ? slopeAmt * 0.44 : slopeAmt * 0.88;
+              float rockMix = uUseCustomGround > 0.5 ? slopeAmt * 0.30 : slopeAmt * 0.68;
+              diffuseColor.rgb = mix(diffuseColor.rgb, slopeTint, isMountainZone > 0.5 ? mtnMix : rockMix);
 
               // Wet darkened shoreline soil near Sarayu water surface
               float wetBand = (1.0 - smoothstep(-0.75, 0.24, vTerrainWorldPos.y)) * step(vTerrainWorldPos.x, 260.0);
@@ -3843,6 +3877,10 @@ export class RamayanaWorldEngine {
             '#include <roughnessmap_fragment>',
             `
             #include <roughnessmap_fragment>
+            if (uUseCustomGround > 0.5) {
+              // Keep natural matte ground with zero harsh glare or plastic sheen
+              roughnessFactor = max(0.72, roughnessFactor);
+            }
             if (uSlopeDetail > 0.5) {
               float wetRoughBand = (1.0 - smoothstep(-0.75, 0.18, vTerrainWorldPos.y)) * step(vTerrainWorldPos.x, 260.0);
               roughnessFactor = mix(roughnessFactor, 0.22, wetRoughBand * 0.75);
@@ -3862,6 +3900,92 @@ export class RamayanaWorldEngine {
             `
           );
     };
+
+    // Asynchronously load uploaded 4K Poly Haven rocky_terrain_02 PBR maps for the entire game ground
+    if (!this.isSoftwareGl) {
+      const groundLoader = new THREE.TextureLoader();
+      const maxMobileGroundDim =
+        this.hardwareEnvelope.isMobile
+          ? initProf.vramBudgetMb <= 160 || initProf.textureSize <= 512
+            ? 1024
+            : 2048
+          : 4096;
+      const maxGroundAniso = Math.min(this.maxAnisotropy, initProf.anisotropyCap);
+      const prepareGroundTex = (
+        tex: THREE.Texture,
+        isColor: boolean
+      ): THREE.Texture => {
+        let finalTex: THREE.Texture = tex;
+        const img = tex.image as HTMLImageElement | undefined;
+        if (
+          img &&
+          this.hardwareEnvelope.isMobile &&
+          Math.max(img.width, img.height) > maxMobileGroundDim
+        ) {
+          const scale = maxMobileGroundDim / Math.max(img.width, img.height);
+          const cw = Math.max(256, Math.round(img.width * scale));
+          const ch = Math.max(256, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx2d = canvas.getContext('2d');
+          if (ctx2d) {
+            ctx2d.imageSmoothingEnabled = true;
+            ctx2d.imageSmoothingQuality = 'high';
+            ctx2d.drawImage(img, 0, 0, cw, ch);
+            tex.dispose();
+            finalTex = new THREE.CanvasTexture(canvas);
+          }
+        }
+        finalTex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        finalTex.wrapS = THREE.RepeatWrapping;
+        finalTex.wrapT = THREE.RepeatWrapping;
+        finalTex.generateMipmaps = true;
+        finalTex.minFilter = THREE.LinearMipmapLinearFilter;
+        finalTex.magFilter = THREE.LinearFilter;
+        finalTex.anisotropy = maxGroundAniso;
+        finalTex.flipY = true;
+        finalTex.channel = 0;
+        finalTex.needsUpdate = true;
+        return finalTex;
+      };
+
+      void Promise.all([
+        groundLoader.loadAsync('/textures/ground/rocky_terrain_02_diff_4k.jpg'),
+        groundLoader.loadAsync('/textures/ground/rocky_terrain_02_nor_gl_4k.jpg'),
+        groundLoader.loadAsync('/textures/ground/rocky_terrain_02_arm_4k.jpg'),
+      ])
+        .then(([rawDiff, rawNor, rawArm]) => {
+          if (this.disposed) {
+            rawDiff.dispose();
+            rawNor.dispose();
+            rawArm.dispose();
+            return;
+          }
+          const diffTex = prepareGroundTex(rawDiff, true);
+          const norTex = prepareGroundTex(rawNor, false);
+          const armTex = prepareGroundTex(rawArm, false);
+          this.customGroundTextures.push(diffTex, norTex, armTex);
+
+          terrainMat.map = diffTex;
+          terrainMat.normalMap = norTex;
+          terrainMat.normalScale.set(0.85, 0.85);
+          terrainMat.roughnessMap = armTex;
+          terrainMat.aoMap = armTex;
+          terrainMat.aoMapIntensity = 0.65;
+          terrainMat.roughness = 1.0;
+          terrainMat.metalness = 0.04;
+          terrainMat.flatShading = false;
+          terrainMat.envMapIntensity = 0.24;
+          if (this.terrainShaderUniforms) {
+            this.terrainShaderUniforms.uUseCustomGround.value = 1.0;
+          }
+          terrainMat.needsUpdate = true;
+        })
+        .catch(() => {
+          // Fallback silently to procedural grassEarth if 4K maps fail to load
+        });
+    }
 
     const cGrass = new THREE.Color(0x62ab46);
     const cSand = new THREE.Color(0xe2ba7a);
@@ -4734,25 +4858,25 @@ export class RamayanaWorldEngine {
     });
     const sharedGemMat = new THREE.MeshPhysicalMaterial({
       color: 0xd1263c,
-      roughness: 0.15,
-      clearcoat: 1.0,
+      roughness: 0.32,
+      clearcoat: 0.35,
     });
     COURTYARD_ASHVA_SPAWNS.forEach((sp, idx) => {
       const coatMat = new THREE.MeshPhysicalMaterial({
         color: sp.coat,
-        roughness: 0.36,
-        metalness: 0.04,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.45,
-        sheen: 0.42,
-        sheenRoughness: 0.48,
+        roughness: 0.62,
+        metalness: 0.02,
+        clearcoat: 0.05,
+        clearcoatRoughness: 0.65,
+        sheen: 0.15,
+        sheenRoughness: 0.68,
         sheenColor: new THREE.Color(0xffffff),
       });
       const maneMat = new THREE.MeshPhysicalMaterial({
         color: sp.mane,
-        roughness: 0.46,
-        sheen: 0.85,
-        sheenRoughness: 0.35,
+        roughness: 0.72,
+        sheen: 0.25,
+        sheenRoughness: 0.58,
         sheenColor: new THREE.Color(0xfff5e0),
       });
       const rig = createRoyalHorseUnit(coatMat, maneMat, sharedCaparisonMat, sharedGoldMat, sharedGemMat, false);
@@ -19153,7 +19277,7 @@ export class RamayanaWorldEngine {
     const nightGlow = THREE.MathUtils.smoothstep(this.nightFactor, 0.10, 0.70);
     const profile = this.qualityManager.getProfile();
     if (this.lampBulbMat) {
-      this.lampBulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.35, 3.8, nightGlow);
+      this.lampBulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.22, 1.65, nightGlow);
     }
     if (this.lampHaloUniforms && this.lampHaloPoints) {
       this.lampHaloUniforms.uOpacity.value = nightGlow * 0.64;
@@ -19324,9 +19448,9 @@ export class RamayanaWorldEngine {
     this.nightFactor = 1.0 - this.daylightFactor;
     const moonStrength = THREE.MathUtils.smoothstep(_moonDir.y, -0.04, 0.24) * this.nightFactor;
 
-    // Adaptive ACES exposure boost keeping day, dusk, and night bright, crisp, and easy to read
+    // Balanced ACES exposure preventing blown-out glare across daylight & twilight
     this.renderer.toneMappingExposure =
-      THREE.MathUtils.lerp(1.26, 1.72, this.nightFactor) + twilight * 0.12;
+      THREE.MathUtils.lerp(0.94, 1.18, this.nightFactor) + twilight * 0.05;
 
     if (this.sunDisc) {
       this.sunDisc.position.set(
@@ -19450,7 +19574,7 @@ export class RamayanaWorldEngine {
     }
     const envCrossfadeDip = 1.0 - Math.exp(-Math.pow((this.nightFactor - 0.5) / 0.14, 2)) * 0.24;
     this.scene.environmentIntensity =
-      THREE.MathUtils.lerp(1.44, 1.08, this.nightFactor) * envCrossfadeDip;
+      THREE.MathUtils.lerp(0.38, 0.28, this.nightFactor) * envCrossfadeDip;
 
     // Biome-aware dynamic ground light bounce & Spherical Harmonics L0/L1 Global Illumination probe
     const inWater = isInRiverWater(this.playerX, this.playerZ) || isInsideStepwellBasin(this.playerX, this.playerZ);
@@ -19475,7 +19599,7 @@ export class RamayanaWorldEngine {
     this.bounceLight.color.copy(_tmpBounce);
     this.bounceLight.position.set(this.playerX, this.playerY - 18, this.playerZ);
     this.bounceLight.target.position.set(this.playerX, this.playerY + 4, this.playerZ);
-    this.bounceLight.intensity = THREE.MathUtils.lerp(0.62, 0.58, this.nightFactor);
+    this.bounceLight.intensity = THREE.MathUtils.lerp(0.28, 0.22, this.nightFactor);
 
     const sh = this.giLightProbe.sh;
     sh.zero();
@@ -19496,7 +19620,7 @@ export class RamayanaWorldEngine {
       (_tmpSkySample.g + _tmpBounce.g) * 0.28,
       (_tmpSkySample.b + _tmpBounce.b) * 0.28
     );
-    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.84, 0.86, this.nightFactor);
+    this.giLightProbe.intensity = THREE.MathUtils.lerp(0.34, 0.30, this.nightFactor);
 
     this.hemiLight.color
       .copy(_colHemiDay)
@@ -19506,19 +19630,19 @@ export class RamayanaWorldEngine {
       .copy(_tmpBounce)
       .lerp(_colGroundNight, this.nightFactor * 0.35);
     this.hemiLight.intensity =
-      THREE.MathUtils.lerp(1.38, 1.22, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.92, ashT);
+      THREE.MathUtils.lerp(0.68, 0.48, this.nightFactor) * THREE.MathUtils.lerp(1.0, 0.92, ashT);
 
     this.rimLight.color.setHex(0xd4e6ff).lerp(_colKeyMoon, this.nightFactor);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.95, 1.28, this.nightFactor);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.26, 0.38, this.nightFactor);
 
     if (sunStrength >= moonStrength) {
       _shadowDir.set(_sunDir.x, Math.max(0.11, _sunDir.y), _sunDir.z).normalize();
       this.keyLight.color.copy(_colKeyDay).lerp(_colKeySunset, twilight * 0.78).lerp(_colKeyAsh, ashT);
-      this.keyLight.intensity = THREE.MathUtils.lerp(2.55, 1.95, ashT) * sunStrength;
+      this.keyLight.intensity = THREE.MathUtils.lerp(1.85, 1.45, ashT) * sunStrength;
     } else {
       _shadowDir.set(_moonDir.x, Math.max(0.14, _moonDir.y), _moonDir.z).normalize();
       this.keyLight.color.copy(_colKeyMoon).lerp(_colKeyAsh, ashT * 0.4);
-      this.keyLight.intensity = 2.05 * Math.max(moonStrength, this.nightFactor * 0.88);
+      this.keyLight.intensity = 1.25 * Math.max(moonStrength, this.nightFactor * 0.88);
     }
 
     // Snap directional shadow camera target to world shadow-texel grid to prevent shimmering on edges
@@ -20738,7 +20862,7 @@ export class RamayanaWorldEngine {
     this.renderer.setPixelRatio(effectivePr);
     this.renderer.setSize(width, height);
     if (!this.isSoftwareGl) {
-      if (profile.tier !== 'LOW' || this.cameraSubmerged > 0.002) {
+      if (profile.bloomEnabled || this.cameraSubmerged > 0.002) {
         this.rebuildPostComposer(width, height, profile);
       } else {
         this.disposePostComposer();
@@ -20791,6 +20915,10 @@ export class RamayanaWorldEngine {
     this.scene.environment = null;
     this.textures?.dispose();
     this.textures = null;
+    for (const tex of this.customGroundTextures) {
+      tex.dispose();
+    }
+    this.customGroundTextures.length = 0;
     this.windLeaves?.dispose();
     this.windLeaves = null;
     try {

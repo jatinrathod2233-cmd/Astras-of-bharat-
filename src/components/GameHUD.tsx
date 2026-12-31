@@ -68,6 +68,9 @@ interface GameHUDProps {
   onTapTalkNpc?: () => void;
   onToggleSit?: () => void;
   onOpenMap?: () => void;
+  showMissionHintToggle?: boolean;
+  missionHintOpen?: boolean;
+  onToggleMissionHint?: () => void;
 }
 
 const STAR_LEVELS = [1, 2, 3, 4, 5] as const;
@@ -110,6 +113,9 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onTapTalkNpc,
   onToggleSit,
   onOpenMap,
+  showMissionHintToggle = false,
+  missionHintOpen = false,
+  onToggleMissionHint,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const pranaPct = Math.max(0, Math.min(100, (hud.prana / hud.maxPrana) * 100));
@@ -205,6 +211,23 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               blips={hud.blips}
               onOpenMap={onOpenMap}
             />
+
+            {/* Compact {?} mission hint toggle tucked right below the minimap */}
+            {showMissionHintToggle && onToggleMissionHint && (
+              <button
+                type="button"
+                onClick={onToggleMissionHint}
+                aria-label="Toggle mission hint"
+                title="Mission Hint"
+                className={`pointer-events-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border text-xs font-extrabold shadow-md transition-colors ${
+                  missionHintOpen
+                    ? 'border-amber-300 bg-amber-400 text-stone-950'
+                    : 'border-amber-300/65 bg-stone-950/90 text-amber-200 hover:bg-stone-900'
+                }`}
+              >
+                ?
+              </button>
+            )}
 
             {/* Mounted Speed & Seat Indicator (tucked under minimap, zero right-edge overlap) */}
             {hud.mountKind !== 'NONE' && (

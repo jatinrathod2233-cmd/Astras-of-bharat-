@@ -13,6 +13,7 @@ import type { ViradhaMoveKind, ViradhaMuktiHudState } from '../types/world';
 
 interface ViradhaMuktiHUDProps {
   state: ViradhaMuktiHudState;
+  showMissionHint?: boolean;
   onAcceptMessenger: () => void;
   onTriggerMove: (move: ViradhaMoveKind) => void;
   onContinueAfterBrahma: () => void;
@@ -22,6 +23,7 @@ interface ViradhaMuktiHUDProps {
 export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
   ({
     state,
+    showMissionHint = false,
     onAcceptMessenger,
     onTriggerMove,
     onContinueAfterBrahma,
@@ -148,10 +150,10 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
           </div>
         )}
 
-        {/* Act 2: Go to Rishi Village / Defeat 6 Guards */}
-        {(state.phase === 'GO_TO_VILLAGE' || state.phase === 'CLEAR_GUARDS') && (
-          <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 px-3 max-w-md w-full flex justify-center">
-            <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-emerald-400/45 bg-[#0A1310]/92 px-3.5 py-2 shadow-xl">
+        {/* Act 2: Go to Rishi Village / Defeat 6 Guards — collapsed by default behind the ? button below minimap */}
+        {showMissionHint && (state.phase === 'GO_TO_VILLAGE' || state.phase === 'CLEAR_GUARDS') && (
+          <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 px-3 max-w-sm w-[calc(100vw-24px)] flex justify-center">
+            <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-emerald-400/50 bg-[#0A1310]/94 px-3 py-2 shadow-xl">
               <div className="min-w-0">
                 <div className="text-[11px] font-bold text-emerald-300 truncate">
                   {state.phase === 'GO_TO_VILLAGE'
@@ -185,25 +187,25 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
                 style={{ opacity: flashAlpha * 0.48 }}
               />
             )}
-            {/* Top Boss HP Bar (below Divine Astras objective card) */}
-            <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 w-[min(92vw,calc(100vw-260px))] min-w-[260px] max-w-md">
-              <div className="rounded-lg border border-rose-400/55 bg-[#16090C]/92 px-3.5 py-2 shadow-2xl">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-bold mb-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
+            {/* Ultra-slim Boss HP Strip (never blocks mobile screen; full hint toggles via ? below minimap) */}
+            <div className="fixed top-2.5 left-1/2 -translate-x-1/2 w-[min(56vw,260px)] sm:w-[300px]">
+              <div className="rounded-md border border-rose-400/60 bg-[#16090C]/90 px-2.5 py-1 shadow-lg">
+                <div className="flex items-center justify-between gap-1.5 text-[9.5px] sm:text-[10.5px] font-bold mb-0.5">
+                  <div className="flex items-center gap-1 min-w-0">
                     <span className="text-rose-200 tracking-wide truncate">
-                      विराध राक्षस (Viradha Rakshas)
+                      विराध
                     </span>
                     {state.viradhaStunned && (
-                      <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-[#120A02] uppercase tracking-wider shrink-0">
-                        STUNNED
+                      <span className="rounded bg-amber-400 px-1 py-0 text-[8px] font-black text-[#120A02] uppercase shrink-0">
+                        STUN
                       </span>
                     )}
                   </div>
-                  <span className="font-mono-tabular text-rose-300 shrink-0">
-                    {state.viradhaHp} / {state.viradhaMaxHp}
+                  <span className="font-mono-tabular text-rose-300 shrink-0 text-[9px]">
+                    {state.viradhaHp}/{state.viradhaMaxHp}
                   </span>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/70 border border-rose-300/25">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/70 border border-rose-300/25">
                   <div
                     className={`h-full transition-all duration-150 ${
                       state.viradhaStunned
@@ -215,30 +217,33 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
                     }}
                   />
                 </div>
-                <div className="mt-1 text-[10px] text-amber-200/90 text-center">
-                  Immune to Astras & Weapons — Fight hand-to-hand!
-                </div>
               </div>
 
-              {state.immunityNotice && (
-                <div className="mt-2 flex items-center justify-center gap-1.5 rounded-md border border-amber-300/70 bg-amber-950/92 px-3 py-1.5 text-[11px] font-semibold text-amber-200 shadow-lg">
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              {showMissionHint && (
+                <div className="mt-1.5 rounded-md border border-amber-300/65 bg-[#120C06]/95 px-2.5 py-1.5 text-[10px] text-amber-100 text-center shadow-lg">
+                  Immune to Astras & Weapons — use <b>X</b>, <b>Gada</b> & <b>Gala Pakad</b>!
+                </div>
+              )}
+
+              {showMissionHint && state.immunityNotice && (
+                <div className="mt-1.5 flex items-center justify-center gap-1.5 rounded-md border border-amber-300/70 bg-amber-950/92 px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow-lg">
+                  <ShieldAlert className="h-3 w-3 text-amber-300 shrink-0" aria-hidden="true" />
                   <span className="text-center">{state.immunityNotice}</span>
                 </div>
               )}
             </div>
 
-            {/* Bottom 3 Special Combat Buttons: Dhakka / Gada / Gala Pakad */}
+            {/* Bottom 3 Special Combat Buttons: X / Gada / Gala Pakad */}
             <div className="fixed bottom-24 sm:bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-2 sm:gap-3 px-2">
               <button
                 type="button"
                 disabled={state.moveCooldownSec > 0 || state.activeMove !== null}
                 onClick={() => onTriggerMove('DHAKKA')}
-                className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-xl border border-amber-300/65 bg-[#1B140A]/94 px-3.5 sm:px-5 py-2.5 text-amber-100 shadow-xl hover:bg-[#2B1F0F] active:scale-95 disabled:opacity-50 cursor-pointer"
+                className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-xl border border-amber-300/65 bg-[#1B140A]/94 px-4 sm:px-5 py-2.5 text-amber-100 shadow-xl hover:bg-[#2B1F0F] active:scale-95 disabled:opacity-50 cursor-pointer"
               >
                 <Hand className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                <span className="text-[11px] font-bold">Dhakka</span>
-                <span className="text-[9px] text-amber-200/75">धक्का</span>
+                <span className="text-[12px] font-extrabold tracking-wide">X</span>
+                <span className="text-[9px] text-amber-200/75">महा-प्रहार</span>
               </button>
               <button
                 type="button"
@@ -264,8 +269,8 @@ export const ViradhaMuktiHUD: React.FC<ViradhaMuktiHUDProps> = React.memo(
           </>
         )}
 
-        {/* Act 6: Victory Badge while visiting the freed Rishi Village */}
-        {state.phase === 'COMPLETE' && state.inRishiVillage && (
+        {/* Act 6: Victory Badge while visiting the freed Rishi Village (toggled via ? button) */}
+        {showMissionHint && state.phase === 'COMPLETE' && state.inRishiVillage && (
           <div className="fixed top-[88px] sm:top-[82px] left-1/2 -translate-x-1/2 px-3">
             <div className="flex items-center gap-2 rounded-lg border border-emerald-400/60 bg-[#071A12]/92 px-3.5 py-2 text-xs font-semibold text-emerald-200 shadow-xl">
               <CheckCircle2 className="h-4 w-4 text-emerald-300 shrink-0" aria-hidden="true" />
