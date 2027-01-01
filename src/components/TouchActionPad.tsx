@@ -12,6 +12,7 @@ import {
   Sparkles,
   Swords,
   Wind,
+  Hand,
 } from 'lucide-react';
 import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
@@ -79,6 +80,10 @@ interface TouchActionPadProps {
   onSwitchSeat: () => void;
   onToggleStealth: () => void;
   onToggleAutoDrive: () => void;
+  isUnarmed?: boolean;
+  hanumanGadaState?: 'HAND' | 'FLYING_TO_PALACE' | 'AT_PALACE' | 'RETURNING';
+  onTogglePunch?: () => void;
+  onRecallGada?: () => void;
 }
 
 export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
@@ -126,6 +131,10 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
     onSwitchSeat,
     onToggleStealth,
     onToggleAutoDrive,
+    isUnarmed = false,
+    hanumanGadaState = 'HAND',
+    onTogglePunch,
+    onRecallGada,
   }) => {
     const [wheelOpen, setWheelOpen] = useState(false);
     const [wheelCenter, setWheelCenter] = useState<{ x: number; y: number }>({
@@ -574,12 +583,18 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
             className={`flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-md border px-2 text-[#F5EEDF] transition-colors ${
               moveControlsActive
                 ? 'border-amber-300 bg-amber-500/35 pointer-events-none'
+                : isUnarmed
+                ? 'border-orange-300/85 bg-[#3A1E0E]/80 active:bg-orange-500/40 cursor-pointer'
                 : 'border-amber-300/45 bg-[#12161F]/55 active:bg-amber-500/30 cursor-pointer'
             }`}
           >
-            <Crosshair className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            {isUnarmed ? (
+              <Hand className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+            ) : (
+              <Crosshair className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            )}
             <span className="text-[9px] font-semibold">
-              {moveControlsActive ? 'Drag Bow' : 'Bow'}
+              {moveControlsActive ? 'Drag Bow' : isUnarmed ? 'Punch' : 'Bow'}
             </span>
           </button>
         </div>
@@ -743,6 +758,136 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
             </button>
           </div>
         )}
+
+        {/* Universal Punch / Unequip Weapon Button (below HERO_SPECIAL; hidden while mounted or on Throne) */}
+        {mountKind === 'NONE' && !onThrone && (() => {
+          const specRect = computeControlPixelRect(
+            'HERO_SPECIAL',
+            controlLayout.HERO_SPECIAL,
+            viewport.w,
+            viewport.h
+          );
+          const jumpRect = computeControlPixelRect(
+            'JUMP',
+            controlLayout.JUMP,
+            viewport.w,
+            viewport.h
+          );
+          const isHanuman = activeHeroId === 'HANUMAN';
+          const showEquipLabel = isUnarmed && !isHanuman;
+          return (
+            <div
+              style={{
+                left: `${specRect.left}px`,
+                top: `${jumpRect.top}px`,
+                width: `${CONTROL_META.HERO_SPECIAL.baseWidth}px`,
+                height: `${CONTROL_META.JUMP.baseHeight}px`,
+                transform: `scale(${specRect.scale})`,
+                transformOrigin: 'top left',
+                touchAction: 'none',
+              }}
+              className="absolute z-20 select-none pointer-events-auto"
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onTogglePunch?.();
+                }}
+                aria-label={
+                  showEquipLabel
+                    ? 'Re-equip weapon (P)'
+                    : isUnarmed
+                    ? 'Punch bare-handed (P)'
+                    : 'Put weapon away to punch (P)'
+                }
+                className={`flex h-full w-full items-center justify-center gap-1 rounded-md border px-1.5 cursor-pointer transition-colors whitespace-nowrap active:scale-95 ${
+                  showEquipLabel
+                    ? 'border-amber-300/80 bg-[#281E10]/85 text-amber-200'
+                    : isUnarmed
+                    ? 'border-orange-300/90 bg-orange-600/45 text-orange-100'
+                    : 'border-amber-200/35 bg-[#12161F]/70 text-[#EFE9DC] active:bg-orange-500/25'
+                }`}
+              >
+                {showEquipLabel ? (
+                  <Swords className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Hand className="h-3.5 w-3.5 text-orange-300 shrink-0" aria-hidden="true" />
+                )}
+                <span className="text-[9px] font-semibold">
+                  {showEquipLabel ? 'Equip' : 'Punch'}
+                </span>
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* Hanuman-ONLY Small Floating Gada Send / Mjolnir Recall Button */}
+        {activeHeroId === 'HANUMAN' && mountKind === 'NONE' && !onThrone && (() => {
+          const flyRect = computeControlPixelRect(
+            'FLY_TOGGLE',
+            controlLayout.FLY_TOGGLE,
+            viewport.w,
+            viewport.h
+          );
+          const gadaH = 32;
+          const gadaTop = Math.max(8, Math.round(flyRect.top - (gadaH * flyRect.scale + 6)));
+          const isAway =
+            hanumanGadaState === 'AT_PALACE' || hanumanGadaState === 'FLYING_TO_PALACE';
+          const isReturning = hanumanGadaState === 'RETURNING';
+          return (
+            <div
+              style={{
+                left: `${flyRect.left}px`,
+                top: `${gadaTop}px`,
+                width: `${CONTROL_META.FLY_TOGGLE.baseWidth}px`,
+                height: `${gadaH}px`,
+                transform: `scale(${flyRect.scale})`,
+                transformOrigin: 'top left',
+                touchAction: 'none',
+              }}
+              className="absolute z-20 select-none pointer-events-auto"
+            >
+              <button
+                type="button"
+                disabled={isReturning}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (!isReturning) onRecallGada?.();
+                }}
+                aria-label={
+                  isAway
+                    ? 'Recall Vajra Gada from Floating Island Palace (Y)'
+                    : isReturning
+                    ? 'Vajra Gada flying to hand'
+                    : 'Send Vajra Gada to Floating Island Palace (Y)'
+                }
+                className={`flex h-full w-full items-center justify-center gap-1 rounded-md border px-1.5 transition-all whitespace-nowrap active:scale-95 ${
+                  isReturning
+                    ? 'border-amber-200/80 bg-amber-500/45 text-amber-50 cursor-wait'
+                    : isAway
+                    ? 'border-amber-300 bg-[#3B240C]/92 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.55)] animate-pulse cursor-pointer'
+                    : 'border-amber-400/55 bg-[#1B150E]/75 text-amber-200/90 hover:bg-[#2C1E0E]/85 cursor-pointer'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="7.5" r="4.6" />
+                  <path d="M12 1.8l1.2 2.2h-2.4L12 1.8z" />
+                  <rect x="10.8" y="11.5" width="2.4" height="9.2" rx="1" />
+                  <path d="M9.6 20.5h4.8L12 22.8l-2.4-2.3z" />
+                </svg>
+                <span className="text-[9px] font-semibold leading-none">
+                  {isReturning ? 'Flying' : isAway ? 'Call' : 'Gada'}
+                </span>
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Universal Stealth Toggle */}
         <div

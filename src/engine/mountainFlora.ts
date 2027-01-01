@@ -12,6 +12,10 @@ import {
   buildBotanicalShrubGeo,
   getBotanicalFoliageTextures,
 } from './proceduralTreesPbr';
+import {
+  attachRealGrassReedsPair,
+  createPlaceholderGrassInstancedMesh,
+} from './uploadedGrassCard';
 
 export interface CherryPlantState {
   x: number;
@@ -36,65 +40,6 @@ export interface MountainFloraSystem {
 const _dummy = new THREE.Object3D();
 const _tmpCol = new THREE.Color();
 
-function createGrassClumpGeometry(): THREE.BufferGeometry {
-  // 5-blade crossed/fanned tapered grass tuft in a single non-indexed BufferGeometry
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const normals: number[] = [];
-  const blades = [
-    { ang: 0.0, tilt: 0.22, h: 1.05, w: 0.16, ox: 0.0, oz: 0.0 },
-    { ang: 1.26, tilt: 0.34, h: 0.88, w: 0.14, ox: 0.18, oz: 0.08 },
-    { ang: 2.52, tilt: 0.28, h: 0.96, w: 0.15, ox: -0.16, oz: 0.12 },
-    { ang: 3.78, tilt: 0.36, h: 0.82, w: 0.14, ox: -0.1, oz: -0.18 },
-    { ang: 5.04, tilt: 0.26, h: 0.92, w: 0.15, ox: 0.14, oz: -0.14 },
-  ];
-
-  for (let i = 0; i < blades.length; i++) {
-    const b = blades[i];
-    const cosA = Math.cos(b.ang);
-    const sinA = Math.sin(b.ang);
-    const bx = b.ox;
-    const bz = b.oz;
-    const hw = b.w * 0.5;
-    // Left and right base vertices
-    const lx = bx - cosA * hw;
-    const lz = bz - sinA * hw;
-    const rx = bx + cosA * hw;
-    const rz = bz + sinA * hw;
-    // Mid-height slightly fanned out
-    const outMid = b.tilt * b.h * 0.32;
-    const mlx = bx - cosA * (hw * 0.62) - sinA * outMid;
-    const mlz = bz - sinA * (hw * 0.62) + cosA * outMid;
-    const mrx = bx + cosA * (hw * 0.62) - sinA * outMid;
-    const mrz = bz + sinA * (hw * 0.62) + cosA * outMid;
-    const my = b.h * 0.54;
-    // Tip bent naturally outward
-    const outTip = b.tilt * b.h * 0.85;
-    const tx = bx - sinA * outTip;
-    const tz = bz + cosA * outTip;
-    const ty = b.h;
-
-    // Quad lower segment (2 tris)
-    positions.push(lx, 0, lz, rx, 0, rz, mrx, my, mrz);
-    positions.push(lx, 0, lz, mrx, my, mrz, mlx, my, mlz);
-    uvs.push(0, 0, 1, 0, 1, 0.55, 0, 0, 1, 0.55, 0, 0.55);
-    // Upper tapered tip tri
-    positions.push(mlx, my, mlz, mrx, my, mrz, tx, ty, tz);
-    uvs.push(0, 0.55, 1, 0.55, 0.5, 1.0);
-
-    for (let k = 0; k < 9; k++) {
-      normals.push(0, 1, 0);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.computeBoundingSphere();
-  return geo;
-}
-
 /**
  * Populates the entire 7-range mountain region with:
  * - Full lush alpine grass cover (5,000+ instanced multi-blade tufts)
@@ -114,15 +59,47 @@ export function buildMountainFloraAndCherries(
     return (seed - 1) / 2147483646;
   };
 
-  const sampleSlopeNormalY = (x: number, z: number): number => {
-    const d = 2.0;
+  const _worldUp = new THREE.Vector3(0, 1, 0);
+  const _norm = new THREE.Vector3();
+  const _slopeQuat = new THREE.Quaternion();
+  const _yawQuat = new THREE.Quaternion();
+
+  const sampleSlopeNormal = (x: number, z: number): { nx: number; ny: number; nz: number } => {
+    const d = 1.8;
     const hL = groundHeightAt(x - d, z);
     const hR = groundHeightAt(x + d, z);
     const hD = groundHeightAt(x, z - d);
     const hU = groundHeightAt(x, z + d);
-    const nx = (hL - hR) / (2 * d);
-    const nz = (hD - hU) / (2 * d);
-    return 1 / Math.sqrt(nx * nx + 1 + nz * nz);
+    const dhdx = (hR - hL) / (2 * d);
+    const dhdz = (hU - hD) / (2 * d);
+    const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
+    return { nx: -dhdx * invLen, ny: invLen, nz: -dhdz * invLen };
+  };
+
+  const sampleSlopeNormalY = (x: number, z: number): number => sampleSlopeNormal(x, z).ny;
+
+  // Compute maximum gap between the sloped grass patch plane and actual curved terrain beneath its rim
+  const computeFootprintHover = (
+    x: number,
+    yCenter: number,
+    z: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    radius: number
+  ): number => {
+    let maxHover = 0;
+    const safeNy = Math.max(0.42, ny);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const dx = Math.cos(a) * radius;
+      const dz = Math.sin(a) * radius;
+      const groundAtRim = groundHeightAt(x + dx, z + dz);
+      const planeAtRim = yCenter - (nx * dx + nz * dz) / safeNy;
+      const hover = planeAtRim - groundAtRim;
+      if (hover > maxHover) maxHover = hover;
+    }
+    return maxHover;
   };
 
   const isInsideCaveOrStream = (x: number, z: number): boolean => {
@@ -135,105 +112,117 @@ export function buildMountainFloraAndCherries(
   };
 
   // =========================================================================
-  // 1. FULL MOUNTAIN GRASS COVER (Dense Stratified Blanket Across ALL Slopes)
+  // 1. FULL MOUNTAIN GRASS COVER (Real Uploaded grass/scene-1.gltf + scene.bin)
+  // Contour-hugging patches aligned 100% to each slope normal and seated flush
+  // into the soil using tangent-plane rim hover sampling (ZERO floating grass!).
   // =========================================================================
-  const grassPositions: Array<{ x: number; y: number; z: number; sx: number; sy: number; yaw: number; tint: number }> = [];
-  const targetCap = isMobileTier ? 7200 : 13800;
+  const grassPositions: Array<{
+    x: number;
+    y: number;
+    z: number;
+    nx: number;
+    ny: number;
+    nz: number;
+    sx: number;
+    sy: number;
+    yaw: number;
+    tint: number;
+  }> = [];
+  const targetCap = isMobileTier ? 1550 : 2850;
 
-  // Stratified uniform grid + organic jitter guarantees zero bare patches on ANY mountain face
+  const tryAddMountainGrass = (x: number, z: number, sxMin: number, sxRange: number, syMin: number, syRange: number) => {
+    const y = groundHeightAt(x, z);
+    if (y < 0.2) return false;
+    const sn = sampleSlopeNormal(x, z);
+    if (sn.ny < 0.44) return false; // Skip near-vertical cliff faces where patches overhang
+    if (isInsideCaveOrStream(x, z)) return false;
+    const tr = mountainTrailProximity(x, z);
+    if (tr.dist < tr.halfWidth * 0.65) return false;
+
+    const sx = sxMin + rand() * sxRange;
+    const sy = syMin + rand() * syRange;
+    const hover = computeFootprintHover(x, y, z, sn.nx, sn.ny, sn.nz, 4.3 * sx);
+    if (hover > 1.25) return false; // Skip knife-edge peaks/ledges so edges never stick out into air
+
+    grassPositions.push({
+      x,
+      y: y - Math.max(0.18, hover + 0.14),
+      z,
+      nx: sn.nx,
+      ny: sn.ny,
+      nz: sn.nz,
+      sx,
+      sy,
+      yaw: rand() * Math.PI * 2,
+      tint: rand(),
+    });
+    return true;
+  };
+
   const xMin = -540;
   const xMax = 540;
   const zMin = -980;
   const zMax = -152;
-  const stepX = isMobileTier ? 11.2 : 8.1;
-  const stepZ = isMobileTier ? 11.2 : 8.1;
+  const stepX = isMobileTier ? 22.5 : 16.5;
+  const stepZ = isMobileTier ? 22.5 : 16.5;
 
   for (let gx = xMin; gx <= xMax; gx += stepX) {
     for (let gz = zMin; gz <= zMax; gz += stepZ) {
       if (grassPositions.length >= targetCap) break;
-      const x = gx + (rand() - 0.5) * stepX * 0.92;
-      const z = gz + (rand() - 0.5) * stepZ * 0.92;
-      const y = groundHeightAt(x, z);
-      if (y < 0.2) continue;
-      const ny = sampleSlopeNormalY(x, z);
-      if (ny < 0.14) continue;
-      if (isInsideCaveOrStream(x, z)) continue;
-      const tr = mountainTrailProximity(x, z);
-      if (tr.dist < tr.halfWidth * 0.56) continue;
-
-      grassPositions.push({
-        x,
-        y: y - 0.16,
-        z,
-        sx: 1.9 + rand() * 2.7,
-        sy: 1.3 + rand() * 1.9,
-        yaw: rand() * Math.PI * 2,
-        tint: rand(),
-      });
+      const x = gx + (rand() - 0.5) * stepX * 0.88;
+      const z = gz + (rand() - 0.5) * stepZ * 0.88;
+      tryAddMountainGrass(x, z, isMobileTier ? 0.68 : 0.56, 0.42, 0.72, 0.42);
     }
     if (grassPositions.length >= targetCap) break;
   }
 
-  // Extra lush booster tufts framing the visible foothill mountains facing Ayodhya
-  const foothillExtra = isMobileTier ? 900 : 1800;
+  // Extra lush booster meadow carpets framing the front foothills facing Ayodhya
+  const foothillExtra = isMobileTier ? 260 : 520;
   let attempts = 0;
   let addedFoothill = 0;
-  while (addedFoothill < foothillExtra && attempts < foothillExtra * 4) {
+  while (addedFoothill < foothillExtra && attempts < foothillExtra * 5) {
     attempts++;
     const x = (rand() - 0.5) * 620;
     const z = -154 - rand() * 290;
-    const y = groundHeightAt(x, z);
-    if (y < 0.2) continue;
-    const ny = sampleSlopeNormalY(x, z);
-    if (ny < 0.14) continue;
-    if (isInsideCaveOrStream(x, z)) continue;
-    const tr = mountainTrailProximity(x, z);
-    if (tr.dist < tr.halfWidth * 0.58) continue;
-
-    grassPositions.push({
-      x,
-      y: y - 0.14,
-      z,
-      sx: 2.1 + rand() * 2.6,
-      sy: 1.5 + rand() * 1.9,
-      yaw: rand() * Math.PI * 2,
-      tint: rand(),
-    });
-    addedFoothill++;
+    if (tryAddMountainGrass(x, z, 0.52, 0.44, 0.68, 0.42)) {
+      addedFoothill++;
+    }
   }
 
-  const grassGeo = createGrassClumpGeometry();
-  const grassMat = attachDynamicWindShader(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.84,
-      metalness: 0.0,
-      envMapIntensity: 0.45,
-      side: THREE.DoubleSide,
-    }),
-    { mode: 'GRASS', baseY: 0, heightSpan: 1.15, swayAmp: 0.24, flutterAmp: 0.055, speed: 2.5 }
-  );
-  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassPositions.length);
-  grassInst.frustumCulled = false;
+  // Dual real GLTF instanced meshes: GrassBase (wildflower carpet) + Grass_Reeds (tall stalks)
+  const grassBaseInst = createPlaceholderGrassInstancedMesh(grassPositions.length);
+  const grassReedsInst = createPlaceholderGrassInstancedMesh(grassPositions.length);
+  grassBaseInst.frustumCulled = false;
+  grassReedsInst.frustumCulled = false;
 
-  const grassLowCol = new THREE.Color(0x286e22);
-  const grassMidCol = new THREE.Color(0x41942d);
-  const grassGoldCol = new THREE.Color(0x70a636);
+  // Gentle near-white sunlit tint multipliers let the real green & wildflowers shine naturally
+  const grassLowCol = new THREE.Color(0xd2e6c0);
+  const grassMidCol = new THREE.Color(0xf2f8e4);
+  const grassGoldCol = new THREE.Color(0xfff3cf);
   for (let i = 0; i < grassPositions.length; i++) {
     const g = grassPositions[i];
+    _norm.set(g.nx, g.ny, g.nz).normalize();
+    _slopeQuat.setFromUnitVectors(_worldUp, _norm);
+    _yawQuat.setFromAxisAngle(_worldUp, g.yaw);
+
     _dummy.position.set(g.x, g.y, g.z);
-    _dummy.rotation.set(0, g.yaw, 0);
+    _dummy.quaternion.copy(_slopeQuat).multiply(_yawQuat);
     _dummy.scale.set(g.sx, g.sy, g.sx);
     _dummy.updateMatrix();
-    grassInst.setMatrixAt(i, _dummy.matrix);
+    grassBaseInst.setMatrixAt(i, _dummy.matrix);
+    grassReedsInst.setMatrixAt(i, _dummy.matrix);
 
     const elevT = Math.min(1, g.y / 250);
-    _tmpCol.copy(grassLowCol).lerp(grassMidCol, g.tint).lerp(grassGoldCol, elevT * 0.32);
-    grassInst.setColorAt(i, _tmpCol);
+    _tmpCol.copy(grassLowCol).lerp(grassMidCol, g.tint).lerp(grassGoldCol, elevT * 0.30);
+    grassBaseInst.setColorAt(i, _tmpCol);
+    grassReedsInst.setColorAt(i, _tmpCol);
   }
-  grassInst.instanceMatrix.needsUpdate = true;
-  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-  group.add(grassInst);
+  grassBaseInst.instanceMatrix.needsUpdate = true;
+  grassReedsInst.instanceMatrix.needsUpdate = true;
+  if (grassBaseInst.instanceColor) grassBaseInst.instanceColor.needsUpdate = true;
+  if (grassReedsInst.instanceColor) grassReedsInst.instanceColor.needsUpdate = true;
+  attachRealGrassReedsPair(grassBaseInst, grassReedsInst, 4);
+  group.add(grassBaseInst, grassReedsInst);
 
   // =========================================================================
   // 2. SCATTERED ALPINE MOUNTAIN ROCKS & MOSSY BOULDERS

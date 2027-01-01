@@ -189,6 +189,8 @@ const INITIAL_HUD: WorldHudSnapshot = {
   showStoryIntro: false,
   activeHeroId: 'RAM',
   isFlying: false,
+  isUnarmed: false,
+  hanumanGadaState: 'HAND',
   heroAbilityCooldown: 0,
   heroAbilityMaxCooldown: HERO_PROFILES.RAM.specialCooldownSec,
   cameraPerspective: 'FIRST_PERSON',
@@ -770,6 +772,10 @@ function AppInner() {
         engine.talkToNearestNpc();
       } else if (e.code === 'KeyL' && !e.repeat) {
         engine.toggleSit();
+      } else if (e.code === 'KeyP' && !e.repeat) {
+        engine.toggleUnarmedPunchMode();
+      } else if (e.code === 'KeyY' && !e.repeat) {
+        engine.triggerHanumanGadaRecallOrSend();
       }
     };
 
@@ -999,6 +1005,14 @@ function AppInner() {
   const handleToggleSit = useCallback(() => {
     engineRef.current?.toggleSit();
   }, []);
+  const handleTogglePunch = useCallback(() => {
+    soundEngine.unlockFromUserGesture();
+    engineRef.current?.toggleUnarmedPunchMode();
+  }, []);
+  const handleRecallGada = useCallback(() => {
+    soundEngine.unlockFromUserGesture();
+    engineRef.current?.triggerHanumanGadaRecallOrSend();
+  }, []);
   const handleSelectHero = useCallback((heroId: PlayableHeroId) => {
     const normalized = normalizeHeroId(heroId);
     engineRef.current?.setActiveHero(normalized);
@@ -1140,6 +1154,8 @@ function AppInner() {
             )}
             missionHintOpen={viradhaHintOpen}
             onToggleMissionHint={() => setViradhaHintOpen((prev) => !prev)}
+            onTogglePunch={handleTogglePunch}
+            onRecallGada={handleRecallGada}
           />
         )}
 

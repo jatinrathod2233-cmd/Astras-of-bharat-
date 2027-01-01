@@ -10008,7 +10008,7 @@ function createHanumanTorsoGeometry(
   return geo;
 }
 
-function createVajraGadaMace(
+export function createVajraGadaMace(
   goldMat: THREE.Material,
   rubyMat: THREE.Material,
   emberMat: THREE.Material

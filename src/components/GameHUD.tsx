@@ -71,6 +71,8 @@ interface GameHUDProps {
   showMissionHintToggle?: boolean;
   missionHintOpen?: boolean;
   onToggleMissionHint?: () => void;
+  onTogglePunch?: () => void;
+  onRecallGada?: () => void;
 }
 
 const STAR_LEVELS = [1, 2, 3, 4, 5] as const;
@@ -116,6 +118,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   showMissionHintToggle = false,
   missionHintOpen = false,
   onToggleMissionHint,
+  onTogglePunch,
+  onRecallGada,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const pranaPct = Math.max(0, Math.min(100, (hud.prana / hud.maxPrana) * 100));
@@ -880,6 +884,10 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         onSwitchSeat={onSwitchSeat}
         onToggleStealth={onToggleStealth}
         onToggleAutoDrive={onToggleAutoDrive}
+        isUnarmed={hud.isUnarmed}
+        hanumanGadaState={hud.hanumanGadaState}
+        onTogglePunch={onTogglePunch}
+        onRecallGada={onRecallGada}
       />
 
       {/* Custom Virtual Movement Joystick */}

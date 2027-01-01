@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  attachRealGrassReedsPair,
+  createPlaceholderGrassInstancedMesh,
+} from './uploadedGrassCard';
 
 /**
  * Generates a true HDR floating-point equirectangular environment map
@@ -1610,73 +1614,55 @@ export function createDenseWorldInstancing(
   group.add(diyaInst, diyaFlameInst);
   disposables.push(diyaGeo, diyaMat, flameGeo, flameMat);
 
-  // 3. GPU-Instanced Swaying Wildflower & Meadow Grass Clumps (420 instances, wind vertex shader!)
-  const bladeGeo = new THREE.ConeGeometry(0.14, 0.78, 5);
-  bladeGeo.translate(0, 0.39, 0);
-  const meadowMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.76,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-  });
-  meadowMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uMeadowTime = uTime;
-    shader.vertexShader =
-      `uniform float uMeadowTime;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-        #include <begin_vertex>
-        vec4 iOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        float sway = (transformed.y * transformed.y) * 0.38;
-        transformed.x += sin(uMeadowTime * 2.1 + iOrigin.x * 0.35 + iOrigin.z * 0.25) * sway;
-        transformed.z += cos(uMeadowTime * 1.7 + iOrigin.z * 0.32) * sway * 0.7;
-        `
-      );
-  };
-  meadowMat.customProgramCacheKey = () => 'instanced-meadow-wind-v1';
-
-  const meadowCount = 420;
-  const meadowInst = new THREE.InstancedMesh(bladeGeo, meadowMat, meadowCount);
-  meadowInst.receiveShadow = true;
+  // 3. GPU-Instanced Real Uploaded grass/scene-1.gltf + scene.bin Wildflower & Reed Carpet
+  const meadowCount = 220;
+  const meadowBaseInst = createPlaceholderGrassInstancedMesh(meadowCount);
+  const meadowReedsInst = createPlaceholderGrassInstancedMesh(meadowCount);
+  meadowBaseInst.frustumCulled = false;
+  meadowReedsInst.frustumCulled = false;
   let placed = 0;
-  for (let tries = 0; tries < 1400 && placed < meadowCount; tries++) {
+  for (let tries = 0; tries < 1200 && placed < meadowCount; tries++) {
     const ang = rand() * Math.PI * 2;
-    const dist = 22 + rand() * 145;
+    const dist = 24 + rand() * 175;
     const wx = Math.cos(ang) * dist;
     const wz = Math.sin(ang) * dist - 10;
     if (config.isInRiverWater(wx, wz)) continue;
+    if (Math.hypot(wx, wz + 112) < 42) continue; // Keep palace courtyard clear
     const wy = config.groundHeightAt(wx, wz);
-    if (wy < -0.25 || wy > 22) continue;
+    if (wy < -0.25 || wy > 24) continue;
     let onBridge = false;
     for (let b = 0; b < config.bridgeZList.length; b++) {
-      if (Math.abs(wz - config.bridgeZList[b]) < 8.5) {
+      if (Math.abs(wz - config.bridgeZList[b]) < 9.5) {
         onBridge = true;
         break;
       }
     }
     if (onBridge) continue;
-    dummy.position.set(wx, wy - 0.02, wz);
-    dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
-    const s = 0.75 + rand() * 0.95;
-    dummy.scale.set(s * 1.15, s, s * 1.15);
+    dummy.position.set(wx, wy - 0.08, wz);
+    dummy.rotation.set((rand() - 0.5) * 0.1, rand() * Math.PI * 2, (rand() - 0.5) * 0.1);
+    const s = 0.65 + rand() * 0.58;
+    dummy.scale.set(s * 1.05, s * (0.95 + rand() * 0.25), s * 1.05);
     dummy.updateMatrix();
-    meadowInst.setMatrixAt(placed, dummy.matrix);
-    // Mix verdant emerald blades with occasional marigold/golden wildflower tips
-    if (rand() < 0.22) {
-      col.setHex(rand() < 0.5 ? 0xffb834 : 0xff7b42);
+    meadowBaseInst.setMatrixAt(placed, dummy.matrix);
+    meadowReedsInst.setMatrixAt(placed, dummy.matrix);
+    // Subtle near-white sunlit tint keeps green grass & colorful wildflowers vivid
+    if (rand() < 0.24) {
+      col.setHex(rand() < 0.5 ? 0xfff3c9 : 0xffe8d1);
     } else {
-      col.setHSL(0.24 + rand() * 0.08, 0.45 + rand() * 0.2, 0.34 + rand() * 0.16);
+      col.setHSL(0.25 + rand() * 0.06, 0.12 + rand() * 0.06, 0.86 + rand() * 0.13);
     }
-    meadowInst.setColorAt(placed, col);
+    meadowBaseInst.setColorAt(placed, col);
+    meadowReedsInst.setColorAt(placed, col);
     placed++;
   }
-  meadowInst.count = placed;
-  meadowInst.instanceMatrix.needsUpdate = true;
-  if (meadowInst.instanceColor) meadowInst.instanceColor.needsUpdate = true;
-  meadowInst.computeBoundingSphere();
-  group.add(meadowInst);
-  disposables.push(bladeGeo, meadowMat);
+  meadowBaseInst.count = placed;
+  meadowReedsInst.count = placed;
+  meadowBaseInst.instanceMatrix.needsUpdate = true;
+  meadowReedsInst.instanceMatrix.needsUpdate = true;
+  if (meadowBaseInst.instanceColor) meadowBaseInst.instanceColor.needsUpdate = true;
+  if (meadowReedsInst.instanceColor) meadowReedsInst.instanceColor.needsUpdate = true;
+  attachRealGrassReedsPair(meadowBaseInst, meadowReedsInst, 4);
+  group.add(meadowBaseInst, meadowReedsInst);
 
   // 4. GPU-Instanced Smooth High-Poly Beveled River Shoreline Cobbles
   const cobbleGeo = new THREE.IcosahedronGeometry(0.65, 2); // Smooth high-poly subdivided boulder

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  attachAnimatedBullToGroup,
+  preloadAnimatedBullGltf,
+  type BullAnimState,
+  type BullRigController,
+} from './animatedBullGltf';
 import type {
   PlayableHeroId,
   ViradhaFinisherStage,
@@ -21,6 +27,34 @@ import {
   buildBhisanRakshasaGada,
   getSharedMusclePbrMaps,
 } from './humanSkeleton206';
+import {
+  getHeroRunFbxDuration,
+  sampleHeroRunFbxPose,
+  type RunForwardPoseSample,
+} from './heroRunFbxRetarget';
+
+const viradhaRunFbxScratch: RunForwardPoseSample = {
+  hipOffsetY: 0,
+  torsoRotX: 0,
+  torsoRotY: 0,
+  torsoRotZ: 0,
+  headRotX: 0,
+  headRotY: 0,
+  leftArmX: 0,
+  leftArmZ: 0,
+  rightArmX: 0,
+  rightArmZ: 0,
+  leftElbowX: 0,
+  rightElbowX: 0,
+  leftLegX: 0,
+  leftLegZ: 0,
+  rightLegX: 0,
+  rightLegZ: 0,
+  leftKneeX: 0,
+  rightKneeX: 0,
+  leftAnkleX: 0,
+  rightAnkleX: 0,
+};
 
 export const VIRADHA_ARENA_X = RISHI_VILLAGE_CENTER_X;
 export const VIRADHA_ARENA_Z = RISHI_VILLAGE_CENTER_Z + 18;
@@ -158,6 +192,10 @@ interface AnimalAgent {
   grazePhase: number;
   callTiltTimer: number;
   baseY: number;
+  bullRig?: BullRigController;
+  isGalloping?: boolean;
+  idleClipTimer?: number;
+  idleClipChoice?: BullAnimState;
 }
 
 interface ButterflyAgent {
@@ -2055,6 +2093,7 @@ export function buildRishiVillageAndViradhaSystem(
   const rabbitMat = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.9 });
   const hornMat = new THREE.MeshStandardMaterial({ color: 0x4b4237, roughness: 0.55 });
 
+  preloadAnimatedBullGltf();
   const spawnSpecies = (
     kind: AnimalAgent['kind'],
     count: number,
@@ -2069,6 +2108,47 @@ export function buildRishiVillageAndViradhaSystem(
       const ax = cx + Math.cos(ang) * rad;
       const az = cz + Math.sin(ang) * rad;
       const ay = groundHeightAt(ax, az);
+
+      // Replace old procedural buffalo/bull completely with real animated pashu.glb/Bull.gltf
+      if (kind === 'BUFFALO') {
+        const bullRoot = new THREE.Group();
+        bullRoot.position.set(ax, ay, az);
+        const startYaw = rng() * Math.PI * 2;
+        bullRoot.rotation.y = startYaw;
+        detailGroup.add(bullRoot);
+        const agent: AnimalAgent = {
+          kind,
+          root: bullRoot,
+          body: new THREE.Group(),
+          legs: [],
+          tail: null,
+          neck: new THREE.Group(),
+          head: new THREE.Group(),
+          x: ax,
+          z: az,
+          yaw: startYaw,
+          homeX: ax,
+          homeZ: az,
+          targetX: ax,
+          targetZ: az,
+          speed,
+          phase: rng() * Math.PI * 2,
+          waitTimer: 0.8 + rng() * 3.5,
+          voiceTimer: 3 + rng() * 8,
+          grazePhase: rng() * Math.PI * 2,
+          callTiltTimer: 0,
+          baseY: ay,
+          isGalloping: false,
+          idleClipTimer: 3.5 + rng() * 4.5,
+          idleClipChoice: i % 2 === 0 ? 'Eating' : 'Idle',
+        };
+        attachAnimatedBullToGroup(bullRoot, rng(), (rig) => {
+          agent.bullRig = rig;
+        });
+        animals.push(agent);
+        continue;
+      }
+
       const built = buildQuadrupedAnimal(kind, mat, accent, hornMat);
       built.root.position.set(ax, ay, az);
       detailGroup.add(built.root);
@@ -2098,7 +2178,7 @@ export function buildRishiVillageAndViradhaSystem(
     }
   };
   spawnSpecies('COW', isMobile ? 4 : 6, cowMat, cowAccent, 32, 1.4);
-  spawnSpecies('BUFFALO', isMobile ? 3 : 4, bufMat, bufMat, 36, 1.15);
+  spawnSpecies('BUFFALO', isMobile ? 3 : 4, bufMat, bufMat, 36, 1.45);
   spawnSpecies('GOAT', isMobile ? 4 : 6, goatMat, cowAccent, 28, 1.85);
   spawnSpecies('DEER', isMobile ? 4 : 6, deerMat, cowMat, 52, 2.7);
   spawnSpecies('RABBIT', isMobile ? 4 : 6, rabbitMat, rabbitMat, 22, 2.1);
@@ -3622,15 +3702,48 @@ export function buildRishiVillageAndViradhaSystem(
           a.waitTimer -= dt;
           if (a.waitTimer <= 0) {
             const ang = rng() * Math.PI * 2;
-            const dist = 4 + rng() * 16;
+            const dist = a.kind === 'BUFFALO' ? 5 + rng() * 19 : 4 + rng() * 16;
             a.targetX = a.homeX + Math.cos(ang) * dist;
             a.targetZ = a.homeZ + Math.sin(ang) * dist;
-            a.waitTimer = 3.2 + rng() * 5.2;
+            a.waitTimer = a.kind === 'BUFFALO' ? 4.2 + rng() * 6.5 : 3.2 + rng() * 5.2;
+            if (a.kind === 'BUFFALO') {
+              a.isGalloping = dist > 16.5 && rng() < 0.42;
+            }
           }
           const dx = a.targetX - a.x;
           const dz = a.targetZ - a.z;
           const d = Math.hypot(dx, dz);
-          if (d > 0.6) {
+
+          // Real animated pashu.glb/Bull.gltf driven strictly by its own 13 skeletal animation clips!
+          if (a.kind === 'BUFFALO') {
+            if (d > 0.65 && a.callTiltTimer <= 0) {
+              const moveSpd = a.isGalloping ? a.speed * 2.5 : a.speed;
+              const step = Math.min(d, moveSpd * dt);
+              a.x += (dx / d) * step;
+              a.z += (dz / d) * step;
+              const desiredYaw = Math.atan2(dx, dz);
+              let yDiff = desiredYaw - a.yaw;
+              while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+              while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+              a.yaw += yDiff * Math.min(1, dt * (a.isGalloping ? 5.8 : 4.2));
+              a.baseY = groundHeightAt(a.x, a.z);
+              a.root.position.set(a.x, a.baseY, a.z);
+              a.root.rotation.y = a.yaw;
+              a.bullRig?.setState(a.isGalloping ? 'Gallop' : 'Walk', a.isGalloping ? 1.08 : 0.92);
+            } else if (a.callTiltTimer > 0) {
+              a.bullRig?.setState('Attack_Headbutt', 1.0);
+            } else {
+              a.isGalloping = false;
+              a.idleClipTimer = (a.idleClipTimer ?? 4) - dt;
+              if (a.idleClipTimer <= 0) {
+                const idlePool: BullAnimState[] = ['Eating', 'Idle', 'Idle_2', 'Idle_Headlow'];
+                a.idleClipChoice = idlePool[Math.floor(rng() * idlePool.length)];
+                a.idleClipTimer = a.idleClipChoice === 'Eating' ? 5.8 + rng() * 3.0 : 3.4 + rng() * 3.2;
+              }
+              a.bullRig?.setState(a.idleClipChoice ?? 'Eating', 1.0);
+            }
+            a.bullRig?.update(dt);
+          } else if (d > 0.6) {
             const step = Math.min(d, a.speed * dt);
             a.x += (dx / d) * step;
             a.z += (dz / d) * step;
@@ -3743,12 +3856,26 @@ export function buildRishiVillageAndViradhaSystem(
             g.y = groundHeightAt(g.x, g.z);
             g.yaw = Math.atan2(dx, dz);
             g.phase += dt * 9.0;
-            const sw = Math.sin(g.phase);
-            g.leftLeg.rotation.x = sw * 0.62;
-            g.rightLeg.rotation.x = -sw * 0.62;
-            g.leftArm.rotation.x = -sw * 0.55 - 0.15;
-            g.rightArm.rotation.x = -0.65 + sw * 0.45;
-            g.root.position.set(g.x, g.y + Math.abs(sw) * 0.08, g.z);
+            let guardCycle01 = (g.phase / (Math.PI * 2)) % 1;
+            if (guardCycle01 < 0) guardCycle01 += 1;
+            if (sampleHeroRunFbxPose(guardCycle01, viradhaRunFbxScratch)) {
+              g.leftLeg.rotation.x = viradhaRunFbxScratch.leftLegX;
+              g.rightLeg.rotation.x = viradhaRunFbxScratch.rightLegX;
+              g.leftArm.rotation.x = viradhaRunFbxScratch.leftArmX;
+              g.rightArm.rotation.x = -0.22 + viradhaRunFbxScratch.rightArmX * 0.72;
+              g.root.position.set(
+                g.x,
+                g.y + Math.max(0, viradhaRunFbxScratch.hipOffsetY + 0.06),
+                g.z
+              );
+            } else {
+              const sw = Math.sin(g.phase);
+              g.leftLeg.rotation.x = sw * 0.62;
+              g.rightLeg.rotation.x = -sw * 0.62;
+              g.leftArm.rotation.x = -sw * 0.55 - 0.15;
+              g.rightArm.rotation.x = -0.65 + sw * 0.45;
+              g.root.position.set(g.x, g.y + Math.abs(sw) * 0.08, g.z);
+            }
           } else if (d <= 2.6) {
             g.attackCooldown -= dt;
             g.leftLeg.rotation.x *= 0.85;
@@ -4034,24 +4161,47 @@ export function buildRishiVillageAndViradhaSystem(
               viradhaX += (dx / d) * 3.25 * simDt;
               viradhaZ += (dz / d) * 3.25 * simDt;
               viradhaY = groundHeightAt(viradhaX, viradhaZ);
-              const stompPhase = elapsed * 5.4;
-              const sw = Math.sin(stompPhase) * 0.44;
-              viradhaRig.modelPivot.position.set(
-                0,
-                Math.abs(Math.sin(stompPhase)) * 0.24,
-                0
-              );
-              viradhaRig.modelPivot.rotation.set(
-                0.14 + Math.abs(Math.sin(stompPhase)) * 0.06,
-                Math.sin(stompPhase) * 0.13,
-                Math.sin(stompPhase) * 0.09
-              );
-              viradhaRig.leftLeg.rotation.x = sw;
-              viradhaRig.rightLeg.rotation.x = -sw;
-              viradhaRig.leftArm.rotation.x = -sw * 0.6;
-              viradhaRig.rightArm.rotation.x = -0.35 + sw * 0.5;
-              viradhaRig.body.rotation.x = 0.12 + Math.abs(Math.sin(stompPhase)) * 0.06;
-              viradhaRig.body.rotation.y = Math.sin(stompPhase) * 0.12;
+              const runDur = Math.max(0.55, getHeroRunFbxDuration() * 1.25);
+              const viradhaRunCycle = (elapsed / runDur) % 1;
+              if (sampleHeroRunFbxPose(viradhaRunCycle, viradhaRunFbxScratch)) {
+                // Drive only Viradha's outer modelPivot transform (viradha.glb mesh/textures remain untouched)
+                viradhaRig.modelPivot.position.set(
+                  0,
+                  Math.max(0, viradhaRunFbxScratch.hipOffsetY * 2.8 + 0.14),
+                  0
+                );
+                viradhaRig.modelPivot.rotation.set(
+                  viradhaRunFbxScratch.torsoRotX * 0.95,
+                  viradhaRunFbxScratch.torsoRotY * 0.95,
+                  viradhaRunFbxScratch.torsoRotZ * 0.95
+                );
+                viradhaRig.leftLeg.rotation.x = viradhaRunFbxScratch.leftLegX;
+                viradhaRig.rightLeg.rotation.x = viradhaRunFbxScratch.rightLegX;
+                viradhaRig.leftArm.rotation.x = viradhaRunFbxScratch.leftArmX;
+                viradhaRig.rightArm.rotation.x = -0.25 + viradhaRunFbxScratch.rightArmX * 0.65;
+                viradhaRig.body.rotation.x = viradhaRunFbxScratch.torsoRotX * 0.9;
+                viradhaRig.body.rotation.y = viradhaRunFbxScratch.torsoRotY * 0.9;
+                viradhaRig.body.rotation.z = viradhaRunFbxScratch.torsoRotZ * 0.85;
+              } else {
+                const stompPhase = elapsed * 5.4;
+                const sw = Math.sin(stompPhase) * 0.44;
+                viradhaRig.modelPivot.position.set(
+                  0,
+                  Math.abs(Math.sin(stompPhase)) * 0.24,
+                  0
+                );
+                viradhaRig.modelPivot.rotation.set(
+                  0.14 + Math.abs(Math.sin(stompPhase)) * 0.06,
+                  Math.sin(stompPhase) * 0.13,
+                  Math.sin(stompPhase) * 0.09
+                );
+                viradhaRig.leftLeg.rotation.x = sw;
+                viradhaRig.rightLeg.rotation.x = -sw;
+                viradhaRig.leftArm.rotation.x = -sw * 0.6;
+                viradhaRig.rightArm.rotation.x = -0.35 + sw * 0.5;
+                viradhaRig.body.rotation.x = 0.12 + Math.abs(Math.sin(stompPhase)) * 0.06;
+                viradhaRig.body.rotation.y = Math.sin(stompPhase) * 0.12;
+              }
             } else if (d <= 3.8) {
               if (viradhaTelegraphTimer > 0) {
                 viradhaTelegraphTimer -= simDt;

@@ -220,6 +220,8 @@ export interface WorldHudSnapshot {
   nearbyTalkNpc?: { speakerLabel: string; role: NpcRole } | null;
   isSitting?: boolean;
   viradhaMukti?: ViradhaMuktiHudState;
+  isUnarmed?: boolean;
+  hanumanGadaState?: 'HAND' | 'FLYING_TO_PALACE' | 'AT_PALACE' | 'RETURNING';
 }
 
 export type ViradhaMuktiPhase =

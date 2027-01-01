@@ -12,6 +12,11 @@ import {
 } from './worldData';
 import type { ProceduralTextures } from './textures';
 import { attachDynamicWindShader } from './proceduralTreesPbr';
+import {
+  createRealGrassTuftGroup,
+  getUploadedGrassGeometry,
+  getUploadedGrassMaterial,
+} from './uploadedGrassCard';
 
 function sampleBanyanGroundY(x: number, z: number): number {
   const g = groundHeightAt(x, z);
@@ -169,24 +174,12 @@ function createMossBoulderGeo(seed: number): THREE.BufferGeometry {
  * Builds a lush low forest fern rosette cluster using arched tapered frond blades.
  */
 function createFernCluster(
-  fernMat: THREE.MeshStandardMaterial,
-  bladeGeo: THREE.BufferGeometry,
+  _fernMat: THREE.MeshStandardMaterial,
+  _bladeGeo: THREE.BufferGeometry,
   scale: number,
   seed: number
 ): THREE.Group {
-  const fg = new THREE.Group();
-  const count = 6;
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2 + seed * 0.4;
-    const blade = new THREE.Mesh(bladeGeo, fernMat);
-    const bScale = scale * (0.85 + ((i * 37) % 10) * 0.032);
-    blade.scale.set(0.28 * bScale, 1.05 * bScale, 0.05 * bScale);
-    blade.position.set(Math.cos(ang) * 0.34 * bScale, 0.22 * bScale, Math.sin(ang) * 0.34 * bScale);
-    blade.rotation.y = -ang + Math.PI * 0.5;
-    blade.rotation.x = 0.78;
-    fg.add(blade);
-  }
-  return fg;
+  return createRealGrassTuftGroup(scale, seed * 1.37, 4);
 }
 
 /**
@@ -1047,11 +1040,7 @@ export function buildBanyanAndPrimatesSystem(
     color: 0x8e9183,
     roughness: 0.92,
   });
-  const fernMat = new THREE.MeshStandardMaterial({
-    color: 0x4f8c38,
-    roughness: 0.78,
-    side: THREE.DoubleSide,
-  });
+  const fernMat = getUploadedGrassMaterial(4, { variant: 'soft' });
 
   // Shared organic geometry pools across all 20 colossal Banyans (light memory, smooth curves)
   const canopyPool = [0, 1, 2, 3, 4, 5].map((k) =>
@@ -1060,7 +1049,7 @@ export function buildBanyanAndPrimatesSystem(
   const boulderPool = [0, 1, 2, 3].map((k) => createMossBoulderGeo(k * 5 + 1.3));
   const figGeo = new THREE.SphereGeometry(1, 7, 6);
   const tendrilGeo = new THREE.CylinderGeometry(0.65, 0.25, 1, 5);
-  const bladeGeo = new THREE.PlaneGeometry(1, 1);
+  const bladeGeo = getUploadedGrassGeometry();
   const petalGeo = new THREE.CircleGeometry(1, 6);
   petalGeo.rotateX(-Math.PI * 0.5);
 

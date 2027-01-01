@@ -155,6 +155,7 @@ import {
   createTempleModel,
   createTigerModel,
   createTrainingGroundsModel,
+  createVajraGadaMace,
   createVolcanoModel,
   createWheelDebris,
   createWildElephantModel,
@@ -272,6 +273,21 @@ import {
   type DemonDeadTrees19System,
 } from './demonDeadTrees19';
 import {
+  getSwimmingFbxDuration,
+  preloadSwimmingFbxAnimation,
+  sampleSwimmingFbxPose,
+  type SwimmingPoseSample,
+} from './swimmingFbxRetarget';
+import {
+  preloadHeroRunFbxAnimation,
+  sampleHeroRunFbxPose,
+  type RunForwardPoseSample,
+} from './heroRunFbxRetarget';
+import {
+  createHanumanWarriorRig,
+  preloadHanumanWarriorTextures,
+} from './hanumanWarriorRig';
+import {
   buildSkyWaterfallIslandsSystem,
   type SkyWaterfallIslandsSystem,
 } from './skyWaterfallIslands';
@@ -323,7 +339,6 @@ import {
 } from './proceduralPbr';
 import {
   attachDynamicWindShader,
-  buildBotanicalFernClumpGeo,
   buildBotanicalShrubGeo,
   buildRealisticBroadleafTreeGeos,
   buildRealisticPineConiferGeos,
@@ -332,6 +347,13 @@ import {
   updateGlobalWind,
   type WindLeavesAtmosphere,
 } from './proceduralTreesPbr';
+import {
+  attachRealGrassReedsPair,
+  createPlaceholderGrassInstancedMesh,
+} from './uploadedGrassCard';
+import {
+  buildWorldMeadowGrassSystem,
+} from './worldMeadowGrassSystem';
 import {
   CinematicColorGradingShader,
   createHeroContactShadow,
@@ -1308,6 +1330,50 @@ export class RamayanaWorldEngine {
   private colossalBanyans25: ColossalBanyans25System | null = null;
   private fastUrbanTrees30: FastUrbanTrees30System | null = null;
   private demonDeadTrees19: DemonDeadTrees19System | null = null;
+  private swimFbxScratch: SwimmingPoseSample = {
+    hipOffsetY: 0,
+    torsoRotX: 0,
+    torsoRotY: 0,
+    torsoRotZ: 0,
+    headRotX: 0,
+    headRotY: 0,
+    leftArmX: 0,
+    leftArmZ: 0,
+    rightArmX: 0,
+    rightArmZ: 0,
+    leftElbowX: 0,
+    rightElbowX: 0,
+    leftLegX: 0,
+    leftLegZ: 0,
+    rightLegX: 0,
+    rightLegZ: 0,
+    leftKneeX: 0,
+    rightKneeX: 0,
+    leftAnkleX: 0,
+    rightAnkleX: 0,
+  };
+  private runFbxScratch: RunForwardPoseSample = {
+    hipOffsetY: 0,
+    torsoRotX: 0,
+    torsoRotY: 0,
+    torsoRotZ: 0,
+    headRotX: 0,
+    headRotY: 0,
+    leftArmX: 0,
+    leftArmZ: 0,
+    rightArmX: 0,
+    rightArmZ: 0,
+    leftElbowX: 0,
+    rightElbowX: 0,
+    leftLegX: 0,
+    leftLegZ: 0,
+    rightLegX: 0,
+    rightLegZ: 0,
+    leftKneeX: 0,
+    rightKneeX: 0,
+    leftAnkleX: 0,
+    rightAnkleX: 0,
+  };
   private skyWaterfallIslands: SkyWaterfallIslandsSystem | null = null;
   private southHimalaya: SouthHimalayaSystem | null = null;
   private southStormFactor = 0;
@@ -1344,6 +1410,20 @@ export class RamayanaWorldEngine {
   private currentHanumanSizeScale = 1.0;
   private ownedTrainingWeapons = new Set<TrainingWeaponId>();
   private equippedTrainingWeapon: TrainingWeaponId | null = null;
+  private isUnarmed = false;
+  private punchAnimTimer = 0;
+  private punchHand: 1 | -1 = 1;
+  private punchCooldown = 0;
+  private hanumanGadaState: 'HAND' | 'FLYING_TO_PALACE' | 'AT_PALACE' | 'RETURNING' = 'HAND';
+  private flyingGadaMesh: THREE.Group | null = null;
+  private flyingGadaPos = new THREE.Vector3();
+  private flyingGadaStartPos = new THREE.Vector3();
+  private flyingGadaFlightT = 0;
+  private flyingGadaDuration = 1.6;
+  private flyingGadaHitIds = new Set<string>();
+  private gadaTrailTimer = 0;
+  private gadaCatchPulseTimer = 0;
+  private _gadaTargetScratch = new THREE.Vector3();
   private rigWeaponStates = new WeakMap<
     CharacterRig,
     {
@@ -2576,8 +2656,13 @@ export class RamayanaWorldEngine {
       this.colliderGrid = new StaticColliderSpatialGrid(this.colliders, this.circleColliders);
       this.heroRigs.clear();
       const showBodyParts = this.cameraSystem.isSecondPerson();
+      const heroMaxAniso = Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap);
+      void preloadHanumanWarriorTextures(heroMaxAniso);
       for (const hId of PLAYABLE_HERO_ORDER) {
-        const hRig = createHeroModel(hId, this.textures);
+        const hRig =
+          hId === 'HANUMAN'
+            ? createHanumanWarriorRig(this.textures, heroMaxAniso)
+            : createHeroModel(hId, this.textures);
         if (hRig.headGroup) hRig.headGroup.visible = showBodyParts;
         if (hRig.backBowGroup) hRig.backBowGroup.visible = showBodyParts;
         if (hRig.capePivot) hRig.capePivot.visible = showBodyParts;
@@ -4238,6 +4323,51 @@ export class RamayanaWorldEngine {
     // Continuous dual-ring infinite terrain streaming extending seamlessly past the horizon in all directions
     this.infiniteTerrain = buildInfiniteTerrainStreamer(terrainMat);
     this.scene.add(this.infiniteTerrain.group);
+
+    // Flush safety meadow ground floor spanning beneath the entire 2 km floating island & southern Z=460 border seam
+    // (guarantees 100% flat, solid, matching-PBR green earth with zero sky-through holes from any angle)
+    {
+      const sfCenterX = 1260;
+      const sfCenterZ = 150;
+      const sfW = 2200;
+      const sfD = 940;
+      const sfSegW = 110;
+      const sfSegD = 48;
+      const sfGeo = new THREE.PlaneGeometry(sfW, sfD, sfSegW, sfSegD);
+      sfGeo.rotateX(-Math.PI / 2);
+      const sfPos = sfGeo.attributes.position as THREE.BufferAttribute;
+      const sfUv = sfGeo.attributes.uv as THREE.BufferAttribute;
+      const sfNorm = sfGeo.attributes.normal as THREE.BufferAttribute;
+      const sfColors = new Float32Array(sfPos.count * 3);
+      const sfBaked = new Float32Array(sfPos.count * 2);
+      for (let i = 0; i < sfPos.count; i++) {
+        const wx = sfCenterX + sfPos.getX(i);
+        const wz = sfCenterZ + sfPos.getZ(i);
+        const wy = groundHeightAt(wx, wz, true) - 0.1;
+        sfPos.setY(i, wy);
+        sfUv.setXY(i, wx / 240, -wz / 240);
+        sfNorm.setXYZ(i, 0, 1, 0);
+        const meadowShift = (Math.sin(wx * 0.009) * Math.cos(wz * 0.011) * 0.5 + 0.5) * 0.24;
+        cTmp.copy(cGrass).lerp(cDrySteppe, meadowShift);
+        sfColors[i * 3] = cTmp.r;
+        sfColors[i * 3 + 1] = cTmp.g;
+        sfColors[i * 3 + 2] = cTmp.b;
+        sfBaked[i * 2] = 0.98;
+        sfBaked[i * 2 + 1] = 1.0;
+      }
+      sfGeo.setAttribute('color', new THREE.BufferAttribute(sfColors, 3));
+      sfGeo.setAttribute('aBakedLight', new THREE.BufferAttribute(sfBaked, 2));
+      sfGeo.computeBoundingBox();
+      sfGeo.computeBoundingSphere();
+      const sfMesh = new THREE.Mesh(sfGeo, terrainMat);
+      sfMesh.name = 'FloatingIslandUnderGroundFloor';
+      sfMesh.position.set(sfCenterX, 0, sfCenterZ);
+      sfMesh.receiveShadow = true;
+      sfMesh.frustumCulled = false;
+      sfMesh.renderOrder = -1;
+      this.scene.add(sfMesh);
+      this.lockStaticHierarchy(sfMesh);
+    }
     await checkStage(0.28, 'Laying Ayodhya stone avenues & Sarayu bridges');
 
     // 2. Royal Sandstone Pathways & 2.5 km Royal Highway (strictly non-overlapping segments; crossroads replaced by carpet or solid grass)
@@ -5697,6 +5827,15 @@ export class RamayanaWorldEngine {
       skipFogCull: true,
     });
 
+    // Full-world real uploaded grass/scene-1.gltf + scene.bin carpet across ALL plains,
+    // riverbanks, orchards, valleys, eastern approaches & southern Himalayan foothills
+    const worldMeadowGrass = buildWorldMeadowGrassSystem(
+      this.hardwareEnvelope.isMobile || this.qualityManager.getProfile().particleScale < 0.75,
+      this.isSoftwareGl,
+      Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
+    );
+    this.scene.add(worldMeadowGrass.group);
+
     // Ambient birds (peacocks, swans, cranes, eagles, parrots, doves, sparrows) & hopping rabbits
     this.wildlifeSystem = buildWildlifeSystem(
       this.qualityManager.getProfile().particleScale < 0.75
@@ -5742,6 +5881,11 @@ export class RamayanaWorldEngine {
       this.circleColliders
     );
     this.scene.add(this.demonDeadTrees19.group);
+
+    // Preload animationAOB/Swimming.fbx once in background for all heroes & swimming NPCs
+    void preloadSwimmingFbxAnimation();
+    // Preload animationAOB/hero Run Forward.fbx once in background for all heroes, NPCs & Viradha
+    void preloadHeroRunFbxAnimation();
 
     // 11 scenic floating sky islands with tall cascading waterfalls plunging into the valley below
     this.skyWaterfallIslands = buildSkyWaterfallIslandsSystem(
@@ -5877,21 +6021,7 @@ export class RamayanaWorldEngine {
     // Realistic botanical multi-card flowering/alpine shrubs (replaces dodecahedrons)
     const shrubGeo = buildBotanicalShrubGeo();
 
-    // Arched outward-curving alpine fern & grass blades (replaces pyramid cones)
-    const grassClumpGeo = buildBotanicalFernClumpGeo();
-    const grassClumpMat = attachDynamicWindShader(
-      new THREE.MeshStandardMaterial({
-        normalMap: textures.grassNormal,
-        normalScale: new THREE.Vector2(0.6, 0.6),
-        roughnessMap: bot.roughnessMap,
-        color: 0xffffff,
-        roughness: 0.82,
-        metalness: 0.0,
-        envMapIntensity: 0.44,
-        side: THREE.DoubleSide,
-      }),
-      { mode: 'GRASS', baseY: 0, heightSpan: 1.25, swayAmp: 0.24, flutterAmp: 0.055, speed: 2.4 }
-    );
+    // Real uploaded flowering grass/scene-1.gltf + scene.bin loaded dynamically per sector below
 
     const boulderGeo = new THREE.DodecahedronGeometry(1.3, 0);
     const boulderMat = new THREE.MeshStandardMaterial({
@@ -6054,10 +6184,11 @@ export class RamayanaWorldEngine {
       totalShrubs++;
     }
 
-    // Slope-Normal-Aligned Alpine Fern & Meadow Grass Groundcover across all 7 Mountain Ranges
+    // Slope-Normal-Aligned Real GLTF Grass & Reed Groundcover across all 7 Mountain Ranges
     let grassTries = 0;
     let totalGrass = 0;
-    while (totalGrass < 1450 && grassTries < 5600) {
+    const pcgGrassTarget = this.isSoftwareGl ? 320 : this.hardwareEnvelope.isMobile ? 480 : 780;
+    while (totalGrass < pcgGrassTarget && grassTries < 3600) {
       grassTries++;
       const rx = (nextRand() - 0.5) * 960;
       const rz = -166 - nextRand() * 700;
@@ -6068,14 +6199,15 @@ export class RamayanaWorldEngine {
       if (sn.slope > 1.58) continue;
 
       const nearStream = mountainStreamProximity(rx, rz).dist < 9.5;
-      const scale = (nearStream ? 0.95 : 0.72) + nextRand() * 0.75;
+      const scale = (nearStream ? 1.05 : 0.82) + nextRand() * 0.78;
       const ry = nextRand() * Math.PI * 2;
+      // Gentle near-white sunlit tint multipliers preserve the real uploaded diffuse PNG colors
       if (nearStream) {
-        tint.setHSL(0.31 + (nextRand() - 0.5) * 0.05, 0.58, 0.36 + nextRand() * 0.14);
+        tint.setHSL(0.30 + (nextRand() - 0.5) * 0.04, 0.16, 0.84 + nextRand() * 0.14);
       } else if (y > 190) {
-        tint.setHSL(0.24 + (nextRand() - 0.5) * 0.06, 0.42, 0.38 + nextRand() * 0.14);
+        tint.setHSL(0.22 + (nextRand() - 0.5) * 0.06, 0.14, 0.82 + nextRand() * 0.14);
       } else {
-        tint.setHSL(0.27 + (nextRand() - 0.5) * 0.06, 0.5, 0.32 + nextRand() * 0.16);
+        tint.setHSL(0.26 + (nextRand() - 0.5) * 0.05, 0.12, 0.84 + nextRand() * 0.14);
       }
 
       pushSector(grassSectors, {
@@ -6230,9 +6362,10 @@ export class RamayanaWorldEngine {
     });
 
     grassSectors.forEach((items) => {
-      const mesh = new THREE.InstancedMesh(grassClumpGeo, grassClumpMat, items.length);
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
+      const baseInst = createPlaceholderGrassInstancedMesh(items.length);
+      const reedsInst = createPlaceholderGrassInstancedMesh(items.length);
+      baseInst.frustumCulled = true;
+      reedsInst.frustumCulled = true;
       let minX = Infinity;
       let minY = Infinity;
       let minZ = Infinity;
@@ -6244,29 +6377,41 @@ export class RamayanaWorldEngine {
         _pcgNorm.set(it.nx, it.ny, it.nz).normalize();
         _pcgQuat.setFromUnitVectors(_worldUp, _pcgNorm);
         _pcgYawQuat.setFromAxisAngle(_worldUp, it.ry);
-        _dummy.position.set(it.x, it.y - 0.05, it.z);
+        _dummy.position.set(it.x, it.y - 0.14, it.z);
         _dummy.quaternion.copy(_pcgQuat).multiply(_pcgYawQuat);
-        _dummy.scale.setScalar(it.scale);
+        _dummy.scale.setScalar(it.scale * 0.92);
         _dummy.updateMatrix();
-        mesh.setMatrixAt(i, _dummy.matrix);
+        baseInst.setMatrixAt(i, _dummy.matrix);
+        reedsInst.setMatrixAt(i, _dummy.matrix);
         tint.setRGB(it.r, it.g, it.b);
-        mesh.setColorAt(i, tint);
-        if (it.x - 1.5 < minX) minX = it.x - 1.5;
-        if (it.y - 0.5 < minY) minY = it.y - 0.5;
-        if (it.z - 1.5 < minZ) minZ = it.z - 1.5;
-        if (it.x + 1.5 > maxX) maxX = it.x + 1.5;
-        if (it.y + 1.8 > maxY) maxY = it.y + 1.8;
-        if (it.z + 1.5 > maxZ) maxZ = it.z + 1.5;
+        baseInst.setColorAt(i, tint);
+        reedsInst.setColorAt(i, tint);
+        if (it.x - 6 < minX) minX = it.x - 6;
+        if (it.y - 1 < minY) minY = it.y - 1;
+        if (it.z - 6 < minZ) minZ = it.z - 6;
+        if (it.x + 6 > maxX) maxX = it.x + 6;
+        if (it.y + 3 > maxY) maxY = it.y + 3;
+        if (it.z + 6 > maxZ) maxZ = it.z + 6;
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      this.scene.add(mesh);
-      this.lockStaticHierarchy(mesh);
+      baseInst.instanceMatrix.needsUpdate = true;
+      reedsInst.instanceMatrix.needsUpdate = true;
+      if (baseInst.instanceColor) baseInst.instanceColor.needsUpdate = true;
+      if (reedsInst.instanceColor) reedsInst.instanceColor.needsUpdate = true;
+      attachRealGrassReedsPair(
+        baseInst,
+        reedsInst,
+        Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
+      );
+      this.scene.add(baseInst, reedsInst);
       this.occlusionManager.registerBounds(
-        mesh,
+        baseInst,
         { minX, minY, minZ, maxX, maxY, maxZ },
-        { alwaysKeepWithinDist: 92 }
+        { alwaysKeepWithinDist: 160 }
+      );
+      this.occlusionManager.registerBounds(
+        reedsInst,
+        { minX, minY, minZ, maxX, maxY, maxZ },
+        { alwaysKeepWithinDist: 160 }
       );
     });
 
@@ -8914,6 +9059,13 @@ export class RamayanaWorldEngine {
       this.isFlying = false;
     }
 
+    // Preserve Hanuman's Gada status across hero swaps; other heroes start holding their weapon
+    if (targetId === 'HANUMAN') {
+      this.isUnarmed = this.hanumanGadaState !== 'HAND';
+    } else {
+      this.isUnarmed = false;
+    }
+
     const targetRig = this.heroRigs.get(targetId);
     if (targetRig) {
       this.heroRigs.forEach((rig) => {
@@ -9735,7 +9887,13 @@ export class RamayanaWorldEngine {
 
     let rp = this.remotePlayers.get(st.id);
     if (!rp) {
-      const rig = createHeroModel(st.heroId, this.textures);
+      const rig =
+        normalizeHeroId(st.heroId) === 'HANUMAN'
+          ? createHanumanWarriorRig(
+              this.textures,
+              Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
+            )
+          : createHeroModel(st.heroId, this.textures);
       const ringGeo = new THREE.RingGeometry(0.55, 0.72, 24);
       ringGeo.rotateX(-Math.PI / 2);
       const accent = st.accentHex || getHeroPreset(st.heroId).accentHex;
@@ -9805,7 +9963,13 @@ export class RamayanaWorldEngine {
       }
       if (rp.heroId !== st.heroId) {
         const oldRig = rp.rig;
-        const nextRig = createHeroModel(st.heroId, this.textures);
+        const nextRig =
+          normalizeHeroId(st.heroId) === 'HANUMAN'
+            ? createHanumanWarriorRig(
+                this.textures,
+                Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
+              )
+            : createHeroModel(st.heroId, this.textures);
         nextRig.root.add(rp.auraRing);
         nextRig.root.add(rp.nameplate);
         nextRig.root.position.copy(oldRig.root.position);
@@ -11151,6 +11315,305 @@ export class RamayanaWorldEngine {
     this.emitHud();
   }
 
+  private ensureFlyingGadaMesh(): THREE.Group {
+    if (this.flyingGadaMesh) return this.flyingGadaMesh;
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf4c44e,
+      metalness: 0.78,
+      roughness: 0.24,
+      emissive: 0x7c4400,
+      emissiveIntensity: 0.45,
+    });
+    const rubyMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      metalness: 0.25,
+      roughness: 0.3,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.5,
+    });
+    const emberMat = new THREE.MeshStandardMaterial({
+      color: 0xffd275,
+      emissive: 0xff8c1a,
+      emissiveIntensity: 2.2,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    const gada = createVajraGadaMace(goldMat, rubyMat, emberMat);
+    gada.name = 'FlyingHanumanGada';
+    gada.scale.setScalar(1.38);
+
+    // Radiant golden aura halo around the Gada head so it gleams unmistakably across the sky
+    const aura = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 10, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xffb340,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    aura.position.set(0, 0.82, 0);
+    gada.add(aura);
+
+    gada.visible = false;
+    this.scene.add(gada);
+    this.flyingGadaMesh = gada;
+    return gada;
+  }
+
+  private getHeroRightHandWorldPos(out: THREE.Vector3): THREE.Vector3 {
+    if (this.ramRig?.rightHandAnchor) {
+      this.ramRig.rightHandAnchor.getWorldPosition(out);
+      return out;
+    }
+    if (this.ramRig?.rightElbow) {
+      this.ramRig.rightElbow.getWorldPosition(out);
+      out.y -= 0.18;
+      return out;
+    }
+    out.set(this.playerX, this.playerY + 1.25, this.playerZ);
+    return out;
+  }
+
+  private getHanumanPalaceGadaPos(out: THREE.Vector3): THREE.Vector3 {
+    out.set(CASTLE_SPEC.centerX, HANUMAN_ISLAND_SPEC.deckY + 12.5, CASTLE_SPEC.centerZ);
+    return out;
+  }
+
+  private launchHanumanGadaToPalace(): void {
+    const gada = this.ensureFlyingGadaMesh();
+    this.getHeroRightHandWorldPos(this.flyingGadaStartPos);
+    this.flyingGadaPos.copy(this.flyingGadaStartPos);
+    gada.position.copy(this.flyingGadaPos);
+    gada.visible = true;
+    const dist = this.flyingGadaStartPos.distanceTo(
+      this.getHanumanPalaceGadaPos(this._gadaTargetScratch)
+    );
+    this.flyingGadaDuration = THREE.MathUtils.clamp(dist / 360, 1.05, 2.8);
+    this.flyingGadaFlightT = 0;
+    this.flyingGadaHitIds.clear();
+    this.hanumanGadaState = 'FLYING_TO_PALACE';
+    this.isUnarmed = true;
+    this.syncRigVisibilityForPerspective(false);
+    soundEngine.playGadaWhoosh(1.1);
+    this.spawnBlast(this.flyingGadaPos.x, this.flyingGadaPos.y, this.flyingGadaPos.z, 0xffaa2b);
+    this.showMountNotice('Vajra Gada soaring to Floating Island Palace — tap Gada to recall!');
+    this.emitHud();
+  }
+
+  public triggerHanumanGadaRecallOrSend(): void {
+    if (this.activeHeroId !== 'HANUMAN') return;
+    if (this.hanumanGadaState === 'HAND') {
+      this.launchHanumanGadaToPalace();
+      return;
+    }
+    if (this.hanumanGadaState === 'RETURNING') return;
+
+    const gada = this.ensureFlyingGadaMesh();
+    if (this.hanumanGadaState === 'AT_PALACE') {
+      this.getHanumanPalaceGadaPos(this.flyingGadaPos);
+    }
+    this.flyingGadaStartPos.copy(this.flyingGadaPos);
+    gada.position.copy(this.flyingGadaPos);
+    gada.visible = true;
+    const dist = this.flyingGadaStartPos.distanceTo(
+      this.getHeroRightHandWorldPos(this._gadaTargetScratch)
+    );
+    this.flyingGadaDuration = THREE.MathUtils.clamp(dist / 620, 0.58, 1.85);
+    this.flyingGadaFlightT = 0;
+    this.flyingGadaHitIds.clear();
+    this.hanumanGadaState = 'RETURNING';
+    this.cameraShakeAmount = Math.max(this.cameraShakeAmount, 0.25);
+    soundEngine.playThunderClap(0.65);
+    soundEngine.playGadaWhoosh(1.45);
+    this.showMountNotice('Summoning Vajra Gada from Floating Island Palace!');
+    this.emitHud();
+  }
+
+  public toggleUnarmedPunchMode(): void {
+    if (!this.isUnarmed) {
+      this.isUnarmed = true;
+      if (this.activeHeroId === 'HANUMAN' && this.hanumanGadaState === 'HAND') {
+        this.launchHanumanGadaToPalace();
+        return;
+      }
+      this.syncRigVisibilityForPerspective(false);
+      soundEngine.playGadaWhoosh(0.85);
+      this.showMountNotice(
+        `${HERO_PROFILES[this.activeHeroId].name} unarmed — Punch mode active!`
+      );
+      this.emitHud();
+      return;
+    }
+
+    // Already unarmed: Hanuman throws a fist strike (uses dedicated Gada button to recall Gada),
+    // while all other heroes cleanly re-equip their weapon on toggle!
+    if (this.activeHeroId === 'HANUMAN') {
+      this.triggerUnarmedPunch();
+      return;
+    }
+
+    this.isUnarmed = false;
+    this.applyTrainingWeaponToRig(this.ramRig);
+    this.syncRigVisibilityForPerspective(false);
+    soundEngine.playMissionChime();
+    this.showMountNotice(`${HERO_PROFILES[this.activeHeroId].name} re-equipped weapon`);
+    this.emitHud();
+  }
+
+  public triggerUnarmedPunch(): void {
+    if (this.punchCooldown > 0) return;
+    this.punchCooldown = 0.26;
+    this.punchAnimTimer = 0.25;
+    this.punchHand = this.punchHand === 1 ? -1 : 1;
+    if (this.stealthActive) {
+      this.setStealthMode(false);
+    }
+
+    const isHanuman = this.activeHeroId === 'HANUMAN';
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+    const fistX = this.playerX + fwdX * (isHanuman ? 1.5 : 1.15);
+    const fistY = this.playerY + 1.25 * this.currentHanumanSizeScale;
+    const fistZ = this.playerZ + fwdZ * (isHanuman ? 1.5 : 1.15);
+
+    soundEngine.playHeavyPunchImpact(isHanuman ? 1.15 : 0.72);
+    this.astraVfx?.spawnSpriteBurst(
+      fistX,
+      fistY,
+      fistZ,
+      isHanuman ? 10 : 6,
+      isHanuman ? 'GOLD' : 'EMBER',
+      isHanuman ? 1.8 : 1.2,
+      3.8,
+      0.32,
+      0.32,
+      this.qualityManager.getProfile().particleScale
+    );
+
+    const punchRange = isHanuman ? 4.4 : 3.5;
+    const punchDmg = Math.round(
+      (isHanuman ? 95 : 42) * HERO_PROFILES[this.activeHeroId].attackDamageMultiplier
+    );
+    let hitAny = false;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.alive) continue;
+      const dx = e.x - this.playerX;
+      const dz = e.z - this.playerZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > punchRange || Math.abs(e.y - this.playerY) > 3.6) continue;
+      const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+      if (dot > 0.25 || dist < 1.8) {
+        this.damageEnemy(e, punchDmg, 'STANDARD');
+        const nx = dist > 0.01 ? dx / dist : fwdX;
+        const nz = dist > 0.01 ? dz / dist : fwdZ;
+        e.x += nx * (isHanuman ? 2.4 : 1.1);
+        e.z += nz * (isHanuman ? 2.4 : 1.1);
+        hitAny = true;
+      }
+    }
+    if (hitAny) {
+      this.cameraShakeAmount = Math.max(this.cameraShakeAmount, isHanuman ? 0.36 : 0.18);
+      this.spawnBlast(fistX, fistY, fistZ, isHanuman ? 0xff9f2e : 0xfde68a);
+    }
+  }
+
+  private updateFlyingHanumanGada(dt: number, elapsed: number): void {
+    const state = this.hanumanGadaState;
+    if (state === 'HAND') {
+      if (this.flyingGadaMesh) this.flyingGadaMesh.visible = false;
+      return;
+    }
+
+    const gada = this.ensureFlyingGadaMesh();
+    gada.visible = true;
+
+    if (state === 'AT_PALACE') {
+      this.getHanumanPalaceGadaPos(this._gadaTargetScratch);
+      this.flyingGadaPos.copy(this._gadaTargetScratch);
+      gada.position.set(
+        this._gadaTargetScratch.x,
+        this._gadaTargetScratch.y + Math.sin(elapsed * 2.2) * 0.85,
+        this._gadaTargetScratch.z
+      );
+      gada.rotation.set(0.28, elapsed * 1.4, Math.sin(elapsed * 1.3) * 0.18);
+      return;
+    }
+
+    this.flyingGadaFlightT += dt / Math.max(0.25, this.flyingGadaDuration);
+    const tRaw = Math.min(1, this.flyingGadaFlightT);
+    const isReturn = state === 'RETURNING';
+    // Fast-accelerate Mjolnir return curve vs smooth majestic departure
+    const t = isReturn ? tRaw * tRaw * (3 - 2 * tRaw) : 1 - Math.pow(1 - tRaw, 2.2);
+
+    const target = isReturn
+      ? this.getHeroRightHandWorldPos(this._gadaTargetScratch)
+      : this.getHanumanPalaceGadaPos(this._gadaTargetScratch);
+
+    const arcPeak = isReturn ? Math.min(95, 18 + this.flyingGadaStartPos.distanceTo(target) * 0.08) : 115;
+    this.flyingGadaPos.lerpVectors(this.flyingGadaStartPos, target, t);
+    this.flyingGadaPos.y += Math.sin(t * Math.PI) * arcPeak;
+    gada.position.copy(this.flyingGadaPos);
+    gada.rotation.x += dt * (isReturn ? 28 : 16);
+    gada.rotation.y += dt * (isReturn ? 18 : 10);
+
+    // Golden comet sparkle trail
+    this.gadaTrailTimer -= dt;
+    if (this.gadaTrailTimer <= 0) {
+      this.gadaTrailTimer = 0.032;
+      this.astraVfx?.spawnSpriteBurst(
+        this.flyingGadaPos.x,
+        this.flyingGadaPos.y,
+        this.flyingGadaPos.z,
+        isReturn ? 5 : 3,
+        'GOLD',
+        isReturn ? 2.6 : 1.7,
+        2.2,
+        0.35,
+        0.32,
+        this.qualityManager.getProfile().particleScale
+      );
+    }
+
+    // Mjolnir impact: smash & knock back any enemies along the flight path!
+    if (isReturn) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.alive || this.flyingGadaHitIds.has(e.id)) continue;
+        const d = Math.hypot(e.x - this.flyingGadaPos.x, e.z - this.flyingGadaPos.z);
+        if (d < 4.2 && Math.abs(e.y + 1.0 - this.flyingGadaPos.y) < 5.5) {
+          this.flyingGadaHitIds.add(e.id);
+          this.damageEnemy(e, 240, 'STANDARD');
+          this.spawnBlast(e.x, e.y + 1.2, e.z, 0xffaa2b);
+          soundEngine.playHeavyPunchImpact(1.2);
+        }
+      }
+    }
+
+    if (tRaw >= 1) {
+      if (state === 'FLYING_TO_PALACE') {
+        this.hanumanGadaState = 'AT_PALACE';
+        this.emitHud();
+      } else {
+        // CATCH! Heavy Mjolnir grip slam into Hanuman's hand
+        this.hanumanGadaState = 'HAND';
+        this.isUnarmed = false;
+        this.gadaCatchPulseTimer = 0.42;
+        gada.visible = false;
+        this.applyTrainingWeaponToRig(this.ramRig);
+        this.syncRigVisibilityForPerspective(false);
+        this.spawnBlast(target.x, target.y, target.z, 0xffb838);
+        soundEngine.playGadaHeavySlam();
+        soundEngine.playThunderClap(0.7);
+        this.cameraShakeAmount = Math.max(this.cameraShakeAmount, 0.58);
+        this.showMountNotice('Vajra Gada caught!');
+        this.emitHud();
+      }
+    }
+  }
+
   public startSundaraRescueMission(): void {
     if (this.activeHeroId !== 'HANUMAN') {
       this.setActiveHero('HANUMAN');
@@ -11511,11 +11974,23 @@ export class RamayanaWorldEngine {
     if (this.ramRig.backBowGroup) {
       // When holding a picked-up training weapon, hero's bow ALWAYS rests proudly on their back in 2P view!
       this.ramRig.backBowGroup.visible =
-        showBodyParts && (!isBowDrawn || this.equippedTrainingWeapon !== null);
+        !this.isUnarmed &&
+        showBodyParts &&
+        (!isBowDrawn || this.equippedTrainingWeapon !== null);
     }
-    if (this.ramRig.meleeWeaponGroup && this.equippedTrainingWeapon !== null) {
-      // Stowed main melee weapon rests visibly on back in 2P view (hidden in 1P so camera stays clear)
-      this.ramRig.meleeWeaponGroup.visible = showBodyParts;
+    if (this.ramRig.meleeWeaponGroup) {
+      if (this.isUnarmed) {
+        this.ramRig.meleeWeaponGroup.visible = false;
+      } else if (this.equippedTrainingWeapon !== null) {
+        // Stowed main melee weapon rests visibly on back in 2P view (hidden in 1P so camera stays clear)
+        this.ramRig.meleeWeaponGroup.visible = showBodyParts;
+      } else {
+        this.ramRig.meleeWeaponGroup.visible = true;
+      }
+    }
+    const wst = this.rigWeaponStates.get(this.ramRig);
+    if (wst?.handMesh) {
+      wst.handMesh.visible = !this.isUnarmed && this.equippedTrainingWeapon !== null;
     }
   }
 
@@ -14291,43 +14766,92 @@ export class RamayanaWorldEngine {
     poseState?: CharacterPoseState,
     dt = 0.016
   ): void {
-    const tHipY = 0.9;
-    const stroke = 0.25 + moveIntensity * 0.55 + divePitch;
-    const tTorsoRotX = stroke + Math.sin(elapsed * 2.4) * 0.04;
-    const tTorsoRotY = Math.sin(phase) * 0.14 * moveIntensity;
-    const armReach = moveIntensity > 0.1 ? 1.15 : 0.45;
-    const tLeftArm = -0.85 + Math.sin(phase) * armReach;
-    const tRightArm = -0.85 + Math.sin(phase + Math.PI) * armReach;
-    const tLeftElbow = -0.45 - Math.max(0, Math.cos(phase)) * 0.45;
-    const tRightElbow = -0.45 - Math.max(0, Math.cos(phase + Math.PI)) * 0.45;
-    const kick = Math.sin(phase * 1.6 + elapsed * 3.0) * (0.28 + moveIntensity * 0.25);
-    const tLeftLeg = 0.25 + kick;
-    const tRightLeg = 0.25 - kick;
-    const tLeftKnee = 0.22 + Math.max(0, -kick) * 0.4;
-    const tRightKnee = 0.22 + Math.max(0, kick) * 0.4;
+    const fbxDur = getSwimmingFbxDuration();
+    // Single clean continuous stroke phase (eliminates frantic double-counted arm windmill!)
+    let cycle01 =
+      moveIntensity > 0.12
+        ? (phase / (Math.PI * 2)) % 1
+        : (elapsed * (0.42 / fbxDur)) % 1;
+    if (cycle01 < 0) cycle01 += 1;
+    const hasFbx = sampleSwimmingFbxPose(cycle01, this.swimFbxScratch);
+    const strokeAng = cycle01 * Math.PI * 2;
+    const buoyWave = Math.sin(elapsed * 2.15) * 0.036;
+    const gentleRoll = Math.sin(strokeAng) * (0.055 * moveIntensity);
+
+    let tHipY = 0.9 + buoyWave;
+    // Straight streamlined body pitch (no crooked hunching or folding!)
+    const tTorsoRotX = THREE.MathUtils.clamp(
+      0.96 + moveIntensity * 0.24 + divePitch * 0.35,
+      0.82,
+      1.32
+    );
+    const tTorsoRotY = Math.sin(strokeAng) * (0.055 * moveIntensity);
+    const tTorsoRotZ = gentleRoll;
+    // Lift head cleanly so the face looks forward smoothly above water
+    const tHeadRotX = THREE.MathUtils.clamp(-tTorsoRotX * 0.72 - divePitch * 0.2, -1.02, -0.45);
+    const tHeadRotY = Math.sin(strokeAng) * (0.04 * moveIntensity);
+    let tLeftArm: number;
+    let tRightArm: number;
+    let tLeftArmZ = -0.06;
+    let tRightArmZ = 0.06;
+    let tLeftElbow: number;
+    let tRightElbow: number;
+
+    if (hasFbx) {
+      const s = this.swimFbxScratch;
+      const amp = 0.56 + moveIntensity * 0.44;
+      tHipY = 0.9 + s.hipOffsetY * amp * 0.55 + buoyWave;
+      tLeftArm = THREE.MathUtils.lerp(-0.85, s.leftArmX, amp);
+      tRightArm = THREE.MathUtils.lerp(-0.85, s.rightArmX, amp);
+      tLeftArmZ = s.leftArmZ * amp * 0.75;
+      tRightArmZ = s.rightArmZ * amp * 0.75;
+      tLeftElbow = THREE.MathUtils.lerp(-0.34, s.leftElbowX, amp);
+      tRightElbow = THREE.MathUtils.lerp(-0.34, s.rightElbowX, amp);
+    } else {
+      // Smooth freestyle arm sweep fallback while Swimming.fbx finishes loading
+      const armReach = moveIntensity > 0.12 ? 1.18 : 0.42;
+      tLeftArm = -0.98 + Math.sin(strokeAng) * armReach;
+      tRightArm = -0.98 + Math.sin(strokeAng + Math.PI) * armReach;
+      tLeftElbow = -0.32 - Math.max(0, Math.cos(strokeAng)) * 0.46;
+      tRightElbow = -0.32 - Math.max(0, Math.cos(strokeAng + Math.PI)) * 0.46;
+    }
+
+    // rig.leftLeg / rig.rightLeg are siblings of rig.torso (NOT children!), so adding
+    // tTorsoRotX aligns legs 100% STRAIGHT & colinear horizontally behind the torso!
+    const flutterKick =
+      Math.sin(strokeAng * 2 + elapsed * 2.8) * (0.08 + 0.08 * moveIntensity);
+    const tLeftLeg = tTorsoRotX + flutterKick;
+    const tRightLeg = tTorsoRotX - flutterKick;
+    const tLeftLegZ = -0.025;
+    const tRightLegZ = 0.025;
+    const tLeftKnee = 0.02 + Math.max(0, -flutterKick) * 0.07;
+    const tRightKnee = 0.02 + Math.max(0, flutterKick) * 0.07;
+    const tLeftAnkle = 0.36;
+    const tRightAnkle = 0.36;
 
     const pose = rig === this.ramRig ? this.ramPose : poseState;
     if (pose) {
-      const lam = 10;
+      // Viscous fluid damping so limbs glide silkily through water
+      const lam = hasFbx ? 9.2 : 8.2;
       pose.hipY = THREE.MathUtils.damp(pose.hipY, tHipY, lam, dt);
       pose.torsoRotX = THREE.MathUtils.damp(pose.torsoRotX, tTorsoRotX, lam, dt);
       pose.torsoRotY = THREE.MathUtils.damp(pose.torsoRotY, tTorsoRotY, lam, dt);
-      pose.torsoRotZ = THREE.MathUtils.damp(pose.torsoRotZ, 0, lam, dt);
+      pose.torsoRotZ = THREE.MathUtils.damp(pose.torsoRotZ, tTorsoRotZ, lam, dt);
       pose.leftArm = THREE.MathUtils.damp(pose.leftArm, tLeftArm, lam, dt);
       pose.rightArm = THREE.MathUtils.damp(pose.rightArm, tRightArm, lam, dt);
-      pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, 0, lam, dt);
-      pose.rightArmZ = THREE.MathUtils.damp(pose.rightArmZ, 0, lam, dt);
+      pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, tLeftArmZ, lam, dt);
+      pose.rightArmZ = THREE.MathUtils.damp(pose.rightArmZ, tRightArmZ, lam, dt);
       pose.leftElbow = THREE.MathUtils.damp(pose.leftElbow, tLeftElbow, lam, dt);
       pose.rightElbow = THREE.MathUtils.damp(pose.rightElbow, tRightElbow, lam, dt);
       pose.leftHip = THREE.MathUtils.damp(pose.leftHip, tLeftLeg, lam, dt);
       pose.rightHip = THREE.MathUtils.damp(pose.rightHip, tRightLeg, lam, dt);
-      pose.leftLegZ = THREE.MathUtils.damp(pose.leftLegZ, -0.06, lam, dt);
-      pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, 0.06, lam, dt);
+      pose.leftLegZ = THREE.MathUtils.damp(pose.leftLegZ, tLeftLegZ, lam, dt);
+      pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, tRightLegZ, lam, dt);
       pose.leftKnee = THREE.MathUtils.damp(pose.leftKnee, tLeftKnee, lam, dt);
       pose.rightKnee = THREE.MathUtils.damp(pose.rightKnee, tRightKnee, lam, dt);
-      pose.leftAnkle = THREE.MathUtils.damp(pose.leftAnkle, 0.35, lam, dt);
-      pose.rightAnkle = THREE.MathUtils.damp(pose.rightAnkle, 0.35, lam, dt);
-      pose.pleatRotX = THREE.MathUtils.damp(pose.pleatRotX, -0.25, lam, dt);
+      pose.leftAnkle = THREE.MathUtils.damp(pose.leftAnkle, tLeftAnkle, lam, dt);
+      pose.rightAnkle = THREE.MathUtils.damp(pose.rightAnkle, tRightAnkle, lam, dt);
+      pose.pleatRotX = THREE.MathUtils.damp(pose.pleatRotX, -0.04, lam, dt);
 
       rig.torso.position.y = pose.hipY;
       rig.leftLeg.position.y = pose.hipY;
@@ -14343,22 +14867,30 @@ export class RamayanaWorldEngine {
       rig.rightKnee.rotation.x = pose.rightKnee;
       rig.leftAnkle.rotation.x = pose.leftAnkle;
       rig.rightAnkle.rotation.x = pose.rightAnkle;
+      if (rig.headGroup) {
+        rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, tHeadRotX, lam, dt);
+        rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, tHeadRotY, lam, dt);
+      }
       if (rig.centerPleat) rig.centerPleat.rotation.x = pose.pleatRotX;
     } else {
       rig.torso.position.y = tHipY;
       rig.leftLeg.position.y = tHipY;
       rig.rightLeg.position.y = tHipY;
-      rig.torso.rotation.set(tTorsoRotX, tTorsoRotY, 0);
-      rig.leftArm.rotation.set(tLeftArm, 0, 0);
-      rig.rightArm.rotation.set(tRightArm, 0, 0);
+      rig.torso.rotation.set(tTorsoRotX, tTorsoRotY, tTorsoRotZ);
+      rig.leftArm.rotation.set(tLeftArm, 0, tLeftArmZ);
+      rig.rightArm.rotation.set(tRightArm, 0, tRightArmZ);
       rig.leftElbow.rotation.x = tLeftElbow;
       rig.rightElbow.rotation.x = tRightElbow;
-      rig.leftLeg.rotation.set(tLeftLeg, 0, -0.06);
-      rig.rightLeg.rotation.set(tRightLeg, 0, 0.06);
+      rig.leftLeg.rotation.set(tLeftLeg, 0, tLeftLegZ);
+      rig.rightLeg.rotation.set(tRightLeg, 0, tRightLegZ);
       rig.leftKnee.rotation.x = tLeftKnee;
       rig.rightKnee.rotation.x = tRightKnee;
-      rig.leftAnkle.rotation.x = 0.35;
-      rig.rightAnkle.rotation.x = 0.35;
+      rig.leftAnkle.rotation.x = tLeftAnkle;
+      rig.rightAnkle.rotation.x = tRightAnkle;
+      if (rig.headGroup) {
+        rig.headGroup.rotation.x = tHeadRotX;
+        rig.headGroup.rotation.y = tHeadRotY;
+      }
     }
   }
 
@@ -14415,6 +14947,10 @@ export class RamayanaWorldEngine {
     let tTorsoRotX = 0;
     let tTorsoRotY = 0;
     let tTorsoRotZ = 0;
+    let tHeadRotX = 0;
+    let tHeadRotY = 0;
+    let tLeftLegZ = 0;
+    let tRightLegZ = 0;
     let tHipY = baseHipY;
     let tPleatRotX = -0.045;
 
@@ -14506,10 +15042,59 @@ export class RamayanaWorldEngine {
       // Gently lift front robe/saree pleat forward on stride so legs never clip through cloth
       tPleatRotX = -0.055 - Math.abs(Math.sin(phase)) * (sprint ? 0.24 : 0.13) * moveIntensity;
 
-      // Counter-rotating torso twist, dynamic forward sprint lean & subtle hip sway
-      tTorsoRotY = Math.sin(phase) * (sprint ? 0.16 : 0.085) * moveIntensity;
-      tTorsoRotX = (sprint ? 0.22 : 0.055) * moveIntensity + impactDip * 0.9;
-      tTorsoRotZ = Math.cos(phase) * (sprint ? 0.048 : 0.026) * moveIntensity;
+      // Counter-rotating torso twist, dynamic forward stride lean & graceful pelvic sway
+      tTorsoRotY = Math.sin(phase) * (sprint ? 0.165 : 0.11) * moveIntensity;
+      tTorsoRotX = (sprint ? 0.22 : 0.068) * moveIntensity + impactDip * 0.9;
+      tTorsoRotZ = Math.cos(phase) * (sprint ? 0.052 : 0.036) * moveIntensity;
+      tHeadRotX = -tTorsoRotX * 0.42;
+      tHeadRotY = -tTorsoRotY * 0.42;
+
+      // Apply Mixamo "hero Run Forward.fbx" strictly when truly sprinting (never on normal walking!)
+      const runBlend = sprint
+        ? THREE.MathUtils.clamp((moveIntensity - 0.12) / 0.3, 0, 1)
+        : 0;
+      if (runBlend > 0.01) {
+        let cycle01 = (phase / (Math.PI * 2)) % 1;
+        if (cycle01 < 0) cycle01 += 1;
+        if (sampleHeroRunFbxPose(cycle01, this.runFbxScratch)) {
+          const rf = this.runFbxScratch;
+          tLeftHip = THREE.MathUtils.lerp(tLeftHip, rf.leftLegX, runBlend);
+          tRightHip = THREE.MathUtils.lerp(tRightHip, rf.rightLegX, runBlend);
+          tLeftLegZ = THREE.MathUtils.lerp(tLeftLegZ, rf.leftLegZ, runBlend);
+          tRightLegZ = THREE.MathUtils.lerp(tRightLegZ, rf.rightLegZ, runBlend);
+          tLeftKnee = THREE.MathUtils.lerp(tLeftKnee, rf.leftKneeX, runBlend);
+          tRightKnee = THREE.MathUtils.lerp(tRightKnee, rf.rightKneeX, runBlend);
+          tLeftAnkle = THREE.MathUtils.lerp(tLeftAnkle, rf.leftAnkleX, runBlend);
+          tRightAnkle = THREE.MathUtils.lerp(tRightAnkle, rf.rightAnkleX, runBlend);
+          tHipY = THREE.MathUtils.lerp(
+            tHipY,
+            baseHipY - impactDip + rf.hipOffsetY * (0.75 + 0.25 * moveIntensity),
+            runBlend
+          );
+          tTorsoRotX = THREE.MathUtils.lerp(tTorsoRotX, rf.torsoRotX + impactDip * 0.65, runBlend);
+          tTorsoRotY = THREE.MathUtils.lerp(tTorsoRotY, rf.torsoRotY, runBlend);
+          tTorsoRotZ = THREE.MathUtils.lerp(tTorsoRotZ, rf.torsoRotZ, runBlend);
+          tHeadRotX = THREE.MathUtils.lerp(tHeadRotX, rf.headRotX, runBlend);
+          tHeadRotY = THREE.MathUtils.lerp(tHeadRotY, rf.headRotY, runBlend);
+          if (isRakshasa) {
+            tLeftArm = THREE.MathUtils.lerp(tLeftArm, rf.leftArmX * 0.9, runBlend);
+            tLeftElbow = THREE.MathUtils.lerp(tLeftElbow, rf.leftElbowX * 0.85, runBlend);
+            tRightArm = THREE.MathUtils.lerp(tRightArm, -0.45 + rf.rightArmX * 0.48, runBlend);
+          } else if (!isAiming) {
+            tLeftArm = THREE.MathUtils.lerp(tLeftArm, rf.leftArmX, runBlend);
+            tRightArm = THREE.MathUtils.lerp(tRightArm, rf.rightArmX, runBlend);
+            tLeftArmZ = THREE.MathUtils.lerp(tLeftArmZ, rf.leftArmZ - armSplay * 0.4, runBlend);
+            tRightArmZ = THREE.MathUtils.lerp(tRightArmZ, rf.rightArmZ + armSplay * 0.4, runBlend);
+            tLeftElbow = THREE.MathUtils.lerp(tLeftElbow, rf.leftElbowX, runBlend);
+            tRightElbow = THREE.MathUtils.lerp(tRightElbow, rf.rightElbowX, runBlend);
+          }
+          tPleatRotX = THREE.MathUtils.lerp(
+            tPleatRotX,
+            -0.065 - Math.max(Math.abs(rf.leftLegX), Math.abs(rf.rightLegX)) * 0.22,
+            runBlend
+          );
+        }
+      }
     } else {
       // Natural idle stance with subtle ribcage breathing, gentle weight shift & poised arms
       const breath = Math.sin(elapsed * 2.0);
@@ -14541,15 +15126,15 @@ export class RamayanaWorldEngine {
 
     const pose = rig === this.ramRig ? this.ramPose : poseState;
     if (pose) {
-      const lam = isGrounded ? 18 : 12;
+      const lam = isGrounded ? (sprint ? 15 : 13.5) : 9.5;
       pose.leftHip = THREE.MathUtils.damp(pose.leftHip, tLeftHip, lam, dt);
       pose.rightHip = THREE.MathUtils.damp(pose.rightHip, tRightHip, lam, dt);
       pose.leftKnee = THREE.MathUtils.damp(pose.leftKnee, tLeftKnee, lam, dt);
       pose.rightKnee = THREE.MathUtils.damp(pose.rightKnee, tRightKnee, lam, dt);
       pose.leftAnkle = THREE.MathUtils.damp(pose.leftAnkle, tLeftAnkle, lam, dt);
       pose.rightAnkle = THREE.MathUtils.damp(pose.rightAnkle, tRightAnkle, lam, dt);
-      pose.leftLegZ = THREE.MathUtils.damp(pose.leftLegZ, 0, lam, dt);
-      pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, 0, lam, dt);
+      pose.leftLegZ = THREE.MathUtils.damp(pose.leftLegZ, tLeftLegZ, lam, dt);
+      pose.rightLegZ = THREE.MathUtils.damp(pose.rightLegZ, tRightLegZ, lam, dt);
       pose.leftArm = THREE.MathUtils.damp(pose.leftArm, tLeftArm, lam, dt);
       pose.rightArm = THREE.MathUtils.damp(pose.rightArm, tRightArm, lam, dt);
       pose.leftArmZ = THREE.MathUtils.damp(pose.leftArmZ, tLeftArmZ, lam, dt);
@@ -14577,10 +15162,14 @@ export class RamayanaWorldEngine {
       rig.rightLeg.position.y = pose.hipY;
       rig.torso.position.y = pose.hipY;
       rig.torso.rotation.set(pose.torsoRotX, pose.torsoRotY, pose.torsoRotZ);
+      if (rig.headGroup) {
+        rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, tHeadRotX, 12, dt);
+        rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, tHeadRotY, 12, dt);
+      }
       if (rig.centerPleat) rig.centerPleat.rotation.x = pose.pleatRotX;
     } else {
-      rig.leftLeg.rotation.set(tLeftHip, 0, 0);
-      rig.rightLeg.rotation.set(tRightHip, 0, 0);
+      rig.leftLeg.rotation.set(tLeftHip, 0, tLeftLegZ);
+      rig.rightLeg.rotation.set(tRightHip, 0, tRightLegZ);
       rig.leftKnee.rotation.x = tLeftKnee;
       rig.rightKnee.rotation.x = tRightKnee;
       rig.leftAnkle.rotation.x = tLeftAnkle;
@@ -14593,6 +15182,10 @@ export class RamayanaWorldEngine {
       rig.rightLeg.position.y = tHipY;
       rig.torso.position.y = tHipY;
       rig.torso.rotation.set(tTorsoRotX, tTorsoRotY, tTorsoRotZ);
+      if (rig.headGroup) {
+        rig.headGroup.rotation.x = tHeadRotX;
+        rig.headGroup.rotation.y = tHeadRotY;
+      }
       if (rig.centerPleat) rig.centerPleat.rotation.x = tPleatRotX;
     }
   }
@@ -15534,10 +16127,10 @@ export class RamayanaWorldEngine {
             : activeProfile.flySpeed
           : swimming
           ? canSprint
-            ? 8.8 * boostMult
-            : 5.8
+            ? 7.2 * boostMult
+            : 4.4
           : this.stealthActive
-          ? 6.0
+          ? 3.0
           : canSprint
           ? activeProfile.sprintSpeed * boostMult
           : activeProfile.walkSpeed;
@@ -15590,12 +16183,12 @@ export class RamayanaWorldEngine {
         this.playerYaw += diff * Math.min(1, (is360Orbit ? 12 : 20) * dt);
 
         const strideLength = swimming
-          ? 2.25
+          ? 4.2
           : this.stealthActive
-          ? 1.52
-          : !this.stealthActive && this.input.sprint && resolvedDist / Math.max(0.001, dt) > 10
-          ? 2.32
-          : 1.76;
+          ? 1.85
+          : !this.stealthActive && this.input.sprint && resolvedDist / Math.max(0.001, dt) > 7.5
+          ? 3.85
+          : 2.45;
         this.walkPhase += (resolvedDist / strideLength) * Math.PI * 2;
       } else if (!this.cameraSystem.isSecondPerson() || isDrawingBow) {
         // Keep body oriented with first-person gaze (or when drawing bow in 360° mode)
@@ -15605,7 +16198,7 @@ export class RamayanaWorldEngine {
         this.playerYaw += diff * Math.min(1, 20 * dt);
       }
       this.lastResolvedMoveSpeed = resolvedDist / Math.max(0.001, dt);
-      const effectiveMoveIntensity = THREE.MathUtils.clamp(this.lastResolvedMoveSpeed / 4.5, 0, 1);
+      const effectiveMoveIntensity = THREE.MathUtils.clamp(this.lastResolvedMoveSpeed / 5.4, 0, 1);
 
       const groundY = this.surfaceHeightAt(this.playerX, this.playerZ);
       const postWaterSurf = waterSurfaceAt(this.playerX, this.playerZ);
@@ -15779,6 +16372,61 @@ export class RamayanaWorldEngine {
             stealthLean
           );
         }
+
+        // Dynamic bare-handed punch strike & Thor-like outstretched arm catch overlays
+        if (this.punchAnimTimer > 0) {
+          this.punchAnimTimer = Math.max(0, this.punchAnimTimer - dt);
+          const pCurve = Math.sin((this.punchAnimTimer / 0.25) * Math.PI);
+          if (this.punchHand === 1) {
+            this.ramRig.rightArm.rotation.x = THREE.MathUtils.lerp(
+              this.ramRig.rightArm.rotation.x,
+              -1.52,
+              pCurve
+            );
+            this.ramRig.rightElbow.rotation.x = THREE.MathUtils.lerp(
+              this.ramRig.rightElbow.rotation.x,
+              -0.08,
+              pCurve
+            );
+            this.ramRig.torso.rotation.y += 0.28 * pCurve;
+          } else {
+            this.ramRig.leftArm.rotation.x = THREE.MathUtils.lerp(
+              this.ramRig.leftArm.rotation.x,
+              -1.52,
+              pCurve
+            );
+            this.ramRig.leftElbow.rotation.x = THREE.MathUtils.lerp(
+              this.ramRig.leftElbow.rotation.x,
+              -0.08,
+              pCurve
+            );
+            this.ramRig.torso.rotation.y -= 0.28 * pCurve;
+          }
+        }
+        if (
+          this.activeHeroId === 'HANUMAN' &&
+          (this.hanumanGadaState === 'RETURNING' || this.gadaCatchPulseTimer > 0)
+        ) {
+          if (this.gadaCatchPulseTimer > 0) {
+            this.gadaCatchPulseTimer = Math.max(0, this.gadaCatchPulseTimer - dt);
+          }
+          const reach = this.hanumanGadaState === 'RETURNING' ? 0.92 : this.gadaCatchPulseTimer / 0.42;
+          this.ramRig.rightArm.rotation.x = THREE.MathUtils.lerp(
+            this.ramRig.rightArm.rotation.x,
+            -1.95,
+            reach
+          );
+          this.ramRig.rightArm.rotation.z = THREE.MathUtils.lerp(
+            this.ramRig.rightArm.rotation.z,
+            0.22,
+            reach
+          );
+          this.ramRig.rightElbow.rotation.x = THREE.MathUtils.lerp(
+            this.ramRig.rightElbow.rotation.x,
+            -0.18,
+            reach
+          );
+        }
       }
     }
 
@@ -15810,6 +16458,8 @@ export class RamayanaWorldEngine {
 
     // 4. Sharnga Dhanush Bow, Sudarshan Chakra & Divyastra Shoot + Brahmastra Summon Sequence
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.punchCooldown = Math.max(0, this.punchCooldown - dt);
+    this.updateFlyingHanumanGada(dt, elapsed);
     this.bowDrawHoldTimer = Math.max(0, this.bowDrawHoldTimer - dt);
     this.chakraCooldown = Math.max(0, this.chakraCooldown - dt);
     this.prana = Math.min(
@@ -16089,12 +16739,16 @@ export class RamayanaWorldEngine {
     }
 
     if (!summonLocked && this.input.fireHeld) {
-      this.bowDrawHoldTimer = 0.42;
-      if (this.fireCooldown <= 0) {
-        this.fireCooldown = 0.28;
-        this.fireArrow(false, null);
-        if (this.stealthActive) {
-          this.setStealthMode(false);
+      if (this.isUnarmed) {
+        this.triggerUnarmedPunch();
+      } else {
+        this.bowDrawHoldTimer = 0.42;
+        if (this.fireCooldown <= 0) {
+          this.fireCooldown = 0.28;
+          this.fireArrow(false, null);
+          if (this.stealthActive) {
+            this.setStealthMode(false);
+          }
         }
       }
     }
@@ -16263,6 +16917,7 @@ export class RamayanaWorldEngine {
       this.brahmaSummonPhase === 'CYCLONE_SKY' ||
       this.brahmaSummonPhase === 'LIGHTNING_STRIKE';
     const showDrawnBow =
+      !this.isUnarmed &&
       !emptyHandsSummon &&
       this.equippedTrainingWeapon === null &&
       (this.input.fireHeld || this.bowDrawHoldTimer > 0 || this.brahmaSummonPhase === 'AIM_READY' || this.brahmaSummonPhase === 'LOTUS_APPEAR');
@@ -20398,6 +21053,8 @@ export class RamayanaWorldEngine {
       bazaarInventory: { ...this.bazaarInventory },
       nearBazaarShopId: this.nearBazaarShop ? this.nearBazaarShop.id : null,
       nearBazaarShopTitle: this.nearBazaarShop ? this.nearBazaarShop.title : null,
+      isUnarmed: this.isUnarmed,
+      hanumanGadaState: this.hanumanGadaState,
     });
   }
 

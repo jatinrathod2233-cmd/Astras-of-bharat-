@@ -21,7 +21,6 @@ export const CORE_TERRAIN_RECT = {
 };
 
 const CORE_TUCK_DEPTH = 5.2;
-const CORE_BLEND_MARGIN = 48.0;
 
 /**
  * Builds a vertical downward skirt around all 4 border loops of a displaced
@@ -212,12 +211,20 @@ function sampleInfiniteHeight(wx: number, wz: number, isOuterRing: boolean): num
     }
   }
 
-  // Tuck smoothly underneath the high-detail static Core terrain rectangle (zero Z-fighting & zero coarse poke)
-  if (outsideDist < CORE_BLEND_MARGIN) {
-    const tuckAmt = 1 - smoothstep(-CORE_BLEND_MARGIN * 0.45, CORE_BLEND_MARGIN * 0.3, outsideDist);
-    y -= (isOuterRing ? CORE_TUCK_DEPTH + 10.0 : CORE_TUCK_DEPTH + 1.5) * tuckAmt;
-    if (outsideDist < -2) {
-      y -= isOuterRing ? 14.0 : 12.0;
+  // Overlap seamlessly and flush underneath all 4 edges of the high-detail static Core terrain rectangle
+  // (eliminates the long rectangular seam trench/hole along Z = 460 beside/beneath the 2 km floating island!)
+  if (outsideDist < 18) {
+    if (isOuterRing) {
+      const tuckAmt = 1 - smoothstep(-60, 18, outsideDist);
+      y -= (CORE_TUCK_DEPTH + 10.0) * tuckAmt;
+      if (outsideDist < -55) y -= 14.0;
+    } else if (outsideDist >= -78) {
+      // Flush overlap just 0.16m beneath Core -> zero Z-fighting AND zero sky-through seam cracks/trenches
+      y -= 0.16;
+    } else {
+      // Only tuck deeper well inside Core interior where high-detail terrain fully covers
+      const innerTuck = smoothstep(-78, -110, outsideDist);
+      y -= 0.16 + innerTuck * 5.2;
     }
   } else if (shMask > 0.01) {
     // Tuck streaming tiles cleanly beneath the dedicated high-resolution Southern Himalaya mesh
@@ -330,7 +337,8 @@ export function buildInfiniteTerrainStreamer(
     const rawIdx = geo.getIndex();
     if (rawIdx) {
       const kept: number[] = [];
-      const pad = isOuterRing ? 20 : 2;
+      // Keep midRing triangles overlapping 95m underneath ALL 4 Core edges to guarantee zero border gaps/holes
+      const pad = isOuterRing ? 40 : 95;
       const inCoreInterior = (vi: number) => {
         const vx = centerX + pos.getX(vi);
         const vz = centerZ + pos.getZ(vi);
