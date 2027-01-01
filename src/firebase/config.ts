@@ -16,7 +16,8 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        // Force HTTP long-polling so iframe/mobile proxies don't stall on WebChannel for 10s
+        experimentalForceLongPolling: true,
         experimentalLongPollingOptions: {
           timeoutSeconds: 20,
         },
@@ -132,18 +133,8 @@ export async function testConnection(): Promise<boolean> {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
-    void testConnection();
+    if (auth.currentUser) {
+      void testConnection();
+    }
   });
-
-  const runInitialCheck = () => {
-    if (document.visibilityState === 'hidden') return;
-    void testConnection();
-  };
-
-  // Defer startup probe slightly so initial 3D WebGL shader compilation doesn't stall the 10s backend check.
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(() => window.setTimeout(runInitialCheck, 1500), { timeout: 4000 });
-  } else {
-    window.setTimeout(runInitialCheck, 2000);
-  }
 }

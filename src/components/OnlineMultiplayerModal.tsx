@@ -22,6 +22,7 @@ import {
   sanitizeLanName,
 } from '../shared/lanMultiplayer';
 import type { LanLocalProfile } from './LanMultiplayerModal';
+import { testConnection } from '../firebase/config';
 
 interface OnlineMultiplayerModalProps {
   onlineClient: OnlineMultiplayerClient;
@@ -49,6 +50,10 @@ export const OnlineMultiplayerModal: React.FC<OnlineMultiplayerModalProps> = ({
   const [roomName, setRoomName] = useState('Ayodhya Online');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    void testConnection();
+  }, []);
 
   useEffect(() => {
     if (session.signedIn && !session.active) {

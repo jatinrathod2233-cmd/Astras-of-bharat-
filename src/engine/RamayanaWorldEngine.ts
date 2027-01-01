@@ -260,6 +260,18 @@ import {
   type BanyanAndPrimatesSystem,
 } from './banyanAndPrimates';
 import {
+  buildColossalBanyans25System,
+  type ColossalBanyans25System,
+} from './colossalBanyans25';
+import {
+  buildFastUrbanTrees30System,
+  type FastUrbanTrees30System,
+} from './fastUrbanTrees30';
+import {
+  buildDemonDeadTrees19System,
+  type DemonDeadTrees19System,
+} from './demonDeadTrees19';
+import {
   buildSkyWaterfallIslandsSystem,
   type SkyWaterfallIslandsSystem,
 } from './skyWaterfallIslands';
@@ -1293,6 +1305,9 @@ export class RamayanaWorldEngine {
   private mountainFlora: MountainFloraSystem | null = null;
   private wildlifeSystem: WildlifeSystem | null = null;
   private banyanSystem: BanyanAndPrimatesSystem | null = null;
+  private colossalBanyans25: ColossalBanyans25System | null = null;
+  private fastUrbanTrees30: FastUrbanTrees30System | null = null;
+  private demonDeadTrees19: DemonDeadTrees19System | null = null;
   private skyWaterfallIslands: SkyWaterfallIslandsSystem | null = null;
   private southHimalaya: SouthHimalayaSystem | null = null;
   private southStormFactor = 0;
@@ -5697,6 +5712,36 @@ export class RamayanaWorldEngine {
     for (let i = 0; i < this.banyanSystem.circleColliders.length; i++) {
       this.circleColliders.push(this.banyanSystem.circleColliders[i]);
     }
+
+    // 25 colossal Maha-Vat (3× giant Banyan) trees using uploaded ficus branch cutouts & 4K bark maps
+    this.colossalBanyans25 = buildColossalBanyans25System(
+      textures,
+      this.hardwareEnvelope.isMobile || this.qualityManager.getProfile().particleScale < 0.75,
+      this.isSoftwareGl,
+      Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
+    );
+    this.scene.add(this.colossalBanyans25.group);
+    for (let i = 0; i < this.colossalBanyans25.circleColliders.length; i++) {
+      this.circleColliders.push(this.colossalBanyans25.circleColliders[i]);
+    }
+
+    // 30 instanced fast_urban_tree.glb trees across Adivasi (10), Tapovan (10), and Ayodhya jungles (10)
+    this.fastUrbanTrees30 = buildFastUrbanTrees30System(
+      this.hardwareEnvelope.isMobile || this.qualityManager.getProfile().particleScale < 0.75,
+      this.isSoftwareGl,
+      Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap),
+      this.circleColliders
+    );
+    this.scene.add(this.fastUrbanTrees30.group);
+
+    // 19 instanced dead trees (treeaob.glb) across Demon Village ash grounds (strictly clear of all volcanoes)
+    this.demonDeadTrees19 = buildDemonDeadTrees19System(
+      this.hardwareEnvelope.isMobile || this.qualityManager.getProfile().particleScale < 0.75,
+      this.isSoftwareGl,
+      Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap),
+      this.circleColliders
+    );
+    this.scene.add(this.demonDeadTrees19.group);
 
     // 11 scenic floating sky islands with tall cascading waterfalls plunging into the valley below
     this.skyWaterfallIslands = buildSkyWaterfallIslandsSystem(
@@ -20919,6 +20964,12 @@ export class RamayanaWorldEngine {
       tex.dispose();
     }
     this.customGroundTextures.length = 0;
+    this.colossalBanyans25?.dispose();
+    this.colossalBanyans25 = null;
+    this.fastUrbanTrees30?.dispose();
+    this.fastUrbanTrees30 = null;
+    this.demonDeadTrees19?.dispose();
+    this.demonDeadTrees19 = null;
     this.windLeaves?.dispose();
     this.windLeaves = null;
     try {
