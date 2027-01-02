@@ -169,6 +169,16 @@ import {
   type NpcKinematicsMetrics,
 } from './npcAnatomy';
 import {
+  loadAndAutoRigCharacterGlb,
+  setKankalVisibility,
+  type AutoRiggedHeroResult,
+  type HumanoidLandmarks,
+} from './autoCharacterRigger';
+import {
+  createHanumanV1Rig,
+  syncHanumanV1Animation,
+} from './hanumanGltfRig';
+import {
   appendTerrainEdgeSkirts,
   buildInfiniteTerrainStreamer,
   type InfiniteTerrainStreamer,
@@ -283,10 +293,6 @@ import {
   sampleHeroRunFbxPose,
   type RunForwardPoseSample,
 } from './heroRunFbxRetarget';
-import {
-  createHanumanWarriorRig,
-  preloadHanumanWarriorTextures,
-} from './hanumanWarriorRig';
 import {
   buildSkyWaterfallIslandsSystem,
   type SkyWaterfallIslandsSystem,
@@ -1106,7 +1112,6 @@ export class RamayanaWorldEngine {
   private sabhaBounceLight: THREE.RectAreaLight | null = null;
   private palaceBounceLight: THREE.RectAreaLight | null = null;
   private isSoftwareGl: boolean;
-  private shivlingWaterUniforms: { uTime: { value: number } } | null = null;
   private lampHaloPoints: THREE.Points | null = null;
   private lampHaloUniforms: { uOpacity: { value: number } } | null = null;
   private starCountMax = 2400;
@@ -1308,6 +1313,11 @@ export class RamayanaWorldEngine {
   private mountedSeatIndex: LanVehicleSeatIndex | null = null;
   private activeHeroId: PlayableHeroId = 'RAM';
   private heroRigs = new Map<PlayableHeroId, CharacterRig>();
+  private customHeroEntry: {
+    result: AutoRiggedHeroResult;
+    flipFacing: boolean;
+    showSkeleton: boolean;
+  } | null = null;
   private isFlying = false;
   private heroAbilityCooldown = 0;
   private heroAbilityMaxCooldown = HERO_PROFILES.RAM.specialCooldownSec;
@@ -2657,11 +2667,11 @@ export class RamayanaWorldEngine {
       this.heroRigs.clear();
       const showBodyParts = this.cameraSystem.isSecondPerson();
       const heroMaxAniso = Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap);
-      void preloadHanumanWarriorTextures(heroMaxAniso);
+      // Avoid downloading 15MB fallback warrior textures during startup since hanumanv1.glb replaces it.
       for (const hId of PLAYABLE_HERO_ORDER) {
         const hRig =
           hId === 'HANUMAN'
-            ? createHanumanWarriorRig(this.textures, heroMaxAniso)
+            ? createHanumanV1Rig(this.textures, heroMaxAniso)
             : createHeroModel(hId, this.textures);
         if (hRig.headGroup) hRig.headGroup.visible = showBodyParts;
         if (hRig.backBowGroup) hRig.backBowGroup.visible = showBodyParts;
@@ -4337,7 +4347,6 @@ export class RamayanaWorldEngine {
       sfGeo.rotateX(-Math.PI / 2);
       const sfPos = sfGeo.attributes.position as THREE.BufferAttribute;
       const sfUv = sfGeo.attributes.uv as THREE.BufferAttribute;
-      const sfNorm = sfGeo.attributes.normal as THREE.BufferAttribute;
       const sfColors = new Float32Array(sfPos.count * 3);
       const sfBaked = new Float32Array(sfPos.count * 2);
       for (let i = 0; i < sfPos.count; i++) {
@@ -4346,15 +4355,20 @@ export class RamayanaWorldEngine {
         const wy = groundHeightAt(wx, wz, true) - 0.1;
         sfPos.setY(i, wy);
         sfUv.setXY(i, wx / 240, -wz / 240);
-        sfNorm.setXYZ(i, 0, 1, 0);
         const meadowShift = (Math.sin(wx * 0.009) * Math.cos(wz * 0.011) * 0.5 + 0.5) * 0.24;
         cTmp.copy(cGrass).lerp(cDrySteppe, meadowShift);
+        const dBlend = getDemonZoneBlend(wx, wz);
+        if (dBlend > 0.01) {
+          const charPat = Math.sin(wx * 0.17) * Math.cos(wz * 0.19);
+          cTmp.lerp(charPat > 0.2 ? cVulcanChar : cVulcanAsh, dBlend);
+        }
         sfColors[i * 3] = cTmp.r;
         sfColors[i * 3 + 1] = cTmp.g;
         sfColors[i * 3 + 2] = cTmp.b;
         sfBaked[i * 2] = 0.98;
         sfBaked[i * 2 + 1] = 1.0;
       }
+      sfGeo.computeVertexNormals();
       sfGeo.setAttribute('color', new THREE.BufferAttribute(sfColors, 3));
       sfGeo.setAttribute('aBakedLight', new THREE.BufferAttribute(sfBaked, 2));
       sfGeo.computeBoundingBox();
@@ -4493,11 +4507,18 @@ export class RamayanaWorldEngine {
     addRoad(7.2, 36, -36, -80); // Hathi-Shala Spur: Z -98 .. -62
     addRoad(6.8, 42, 18, -83);  // Servant Quarters Spur: Z -104 .. -62
 
-    // Colossal Central Monumental Statue of Lord Mahadev with Black Shivling Base at (0, 0)
-    const mahadev = createMahadevStatueModel(textures, 0, 0);
-    this.shivlingWaterUniforms = mahadev.waterUniforms;
+    // Center Chowk New Shivling Monument (loaded from /models/shivling/scene.gltf)
+    let mahadevLod: THREE.LOD | null = null;
+    const mahadev = createMahadevStatueModel(textures, 0, 0, () => {
+      if (!mahadevLod) return;
+      mahadevLod.update(this.camera);
+      this.occlusionManager.registerFromObject(mahadevLod, {
+        alwaysKeepWithinDist: 75,
+        onVisible: () => mahadevLod?.update(this.camera),
+      });
+    });
     const mahadevBaseY = groundHeightAt(0, 0);
-    const mahadevLod = this.trackScaledLod(
+    mahadevLod = this.trackScaledLod(
       wrapMahadevWithLod(mahadev.group, 0, 0, this.lodCache!)
     );
     mahadevLod.autoUpdate = false;
@@ -4505,15 +4526,15 @@ export class RamayanaWorldEngine {
     this.lockStaticHierarchy(mahadevLod);
     this.occlusionManager.registerFromObject(mahadevLod, {
       alwaysKeepWithinDist: 75,
-      onVisible: () => mahadevLod.update(this.camera),
+      onVisible: () => mahadevLod?.update(this.camera),
     });
     this.occlusionManager.registerSolidOccluder({
-      minX: -2.6,
+      minX: -2.4,
       minY: mahadevBaseY,
-      minZ: -2.6,
-      maxX: 2.6,
-      maxY: mahadevBaseY + 2.6,
-      maxZ: 2.6,
+      minZ: -2.4,
+      maxX: 2.4,
+      maxY: mahadevBaseY + 3.6,
+      maxZ: 2.4,
     });
     this.circleColliders.push({
       x: 0,
@@ -5882,10 +5903,11 @@ export class RamayanaWorldEngine {
     );
     this.scene.add(this.demonDeadTrees19.group);
 
-    // Preload animationAOB/Swimming.fbx once in background for all heroes & swimming NPCs
-    void preloadSwimmingFbxAnimation();
-    // Preload animationAOB/hero Run Forward.fbx once in background for all heroes, NPCs & Viradha
-    void preloadHeroRunFbxAnimation();
+    // Defer heavy background FBX preloads (~39 MB combined) so hero, Shivling & Banyan leaves load first
+    window.setTimeout(() => {
+      void preloadSwimmingFbxAnimation();
+      void preloadHeroRunFbxAnimation();
+    }, 4500);
 
     // 11 scenic floating sky islands with tall cascading waterfalls plunging into the valley below
     this.skyWaterfallIslands = buildSkyWaterfallIslandsSystem(
@@ -9040,7 +9062,20 @@ export class RamayanaWorldEngine {
     const profile = HERO_PROFILES[targetId];
     this.lanLocalHeroId = targetId;
 
+    if (this.customHeroEntry) {
+      this.customHeroEntry.result.rig.root.visible = false;
+    }
+
     if (targetId === this.activeHeroId) {
+      const restoreRig = this.heroRigs.get(targetId);
+      if (restoreRig) {
+        restoreRig.root.position.set(this.playerX, this.playerY, this.playerZ);
+        restoreRig.root.rotation.order = 'YXZ';
+        restoreRig.root.rotation.set(0, this.playerYaw, 0);
+        restoreRig.root.visible = true;
+        this.ramRig = restoreRig;
+        this.syncRigVisibilityForPerspective(this.input.fireHeld || this.bowDrawHoldTimer > 0);
+      }
       this.emitHud();
       return;
     }
@@ -9106,6 +9141,89 @@ export class RamayanaWorldEngine {
       soundEngine.playMissionChime();
     }
     this.emitHud();
+  }
+
+  public async applyCustomAutoRiggedHero(
+    source: string | File | ArrayBuffer,
+    name: string,
+    options: { flipFacing?: boolean; showSkeleton?: boolean } = {}
+  ): Promise<HumanoidLandmarks> {
+    const flipFacing = options.flipFacing ?? false;
+    const showSkeleton = options.showSkeleton ?? false;
+
+    const result = await loadAndAutoRigCharacterGlb(source, name, {
+      targetHeight: 1.82,
+      flipFacing,
+      showSkeleton,
+    });
+
+    // Cleanly remove any previous custom hero
+    if (this.customHeroEntry) {
+      this.scene.remove(this.customHeroEntry.result.rig.root);
+      this.customHeroEntry.result.dispose();
+      this.customHeroEntry = null;
+    }
+
+    // Hide all built-in deity rigs and mount our auto-rigged character as the live player rig
+    this.heroRigs.forEach((rig) => {
+      rig.root.visible = false;
+    });
+
+    result.rig.root.position.set(this.playerX, this.playerY, this.playerZ);
+    result.rig.root.rotation.order = 'YXZ';
+    result.rig.root.rotation.set(0, this.playerYaw, 0);
+    result.rig.root.visible = true;
+    this.scene.add(result.rig.root);
+
+    this.customHeroEntry = { result, flipFacing, showSkeleton };
+    this.ramRig = result.rig;
+    this.syncRigVisibilityForPerspective(this.input.fireHeld || this.bowDrawHoldTimer > 0);
+
+    if (this.worldReady) {
+      this.spawnBlast(this.playerX, this.playerY + 1.0, this.playerZ, 0x38bdf8);
+      soundEngine.playMissionChime();
+    }
+    this.emitHud();
+    return result.landmarks;
+  }
+
+  public setCustomHeroSkeletonVisible(visible: boolean): void {
+    if (!this.customHeroEntry) return;
+    this.customHeroEntry.showSkeleton = visible;
+    setKankalVisibility(this.customHeroEntry.result, visible);
+  }
+
+  public clearCustomAutoRiggedHero(): void {
+    if (!this.customHeroEntry) return;
+    this.scene.remove(this.customHeroEntry.result.rig.root);
+    this.customHeroEntry.result.dispose();
+    this.customHeroEntry = null;
+
+    const defaultRig = this.heroRigs.get(this.activeHeroId);
+    if (defaultRig) {
+      defaultRig.root.position.set(this.playerX, this.playerY, this.playerZ);
+      defaultRig.root.rotation.order = 'YXZ';
+      defaultRig.root.rotation.set(0, this.playerYaw, 0);
+      defaultRig.root.visible = true;
+      this.ramRig = defaultRig;
+      this.syncRigVisibilityForPerspective(this.input.fireHeld || this.bowDrawHoldTimer > 0);
+    }
+    this.emitHud();
+  }
+
+  public getCustomHeroStatus(): {
+    active: boolean;
+    name: string;
+    showSkeleton: boolean;
+    flipFacing: boolean;
+  } | null {
+    if (!this.customHeroEntry) return null;
+    return {
+      active: true,
+      name: this.customHeroEntry.result.name,
+      showSkeleton: this.customHeroEntry.showSkeleton,
+      flipFacing: this.customHeroEntry.flipFacing,
+    };
   }
 
   public setMultiplayerClient(
@@ -9889,7 +10007,7 @@ export class RamayanaWorldEngine {
     if (!rp) {
       const rig =
         normalizeHeroId(st.heroId) === 'HANUMAN'
-          ? createHanumanWarriorRig(
+          ? createHanumanV1Rig(
               this.textures,
               Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
             )
@@ -9965,7 +10083,7 @@ export class RamayanaWorldEngine {
         const oldRig = rp.rig;
         const nextRig =
           normalizeHeroId(st.heroId) === 'HANUMAN'
-            ? createHanumanWarriorRig(
+            ? createHanumanV1Rig(
                 this.textures,
                 Math.min(this.maxAnisotropy, this.qualityManager.getProfile().anisotropyCap)
               )
@@ -11224,7 +11342,7 @@ export class RamayanaWorldEngine {
         rig.meleeWeaponGroup.position.set(0.05, 0.36, -0.19);
         rig.meleeWeaponGroup.rotation.set(0.24, 0.0, 2.38);
         rig.meleeWeaponGroup.scale.copy(st.origScale).multiplyScalar(0.95);
-        rig.meleeWeaponGroup.visible = this.cameraSystem.isSecondPerson();
+        rig.meleeWeaponGroup.visible = !this.isUnarmed && this.cameraSystem.isSecondPerson();
       }
 
       // 2. Equip the picked-up training weapon cleanly in the hero's RIGHT HAND!
@@ -11239,8 +11357,9 @@ export class RamayanaWorldEngine {
         rig.rightElbow.add(wMesh);
         st.handMesh = wMesh;
         st.handWeaponId = activeId;
-      } else {
-        st.handMesh.visible = true;
+      }
+      if (st.handMesh) {
+        st.handMesh.visible = !this.isUnarmed;
       }
     } else {
       // Restore hero's MAIN weapon back from their back into their RIGHT HAND!
@@ -11254,7 +11373,7 @@ export class RamayanaWorldEngine {
         rig.meleeWeaponGroup.position.copy(st.origPos);
         rig.meleeWeaponGroup.rotation.copy(st.origRot);
         rig.meleeWeaponGroup.scale.copy(st.origScale);
-        rig.meleeWeaponGroup.visible = true;
+        rig.meleeWeaponGroup.visible = !this.isUnarmed;
       }
     }
   }
@@ -11271,6 +11390,9 @@ export class RamayanaWorldEngine {
     const wasOwned = this.ownedTrainingWeapons.has(near.id);
     this.ownedTrainingWeapons.add(near.id);
     this.equippedTrainingWeapon = near.id;
+    if (this.activeHeroId !== 'HANUMAN' || this.hanumanGadaState === 'HAND') {
+      this.isUnarmed = false;
+    }
     this.applyTrainingWeaponToRig(this.ramRig);
     this.syncRigVisibilityForPerspective(
       this.input.fireHeld || this.bowDrawHoldTimer > 0
@@ -11300,6 +11422,9 @@ export class RamayanaWorldEngine {
   public selectTrainingWeapon(id: TrainingWeaponId | null): void {
     if (id !== null && !this.ownedTrainingWeapons.has(id)) return;
     this.equippedTrainingWeapon = id;
+    if (this.activeHeroId !== 'HANUMAN' || this.hanumanGadaState === 'HAND') {
+      this.isUnarmed = false;
+    }
     this.applyTrainingWeaponToRig(this.ramRig);
     this.syncRigVisibilityForPerspective(
       this.input.fireHeld || this.bowDrawHoldTimer > 0
@@ -11377,7 +11502,9 @@ export class RamayanaWorldEngine {
   }
 
   private getHanumanPalaceGadaPos(out: THREE.Vector3): THREE.Vector3 {
-    out.set(CASTLE_SPEC.centerX, HANUMAN_ISLAND_SPEC.deckY + 12.5, CASTLE_SPEC.centerZ);
+    // Hover majestically in front of the open 20m x 18m golden western archway of Hanuman Garh
+    // so the Gada never clips inside the solid sandstone roof slab and gleams along the Rajpath
+    out.set(CASTLE_SPEC.westWallX - 10, HANUMAN_ISLAND_SPEC.deckY + 11.5, CASTLE_SPEC.centerZ);
     return out;
   }
 
@@ -11432,6 +11559,15 @@ export class RamayanaWorldEngine {
   }
 
   public toggleUnarmedPunchMode(): void {
+    if (
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.seatedOnThrone ||
+      this.ascensionActive
+    ) {
+      return;
+    }
+    this.playerSitting = false;
     if (!this.isUnarmed) {
       this.isUnarmed = true;
       if (this.activeHeroId === 'HANUMAN' && this.hanumanGadaState === 'HAND') {
@@ -11463,7 +11599,16 @@ export class RamayanaWorldEngine {
   }
 
   public triggerUnarmedPunch(): void {
-    if (this.punchCooldown > 0) return;
+    if (
+      this.punchCooldown > 0 ||
+      this.mountedChariotIndex !== null ||
+      this.mountedAnimalIndex !== null ||
+      this.seatedOnThrone ||
+      this.ascensionActive
+    ) {
+      return;
+    }
+    this.playerSitting = false;
     this.punchCooldown = 0.26;
     this.punchAnimTimer = 0.25;
     this.punchHand = this.punchHand === 1 ? -1 : 1;
@@ -11514,7 +11659,16 @@ export class RamayanaWorldEngine {
         hitAny = true;
       }
     }
-    if (hitAny) {
+    const hitViradha =
+      this.rishiViradha?.tryWeaponOrAstraHitAt(
+        fistX,
+        fistY,
+        fistZ,
+        punchDmg,
+        false,
+        this.buildViradhaCallbacks()
+      ) ?? false;
+    if (hitAny || hitViradha) {
       this.cameraShakeAmount = Math.max(this.cameraShakeAmount, isHanuman ? 0.36 : 0.18);
       this.spawnBlast(fistX, fistY, fistZ, isHanuman ? 0xff9f2e : 0xfde68a);
     }
@@ -11590,6 +11744,14 @@ export class RamayanaWorldEngine {
           soundEngine.playHeavyPunchImpact(1.2);
         }
       }
+      this.rishiViradha?.tryWeaponOrAstraHitAt(
+        this.flyingGadaPos.x,
+        this.flyingGadaPos.y,
+        this.flyingGadaPos.z,
+        240,
+        true,
+        this.buildViradhaCallbacks()
+      );
     }
 
     if (tRaw >= 1) {
@@ -11597,18 +11759,20 @@ export class RamayanaWorldEngine {
         this.hanumanGadaState = 'AT_PALACE';
         this.emitHud();
       } else {
-        // CATCH! Heavy Mjolnir grip slam into Hanuman's hand
+        // CATCH! Heavy Mjolnir grip slam into Hanuman's hand without clobbering another active hero's state
         this.hanumanGadaState = 'HAND';
-        this.isUnarmed = false;
-        this.gadaCatchPulseTimer = 0.42;
         gada.visible = false;
-        this.applyTrainingWeaponToRig(this.ramRig);
-        this.syncRigVisibilityForPerspective(false);
-        this.spawnBlast(target.x, target.y, target.z, 0xffb838);
-        soundEngine.playGadaHeavySlam();
-        soundEngine.playThunderClap(0.7);
-        this.cameraShakeAmount = Math.max(this.cameraShakeAmount, 0.58);
-        this.showMountNotice('Vajra Gada caught!');
+        if (this.activeHeroId === 'HANUMAN') {
+          this.isUnarmed = false;
+          this.gadaCatchPulseTimer = 0.42;
+          this.applyTrainingWeaponToRig(this.ramRig);
+          this.syncRigVisibilityForPerspective(false);
+          this.spawnBlast(target.x, target.y, target.z, 0xffb838);
+          soundEngine.playGadaHeavySlam();
+          soundEngine.playThunderClap(0.7);
+          this.cameraShakeAmount = Math.max(this.cameraShakeAmount, 0.58);
+          this.showMountNotice('Vajra Gada caught!');
+        }
         this.emitHud();
       }
     }
@@ -15383,12 +15547,6 @@ export class RamayanaWorldEngine {
       this.torchFlameUniforms.uFlameTime.value = elapsed;
     }
 
-    if (this.shivlingWaterUniforms) {
-      const shivDistSq = this.playerX * this.playerX + this.playerZ * this.playerZ;
-      if (shivDistSq <= 19600) {
-        this.shivlingWaterUniforms.uTime.value = elapsed;
-      }
-    }
     for (let i = 0; i < this.floatingIslandWfUniforms.length; i++) {
       this.floatingIslandWfUniforms[i].uTime.value = elapsed;
     }
@@ -16361,7 +16519,7 @@ export class RamayanaWorldEngine {
             this.ramRig,
             this.walkPhase,
             effectiveMoveIntensity,
-            !this.stealthActive && this.input.sprint && this.lastResolvedMoveSpeed > 10,
+            !this.stealthActive && this.input.sprint && this.lastResolvedMoveSpeed > 7.0,
             this.grounded,
             isDrawingBow,
             false,
@@ -16372,62 +16530,93 @@ export class RamayanaWorldEngine {
             stealthLean
           );
         }
+      }
 
-        // Dynamic bare-handed punch strike & Thor-like outstretched arm catch overlays
-        if (this.punchAnimTimer > 0) {
-          this.punchAnimTimer = Math.max(0, this.punchAnimTimer - dt);
-          const pCurve = Math.sin((this.punchAnimTimer / 0.25) * Math.PI);
-          if (this.punchHand === 1) {
-            this.ramRig.rightArm.rotation.x = THREE.MathUtils.lerp(
-              this.ramRig.rightArm.rotation.x,
-              -1.52,
-              pCurve
-            );
-            this.ramRig.rightElbow.rotation.x = THREE.MathUtils.lerp(
-              this.ramRig.rightElbow.rotation.x,
-              -0.08,
-              pCurve
-            );
-            this.ramRig.torso.rotation.y += 0.28 * pCurve;
-          } else {
-            this.ramRig.leftArm.rotation.x = THREE.MathUtils.lerp(
-              this.ramRig.leftArm.rotation.x,
-              -1.52,
-              pCurve
-            );
-            this.ramRig.leftElbow.rotation.x = THREE.MathUtils.lerp(
-              this.ramRig.leftElbow.rotation.x,
-              -0.08,
-              pCurve
-            );
-            this.ramRig.torso.rotation.y -= 0.28 * pCurve;
-          }
-        }
-        if (
-          this.activeHeroId === 'HANUMAN' &&
-          (this.hanumanGadaState === 'RETURNING' || this.gadaCatchPulseTimer > 0)
-        ) {
-          if (this.gadaCatchPulseTimer > 0) {
-            this.gadaCatchPulseTimer = Math.max(0, this.gadaCatchPulseTimer - dt);
-          }
-          const reach = this.hanumanGadaState === 'RETURNING' ? 0.92 : this.gadaCatchPulseTimer / 0.42;
+      // Dynamic bare-handed punch strike & Thor-like outstretched arm catch overlays (works grounded, flying & swimming!)
+      if (this.punchAnimTimer > 0) {
+        this.punchAnimTimer = Math.max(0, this.punchAnimTimer - dt);
+        const pCurve = Math.sin((this.punchAnimTimer / 0.25) * Math.PI);
+        if (this.punchHand === 1) {
           this.ramRig.rightArm.rotation.x = THREE.MathUtils.lerp(
             this.ramRig.rightArm.rotation.x,
-            -1.95,
-            reach
-          );
-          this.ramRig.rightArm.rotation.z = THREE.MathUtils.lerp(
-            this.ramRig.rightArm.rotation.z,
-            0.22,
-            reach
+            -1.52,
+            pCurve
           );
           this.ramRig.rightElbow.rotation.x = THREE.MathUtils.lerp(
             this.ramRig.rightElbow.rotation.x,
-            -0.18,
-            reach
+            -0.08,
+            pCurve
           );
+          this.ramRig.torso.rotation.y += 0.28 * pCurve;
+        } else {
+          this.ramRig.leftArm.rotation.x = THREE.MathUtils.lerp(
+            this.ramRig.leftArm.rotation.x,
+            -1.52,
+            pCurve
+          );
+          this.ramRig.leftElbow.rotation.x = THREE.MathUtils.lerp(
+            this.ramRig.leftElbow.rotation.x,
+            -0.08,
+            pCurve
+          );
+          this.ramRig.torso.rotation.y -= 0.28 * pCurve;
         }
       }
+      if (
+        this.activeHeroId === 'HANUMAN' &&
+        (this.hanumanGadaState === 'RETURNING' || this.gadaCatchPulseTimer > 0)
+      ) {
+        if (this.gadaCatchPulseTimer > 0) {
+          this.gadaCatchPulseTimer = Math.max(0, this.gadaCatchPulseTimer - dt);
+        }
+        const reach =
+          this.hanumanGadaState === 'RETURNING' ? 0.92 : this.gadaCatchPulseTimer / 0.42;
+        this.ramRig.rightArm.rotation.x = THREE.MathUtils.lerp(
+          this.ramRig.rightArm.rotation.x,
+          -1.95,
+          reach
+        );
+        this.ramRig.rightArm.rotation.z = THREE.MathUtils.lerp(
+          this.ramRig.rightArm.rotation.z,
+          0.22,
+          reach
+        );
+        this.ramRig.rightElbow.rotation.x = THREE.MathUtils.lerp(
+          this.ramRig.rightElbow.rotation.x,
+          -0.18,
+          reach
+        );
+      }
+    }
+
+    // Drive real 25-bone hanumanv1.glb skeleton across ALL A-to-Z game states
+    if (this.ramRig?.root.userData.hanumanV1) {
+      syncHanumanV1Animation(this.ramRig, {
+        moveIntensity:
+          this.mountedChariotIndex !== null || this.mountedAnimalIndex !== null
+            ? 0
+            : Math.min(1, this.lastResolvedMoveSpeed / 7.5),
+        sprinting: !this.stealthActive && this.input.sprint && this.lastResolvedMoveSpeed > 7.0,
+        grounded: this.grounded,
+        swimming:
+          this.mountedChariotIndex === null &&
+          this.mountedAnimalIndex === null &&
+          this.playerY < RIVER_SURFACE_Y - 0.15 &&
+          !this.isFlying,
+        flying: this.isFlying,
+        sitting:
+          this.playerSitting ||
+          this.mountedChariotIndex !== null ||
+          this.mountedAnimalIndex !== null ||
+          this.seatedOnThrone,
+        aimingBow: this.input.fireHeld || this.bowDrawHoldTimer > 0,
+        punching: this.punchAnimTimer > 0,
+        gadaState: this.hanumanGadaState,
+        isUnarmed: this.isUnarmed,
+        dt,
+        elapsed,
+        showFirstPersonBody: this.cameraSystem.isSecondPerson(),
+      });
     }
 
     // Track horizontal velocity & turn rate for physics-based hair & cape simulation + ballistic momentum inheritance
@@ -16475,7 +16664,7 @@ export class RamayanaWorldEngine {
       this.input.sprint &&
       !this.stealthActive &&
       !this.energyExhausted &&
-      this.lastResolvedMoveSpeed > 8.5;
+      this.lastResolvedMoveSpeed > 7.2;
     if (isActivelySprinting) {
       const drainRate = this.staminaBoostTimer > 0 ? 5.5 : 11.5;
       this.energy = Math.max(0, this.energy - dt * drainRate);
@@ -21386,9 +21575,6 @@ export class RamayanaWorldEngine {
         if (this.waterfallShaderUniforms) this.waterfallShaderUniforms.uTime.value = elapsed;
         if (this.foliageWindUniforms) this.foliageWindUniforms.uWindTime.value = elapsed;
         if (this.torchFlameUniforms) this.torchFlameUniforms.uFlameTime.value = elapsed;
-        if (this.shivlingWaterUniforms) {
-          this.shivlingWaterUniforms.uTime.value = elapsed;
-        }
         for (let i = 0; i < this.floatingIslandWfUniforms.length; i++) {
           this.floatingIslandWfUniforms[i].uTime.value = elapsed;
         }
@@ -21607,6 +21793,11 @@ export class RamayanaWorldEngine {
       (this.heroContactShadow.material as THREE.Material)?.dispose();
       this.scene.remove(this.heroContactShadow);
       this.heroContactShadow = null;
+    }
+    if (this.customHeroEntry) {
+      this.scene.remove(this.customHeroEntry.result.rig.root);
+      this.customHeroEntry.result.dispose();
+      this.customHeroEntry = null;
     }
     this.emissiveMaps?.dispose();
     this.emissiveMaps = null;

@@ -5,7 +5,7 @@ import {
   getHoveredAstraFromPoint,
 } from './components/DivyastraRadialWheel';
 import { GameHUD } from './components/GameHUD';
-import { HeroSwitcherModal } from './components/HeroSwitcherModal';
+import { HeroSwitcherModal, type CustomHeroUiStatus } from './components/HeroSwitcherModal';
 import {
   LanLocalProfile,
   LanMultiplayerModal,
@@ -37,6 +37,9 @@ import { LanguageSelector } from './components/LanguageSelector';
 import { WorldMapOverlay, type WorldMapLandmark } from './components/WorldMapOverlay';
 import { BazaarShopModal } from './components/BazaarShopModal';
 import { Coins, Store } from 'lucide-react';
+const RigStudioApp = React.lazy(() =>
+  import('./components/rigging/RigStudioApp').then((m) => ({ default: m.RigStudioApp }))
+);
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import {
   loadSelectedBookId,
@@ -289,6 +292,15 @@ function AppInner() {
   const [bazaarShopOpen, setBazaarShopOpen] = useState(false);
   const [villageViewActive, setVillageViewActive] = useState(false);
   const [villageViewLabel, setVillageViewLabel] = useState('Ayodhya Village');
+  const [rigStudioOpen, setRigStudioOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash === '#rig-studio' ||
+      new URLSearchParams(window.location.search).get('studio') === '1'
+    );
+  });
+  const [customHero, setCustomHero] = useState<CustomHeroUiStatus | null>(null);
+  const customHeroSourceRef = useRef<{ source: string | ArrayBuffer; name: string } | null>(null);
   const [selectedBookId, setSelectedBookId] = useState<RamayanaBookId>(() =>
     loadSelectedBookId()
   );
@@ -1088,6 +1100,124 @@ function AppInner() {
     });
   }, []);
 
+  const handleOpenRigStudio = useCallback(() => {
+    resetAllInputs();
+    if (modeRef.current === 'PLAYING') {
+      engineRef.current?.setMode('PAUSED');
+    }
+    setRigStudioOpen(true);
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#rig-studio`);
+    } catch {
+      // Ignore history restrictions
+    }
+  }, [resetAllInputs]);
+
+  const handleCloseRigStudio = useCallback(() => {
+    setRigStudioOpen(false);
+    try {
+      if (window.location.hash === '#rig-studio') {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+    } catch {
+      // Ignore history restrictions
+    }
+  }, []);
+
+  const runAutoRigHero = useCallback(
+    async (
+      source: string | File | ArrayBuffer,
+      name: string,
+      opts?: { flipFacing?: boolean; showSkeleton?: boolean }
+    ) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const flipFacing = opts?.flipFacing ?? false;
+      const showSkeleton = opts?.showSkeleton ?? false;
+      setCustomHero((prev) => ({
+        active: Boolean(prev?.active),
+        name,
+        showSkeleton,
+        flipFacing,
+        loading: true,
+        error: null,
+      }));
+      try {
+        // Store reusable source copy so Flip 180° can re-rig cleanly
+        let stored: string | ArrayBuffer;
+        if (source instanceof File) {
+          stored = await source.arrayBuffer();
+        } else if (source instanceof ArrayBuffer) {
+          stored = source.slice(0);
+        } else {
+          stored = source;
+        }
+        customHeroSourceRef.current = { source: stored, name };
+        const lm = await engine.applyCustomAutoRiggedHero(
+          stored instanceof ArrayBuffer ? stored.slice(0) : stored,
+          name,
+          { flipFacing, showSkeleton }
+        );
+        setCustomHero({
+          active: true,
+          name,
+          showSkeleton,
+          flipFacing,
+          boneCount: lm.boneCount,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        setCustomHero((prev) => ({
+          active: Boolean(prev?.active),
+          name: prev?.name ?? name,
+          showSkeleton: prev?.showSkeleton ?? false,
+          flipFacing: prev?.flipFacing ?? false,
+          loading: false,
+          error: err instanceof Error ? err.message : 'Could not auto-rig this 3D model.',
+        }));
+      }
+    },
+    []
+  );
+
+  const handleUploadCustomHero = useCallback(
+    (file: File) => {
+      const cleanName = file.name.replace(/\.(glb|gltf)$/i, '');
+      void runAutoRigHero(file, cleanName, { showSkeleton: false, flipFacing: false });
+    },
+    [runAutoRigHero]
+  );
+
+  const handleQuickTestViradha = useCallback(() => {
+    void runAutoRigHero('/models/viradha.glb', 'Viradha (Auto-Rigged)', {
+      showSkeleton: true,
+      flipFacing: false,
+    });
+  }, [runAutoRigHero]);
+
+  const handleToggleCustomSkeleton = useCallback((visible: boolean) => {
+    engineRef.current?.setCustomHeroSkeletonVisible(visible);
+    setCustomHero((prev) => (prev ? { ...prev, showSkeleton: visible } : prev));
+  }, []);
+
+  const handleFlipCustomFacing = useCallback(() => {
+    const saved = customHeroSourceRef.current;
+    if (!saved) return;
+    const nextFlip = !(customHero?.flipFacing ?? false);
+    const keepSkel = customHero?.showSkeleton ?? false;
+    void runAutoRigHero(saved.source, saved.name, {
+      flipFacing: nextFlip,
+      showSkeleton: keepSkel,
+    });
+  }, [customHero, runAutoRigHero]);
+
+  const handleClearCustomHero = useCallback(() => {
+    engineRef.current?.clearCustomAutoRiggedHero();
+    customHeroSourceRef.current = null;
+    setCustomHero(null);
+  }, []);
+
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#07090D] select-none">
       <div
@@ -1389,6 +1519,7 @@ function AppInner() {
           onOpenBooksModal={() => setBooksModalOpen(true)}
           onDismissStoryIntro={handleDismissStoryIntro}
           onDismissUnlockPopup={handleDismissUnlockPopup}
+          onOpenRigStudio={handleOpenRigStudio}
         />
 
         {/* Books of Ramayana (7 Kandas) Selector Modal */}
@@ -1430,7 +1561,16 @@ function AppInner() {
         {heroSwitcherOpen && (
           <HeroSwitcherModal
             activeHeroId={hud.activeHeroId}
-            onSelectHero={handleSelectHero}
+            customHero={customHero}
+            onSelectHero={(heroId) => {
+              setCustomHero((prev) => (prev ? { ...prev, active: false } : null));
+              handleSelectHero(heroId);
+            }}
+            onUploadCustomHero={handleUploadCustomHero}
+            onQuickTestViradha={handleQuickTestViradha}
+            onToggleCustomSkeleton={handleToggleCustomSkeleton}
+            onFlipCustomFacing={handleFlipCustomFacing}
+            onClearCustomHero={handleClearCustomHero}
             onClose={() => setHeroSwitcherOpen(false)}
           />
         )}
@@ -1477,6 +1617,24 @@ function AppInner() {
               }
             }}
           />
+        )}
+
+        {/* Automated 3D Model Rigging & Animation System (KineticRig Studio) */}
+        {rigStudioOpen && (
+          <React.Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E1117] text-xs font-medium text-[#CBD5E1]">
+                Loading KineticRig Studio...
+              </div>
+            }
+          >
+            <RigStudioApp
+              onClose={handleCloseRigStudio}
+              onUseInGame={(source, name) => {
+                void runAutoRigHero(source, name, { showSkeleton: false, flipFacing: false });
+              }}
+            />
+          </React.Suspense>
         )}
       </div>
     </div>

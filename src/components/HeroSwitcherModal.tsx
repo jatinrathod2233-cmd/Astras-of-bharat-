@@ -1,20 +1,40 @@
 import React from 'react';
 import {
+  Bone,
   CheckCircle2,
   Crown,
   Feather,
+  RotateCw,
   Shield,
   Sparkles,
   Swords,
+  Trash2,
+  Upload,
   Wind,
   X,
 } from 'lucide-react';
 import { HERO_PROFILES, PLAYABLE_HERO_ORDER } from '../engine/heroProfiles';
 import { PlayableHeroId } from '../types/world';
 
+export interface CustomHeroUiStatus {
+  active: boolean;
+  name: string;
+  showSkeleton: boolean;
+  flipFacing: boolean;
+  boneCount?: number;
+  loading?: boolean;
+  error?: string | null;
+}
+
 interface HeroSwitcherModalProps {
   activeHeroId: PlayableHeroId;
+  customHero?: CustomHeroUiStatus | null;
   onSelectHero: (heroId: PlayableHeroId) => void;
+  onUploadCustomHero?: (file: File) => void;
+  onQuickTestViradha?: () => void;
+  onToggleCustomSkeleton?: (visible: boolean) => void;
+  onFlipCustomFacing?: () => void;
+  onClearCustomHero?: () => void;
   onClose: () => void;
 }
 
@@ -34,7 +54,18 @@ function renderHeroGlyph(heroId: PlayableHeroId, accentHex: string) {
 }
 
 export const HeroSwitcherModal: React.FC<HeroSwitcherModalProps> = React.memo(
-  ({ activeHeroId, onSelectHero, onClose }) => {
+  ({
+    activeHeroId,
+    customHero,
+    onSelectHero,
+    onUploadCustomHero,
+    onQuickTestViradha,
+    onToggleCustomSkeleton,
+    onFlipCustomFacing,
+    onClearCustomHero,
+    onClose,
+  }) => {
+    const fileRef = React.useRef<HTMLInputElement | null>(null);
     return (
       <div
         role="dialog"
@@ -209,6 +240,110 @@ export const HeroSwitcherModal: React.FC<HeroSwitcherModalProps> = React.memo(
               );
             })}
           </div>
+
+          {/* Automatic 3D Character Skeleton Rigger (GLB / GLTF -> Instant Playable Hero) */}
+          {(onUploadCustomHero || onQuickTestViradha) && (
+            <div className="rounded-lg border border-sky-400/40 bg-[#0D1622] p-3.5 space-y-2.5">
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".glb,.gltf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file && onUploadCustomHero) onUploadCustomHero(file);
+                  e.target.value = '';
+                }}
+              />
+
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+                    <Bone className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                    <span>Auto-Rig Custom 3D Character (Skeleton &amp; Animations)</span>
+                  </div>
+                  <p className="text-[11px] text-[#9FB0C4]">
+                    Upload any unrigged .GLB/.GLTF character — the game automatically builds its
+                    13-bone skeleton (kankal), binds smooth skin weights, and drives walk, run,
+                    swim, jump, sit &amp; combat animations.
+                  </p>
+                </div>
+                {customHero?.active && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 whitespace-nowrap">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Active: {customHero.name}</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onUploadCustomHero && (
+                  <button
+                    type="button"
+                    disabled={customHero?.loading}
+                    onClick={() => fileRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-sky-400 px-3 py-1.5 text-xs font-semibold text-[#0A1118] hover:bg-sky-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{customHero?.loading ? 'Auto-Rigging…' : 'Upload .GLB Character'}</span>
+                  </button>
+                )}
+
+                {onQuickTestViradha && (
+                  <button
+                    type="button"
+                    disabled={customHero?.loading}
+                    onClick={onQuickTestViradha}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-amber-300/60 bg-[#251C0E] px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-[#332714] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                    <span>Auto-Rig Viradha (Test)</span>
+                  </button>
+                )}
+
+                {customHero?.active && onToggleCustomSkeleton && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleCustomSkeleton(!customHero.showSkeleton)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                      customHero.showSkeleton
+                        ? 'border-sky-300 bg-sky-500/25 text-sky-100'
+                        : 'border-sky-400/35 bg-[#121D2C] text-sky-200 hover:border-sky-300'
+                    }`}
+                  >
+                    <Bone className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{customHero.showSkeleton ? 'Hide Bones' : 'Show Bones'}</span>
+                  </button>
+                )}
+
+                {customHero?.active && onFlipCustomFacing && (
+                  <button
+                    type="button"
+                    onClick={onFlipCustomFacing}
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-400/35 bg-[#121D2C] px-2.5 py-1.5 text-xs font-medium text-sky-200 hover:border-sky-300 cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Flip 180°</span>
+                  </button>
+                )}
+
+                {customHero?.active && onClearCustomHero && (
+                  <button
+                    type="button"
+                    onClick={onClearCustomHero}
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-400/45 bg-[#241317] px-2.5 py-1.5 text-xs font-medium text-rose-200 hover:border-rose-300 cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Restore Deity</span>
+                  </button>
+                )}
+              </div>
+
+              {customHero?.error && (
+                <p className="text-[11px] text-rose-300">{customHero.error}</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );

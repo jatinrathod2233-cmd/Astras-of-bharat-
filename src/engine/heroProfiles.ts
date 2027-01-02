@@ -73,7 +73,7 @@ export const HERO_PROFILES: Record<PlayableHeroId, HeroProfileConfig> = {
     badgeBgHex: '#2C160C',
     maxHp: 1000,
     maxPrana: 200,
-    walkSpeed: 5.4,
+    walkSpeed: 8.2,
     sprintSpeed: 14.0,
     flySpeed: 36.0,
     canFly: true,

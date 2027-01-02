@@ -2087,7 +2087,6 @@ export function buildRishiVillageAndViradhaSystem(
   const animals: AnimalAgent[] = [];
   const cowMat = new THREE.MeshStandardMaterial({ color: 0xf5efe6, roughness: 0.78 });
   const cowAccent = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 });
-  const bufMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.68 });
   const goatMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.86 });
   const deerMat = new THREE.MeshStandardMaterial({ color: 0xb97a3e, roughness: 0.78 });
   const rabbitMat = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.9 });
@@ -2178,7 +2177,7 @@ export function buildRishiVillageAndViradhaSystem(
     }
   };
   spawnSpecies('COW', isMobile ? 4 : 6, cowMat, cowAccent, 32, 1.4);
-  spawnSpecies('BUFFALO', isMobile ? 3 : 4, bufMat, bufMat, 36, 1.45);
+  spawnSpecies('BUFFALO', isMobile ? 3 : 4, cowMat, cowMat, 36, 1.45);
   spawnSpecies('GOAT', isMobile ? 4 : 6, goatMat, cowAccent, 28, 1.85);
   spawnSpecies('DEER', isMobile ? 4 : 6, deerMat, cowMat, 52, 2.7);
   spawnSpecies('RABBIT', isMobile ? 4 : 6, rabbitMat, rabbitMat, 22, 2.1);

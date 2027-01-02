@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachHuman206BoneSkeleton } from './humanSkeleton206';
 import { DemonVariant, NpcRole } from '../types/world';
 import { ProceduralTextures } from './textures';
@@ -5046,725 +5047,134 @@ export function createPavilionModel(
   };
 }
 
+const NEW_SHIVLING_GLTF_URL = '/models/shivling/scene.gltf';
+const NEW_SHIVLING_TARGET_HEIGHT = 8.2;
+
 export function createMahadevStatueModel(
-  textures: ProceduralTextures,
+  _textures: ProceduralTextures,
   x = 0,
-  z = 0
-): { group: THREE.Group; radius: number; height: number; waterUniforms: { uTime: { value: number } } } {
+  z = 0,
+  onLoaded?: () => void
+): { group: THREE.Group; radius: number; height: number } {
   const group = new THREE.Group();
+  group.name = 'CenterChowk_NewShivling';
   const baseY = Math.max(RIVER_SURFACE_Y + 0.35, groundHeightAt(x, z));
   group.position.set(x, baseY, z);
 
-  const waterUniforms = { uTime: { value: 0 } };
-
-  // Clean Stone, Basalt, Bronze & Photorealistic Continuous Fluid-Simulation Water Materials
-  const sandstoneMat = new THREE.MeshStandardMaterial({
-    map: textures.sandstone,
-    normalMap: textures.sandstoneNormal,
-    roughnessMap: textures.sandstoneRoughness,
-    color: 0xd9b382,
-    roughness: 0.86,
-  });
-  const basaltMat = new THREE.MeshPhysicalMaterial({
-    map: textures.darkBasalt,
-    normalMap: textures.darkBasaltNormal,
-    normalScale: new THREE.Vector2(0.8, 0.8),
-    color: 0x16181f,
-    roughness: 0.22,
-    metalness: 0.18,
-    ior: 1.62,
-    specularIntensity: 0.9,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.18,
-  });
-
-  // Photorealistic GLSL Wet-Film & Dripping Rivulet Basalt Material for the Shivling & Yoni-Peetham
-  const wetLingamBasaltMat = basaltMat.clone();
-  wetLingamBasaltMat.roughness = 0.14;
-  wetLingamBasaltMat.clearcoat = 1.0;
-  wetLingamBasaltMat.clearcoatRoughness = 0.05;
-  wetLingamBasaltMat.customProgramCacheKey = () => 'shivling-wet-fluid-v1';
-  wetLingamBasaltMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uFluidTime = waterUniforms.uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vFluidObjPos;
-        varying vec3 vFluidObjNorm;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vFluidObjPos = position;
-        vFluidObjNorm = normal;`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uFluidTime;
-        varying vec3 vFluidObjPos;
-        varying vec3 vFluidObjNorm;
-        float shivHash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-        }
-        float shivNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(shivHash(i), shivHash(i + vec2(1.0, 0.0)), f.x),
-            mix(shivHash(i + vec2(0.0, 1.0)), shivHash(i + vec2(1.0, 1.0)), f.x),
-            f.y
-          );
-        }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        float sAng = atan(vFluidObjPos.z, vFluidObjPos.x);
-        float flowY = vFluidObjPos.y + uFluidTime * 1.45;
-        float meander = sin(vFluidObjPos.y * 2.4 + uFluidTime * 0.9 + sAng * 2.0) * 0.22;
-        float rivuletWave = sin((sAng + meander) * 14.0 + shivNoise(vec2(sAng * 3.0, flowY * 0.7)) * 2.2);
-        float rivuletMask = smoothstep(0.28, 0.92, rivuletWave);
-        float dropBead = smoothstep(0.68, 0.98, sin(vFluidObjPos.y * 7.5 + uFluidTime * 3.6 + sAng * 5.0));
-        float sheetRipple = shivNoise(vec2(sAng * 6.0, vFluidObjPos.y * 4.5 + uFluidTime * 2.1));
-        float wetMask = clamp(0.42 + rivuletMask * 0.45 + dropBead * 0.35 + sheetRipple * 0.25, 0.0, 1.0);
-        roughnessFactor = mix(roughnessFactor, 0.025, wetMask);`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        float sAngE = atan(vFluidObjPos.z, vFluidObjPos.x);
-        float meanderE = sin(vFluidObjPos.y * 2.4 + uFluidTime * 0.9 + sAngE * 2.0) * 0.22;
-        float rivE = smoothstep(0.45, 0.96, sin((sAngE + meanderE) * 14.0));
-        float beadE = smoothstep(0.74, 0.995, sin(vFluidObjPos.y * 7.5 + uFluidTime * 3.6 + sAngE * 5.0));
-        float causticE = shivNoise(vec2(sAngE * 8.0, vFluidObjPos.y * 5.5 + uFluidTime * 2.4));
-        float streakGlow = (rivE * (0.28 + 0.72 * causticE) + beadE * 0.85) * (0.35 + 0.65 * (1.0 - abs(vFluidObjNorm.y)));
-        diffuseColor.rgb *= mix(1.0, 0.68, clamp(rivE * 0.7 + 0.25, 0.0, 0.85));
-        totalEmissiveRadiance += vec3(0.32, 0.74, 0.98) * (streakGlow * 0.24);`
-      );
-  };
-
-  const vibhutiWhiteMat = new THREE.MeshStandardMaterial({
-    color: 0xf7f5ef,
-    emissive: 0xf2eee2,
-    emissiveIntensity: 0.12,
-    roughness: 0.45,
-  });
-  const nandiStoneMat = new THREE.MeshStandardMaterial({
-    map: textures.sandstone,
-    roughnessMap: textures.sandstoneRoughness,
-    color: 0x9aa4b0,
-    roughness: 0.54,
+  // Instant carved-stone placeholder so the center chowk is never blank while loading
+  const placeholder = new THREE.Group();
+  placeholder.name = 'CenterChowk_Shivling_Placeholder';
+  const phStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3835,
+    roughness: 0.72,
     metalness: 0.12,
   });
-  const tortoiseBronzeMat = new THREE.MeshStandardMaterial({
-    map: textures.armorMetal,
-    roughnessMap: textures.armorRoughness,
-    color: 0x7d6034,
-    roughness: 0.44,
-    metalness: 0.68,
+  const phLingamMat = new THREE.MeshStandardMaterial({
+    color: 0x262422,
+    roughness: 0.38,
+    metalness: 0.18,
   });
-  const goldMat = new THREE.MeshStandardMaterial({
-    map: textures.armorMetal,
-    normalMap: textures.armorNormal,
-    roughnessMap: textures.armorRoughness,
-    color: 0xf2c249,
-    roughness: 0.32,
-    metalness: 0.9,
-  });
-  const serpentMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2b24,
-    roughness: 0.32,
-    metalness: 0.32,
-  });
-  const serpentBellyMat = new THREE.MeshStandardMaterial({
-    color: 0xb69c5e,
-    roughness: 0.5,
-  });
-  const serpentEyeMat = new THREE.MeshStandardMaterial({
-    color: 0xffc857,
-    emissive: 0xff6a1a,
-    emissiveIntensity: 1.6,
-    roughness: 0.12,
-  });
+  const phBaseGeo = new THREE.CylinderGeometry(3.1, 3.4, 2.2, 16);
+  const phBase = new THREE.Mesh(phBaseGeo, phStoneMat);
+  phBase.position.y = 1.1;
+  phBase.castShadow = true;
+  phBase.receiveShadow = true;
+  const phYoniGeo = new THREE.CylinderGeometry(2.5, 2.8, 0.9, 16);
+  const phYoni = new THREE.Mesh(phYoniGeo, phStoneMat);
+  phYoni.position.y = 2.65;
+  phYoni.castShadow = true;
+  phYoni.receiveShadow = true;
+  const phLingamGeo = new THREE.CapsuleGeometry(0.95, 2.7, 8, 16);
+  const phLingam = new THREE.Mesh(phLingamGeo, phLingamMat);
+  phLingam.position.y = 4.9;
+  phLingam.castShadow = true;
+  phLingam.receiveShadow = true;
+  placeholder.add(phBase, phYoni, phLingam);
+  group.add(placeholder);
 
-  // Animated Continuous Pouring & Rippling Abhishekam Water Stream Shader
-  const waterStreamMat = new THREE.MeshStandardMaterial({
-    color: 0x8ae0ff,
-    emissive: 0x2292cc,
-    emissiveIntensity: 0.42,
-    roughness: 0.04,
-    metalness: 0.08,
-    transparent: true,
-    opacity: 0.84,
-  });
-  waterStreamMat.customProgramCacheKey = () => 'shivling-abhishekam-stream-v1';
-  waterStreamMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uFluidTime = waterUniforms.uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uFluidTime;
-        varying vec2 vStreamUv;
-        varying vec3 vStreamObjNorm;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vStreamUv = uv;
-        vStreamObjNorm = normal;
-        float fluidWobble = sin(position.y * 8.5 + uFluidTime * 9.5 + position.x * 6.0) * 0.008;
-        transformed += normal * fluidWobble;`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uFluidTime;
-        varying vec2 vStreamUv;
-        varying vec3 vStreamObjNorm;`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        float isPool = step(0.75, abs(vStreamObjNorm.y));
-        float dropStreak = sin(vStreamUv.y * 28.0 + uFluidTime * 11.5 + sin(vStreamUv.x * 18.0 + uFluidTime * 2.5));
-        float helicalFoam = cos(vStreamUv.x * 22.0 - vStreamUv.y * 16.0 - uFluidTime * 9.0);
-        float flowBand = smoothstep(-0.2, 0.92, dropStreak * 0.65 + helicalFoam * 0.35);
-        float poolRad = length(vStreamUv - vec2(0.5)) * 24.0;
-        float poolRing = 0.5 + 0.5 * sin(poolRad - uFluidTime * 7.2);
-        float waterHighlight = mix(flowBand, pow(poolRing, 2.5), isPool);
-        totalEmissiveRadiance += vec3(0.45, 0.86, 1.0) * (waterHighlight * 0.38);
-        diffuseColor.a = clamp(opacity * mix(0.72 + 0.28 * flowBand, 0.78 + 0.22 * poolRing, isPool), 0.38, 0.94);`
-      );
+  const disposePlaceholder = () => {
+    if (!placeholder.parent) return;
+    placeholder.parent.remove(placeholder);
+    phBaseGeo.dispose();
+    phYoniGeo.dispose();
+    phLingamGeo.dispose();
+    phStoneMat.dispose();
+    phLingamMat.dispose();
   };
 
-  // Translucent Waterfall Veil Wrapping Shivling Dome & Shaft with Dripping Beads
-  const waterVeilMat = new THREE.MeshStandardMaterial({
-    color: 0xa2ebff,
-    emissive: 0x35a8e0,
-    emissiveIntensity: 0.36,
-    roughness: 0.03,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-    side: THREE.FrontSide,
-  });
-  waterVeilMat.customProgramCacheKey = () => 'shivling-water-veil-v1';
-  waterVeilMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uFluidTime = waterUniforms.uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uFluidTime;
-        varying vec3 vVeilPos;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vVeilPos = position;
-        float vAng = atan(position.z, position.x);
-        float wave = sin(position.y * 7.0 + uFluidTime * 6.5 + vAng * 6.0) * 0.012;
-        transformed += normal * wave;`
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uFluidTime;
-        varying vec3 vVeilPos;`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        float angV = atan(vVeilPos.z, vVeilPos.x);
-        float sway = sin(vVeilPos.y * 2.8 + uFluidTime * 1.1 + angV * 2.0) * 0.24;
-        float riv = smoothstep(0.15, 0.92, sin((angV + sway) * 14.0));
-        float drip = smoothstep(0.62, 0.98, sin(vVeilPos.y * 9.0 + uFluidTime * 4.4 + angV * 4.0));
-        float streamIntensity = clamp(riv * 0.65 + drip * 0.85, 0.0, 1.0);
-        diffuseColor.a = streamIntensity * 0.56;
-        if (diffuseColor.a < 0.04) discard;
-        totalEmissiveRadiance += vec3(0.45, 0.86, 1.0) * (streamIntensity * 0.34);`
-      );
+  // Stream the user's new textured PBR Shivling from /models/shivling/scene.gltf with 1-time retry
+  const loader = new GLTFLoader();
+  const loadShivling = (retriesLeft: number) => {
+    loader
+      .loadAsync(NEW_SHIVLING_GLTF_URL)
+      .then((gltf) => {
+        const model = gltf.scene;
+        model.name = 'CenterChowk_Shivling_GLTF';
+
+        model.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            const std = m as THREE.MeshStandardMaterial;
+            if (std.map) {
+              std.map.colorSpace = THREE.SRGBColorSpace;
+              std.map.anisotropy = 8;
+            }
+            if (std.normalMap) {
+              std.normalMap.anisotropy = 8;
+            }
+            if (std.isMeshStandardMaterial) {
+              std.roughness = THREE.MathUtils.clamp(std.roughness, 0.25, 0.9);
+              std.needsUpdate = true;
+            }
+          });
+        });
+
+        // Normalize height (~8.2m), center horizontally on (0, 0), and seat bottom flush at Y = 0
+        model.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const scaleFactor = NEW_SHIVLING_TARGET_HEIGHT / Math.max(0.01, rawSize.y);
+        model.scale.multiplyScalar(scaleFactor);
+        model.updateMatrixWorld(true);
+
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        model.position.x -= scaledCenter.x;
+        model.position.z -= scaledCenter.z;
+        model.position.y -= scaledBox.min.y;
+        model.updateMatrixWorld(true);
+
+        // Freeze static transforms for optimal rendering performance
+        model.traverse((obj) => {
+          obj.matrixAutoUpdate = false;
+          obj.updateMatrix();
+        });
+
+        disposePlaceholder();
+        group.add(model);
+        group.updateMatrixWorld(true);
+        onLoaded?.();
+      })
+      .catch((err) => {
+        if (retriesLeft > 0) {
+          window.setTimeout(() => loadShivling(retriesLeft - 1), 600);
+          return;
+        }
+        console.error('Could not load new Shivling at /models/shivling/scene.gltf:', err);
+      });
   };
-
-  // 1. Stepped Carved Stone Sanctuary Apron (y = 0 .. 1.15m, clean geometry with zero petals/flowers)
-  const dais1 = new THREE.Mesh(
-    new THREE.CylinderGeometry(5.1, 5.45, 0.55, 24),
-    sandstoneMat
-  );
-  dais1.position.y = 0.275;
-  dais1.castShadow = true;
-  dais1.receiveShadow = true;
-  group.add(dais1);
-
-  const dais2 = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.45, 3.8, 0.6, 24),
-    basaltMat
-  );
-  dais2.position.y = 0.85;
-  dais2.castShadow = true;
-  dais2.receiveShadow = true;
-  group.add(dais2);
-
-  // 2. Prominent Black Basalt Yoni-Peetham & Extended Pranali Spout + Towering Wet Black Basalt Shivling
-  const peethLower = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.15, 2.48, 0.72, 28),
-    wetLingamBasaltMat
-  );
-  peethLower.position.y = 1.51;
-  peethLower.castShadow = true;
-  peethLower.receiveShadow = true;
-  group.add(peethLower);
-
-  const peethRim = new THREE.Mesh(
-    new THREE.TorusGeometry(2.18, 0.24, 12, 32),
-    wetLingamBasaltMat
-  );
-  peethRim.rotation.x = Math.PI / 2;
-  peethRim.position.y = 1.98;
-  peethRim.castShadow = false;
-  group.add(peethRim);
-
-  // Rippling sacred water film collected inside the Yoni-Peetham channel
-  const peethWaterPool = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.96, 1.96, 0.04, 28),
-    waterStreamMat
-  );
-  peethWaterPool.position.y = 1.96;
-  group.add(peethWaterPool);
-
-  // Extended Pranali Channel Spout projecting to +X into a Stone Water Basin
-  const pranaliChannel = new THREE.Mesh(
-    new THREE.BoxGeometry(2.35, 0.34, 0.78),
-    wetLingamBasaltMat
-  );
-  pranaliChannel.position.set(2.45, 1.9, 0);
-  pranaliChannel.castShadow = false;
-  group.add(pranaliChannel);
-
-  const shivlingGroup = new THREE.Group();
-  shivlingGroup.position.set(0, 1.95, 0);
-  group.add(shivlingGroup);
-
-  const lingamShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.12, 1.24, 3.15, 32),
-    wetLingamBasaltMat
-  );
-  lingamShaft.position.y = 1.57;
-  lingamShaft.castShadow = true;
-  lingamShaft.receiveShadow = true;
-  shivlingGroup.add(lingamShaft);
-
-  const lingamDome = new THREE.Mesh(
-    new THREE.SphereGeometry(1.12, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    wetLingamBasaltMat
-  );
-  lingamDome.position.y = 3.12;
-  lingamDome.castShadow = false;
-  lingamDome.receiveShadow = true;
-  shivlingGroup.add(lingamDome);
-
-  // Continuous Flowing & Dripping Abhishekam Water Veil Over Shivling Dome & Shaft
-  const waterVeilShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.145, 1.265, 3.16, 32, 8, true),
-    waterVeilMat
-  );
-  waterVeilShaft.position.y = 1.57;
-  shivlingGroup.add(waterVeilShaft);
-
-  const waterVeilDome = new THREE.Mesh(
-    new THREE.SphereGeometry(1.145, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    waterVeilMat
-  );
-  waterVeilDome.position.y = 3.12;
-  shivlingGroup.add(waterVeilDome);
-
-  // Crown Splash Halo where the Jalpatra stream strikes the Shivling apex
-  const domeSplashCrown = new THREE.Mesh(
-    new THREE.TorusGeometry(0.24, 0.055, 8, 20),
-    waterStreamMat
-  );
-  domeSplashCrown.rotation.x = Math.PI / 2;
-  domeSplashCrown.position.set(0, 4.24, 0.1);
-  shivlingGroup.add(domeSplashCrown);
-
-  // Clean Sacred White Tripundra Markings on Front of Black Basalt Shivling
-  [-0.28, 0, 0.28].forEach((ty) => {
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(1.15, 0.052, 8, 32, Math.PI * 0.56),
-      vibhutiWhiteMat
-    );
-    band.rotation.x = Math.PI / 2;
-    band.rotation.z = -(Math.PI * 0.5 - Math.PI * 0.28);
-    band.position.y = 2.35 + ty;
-    shivlingGroup.add(band);
-  });
-
-  // 3. Vasuki Nag Coiling Around Shivling Shaft with Flared Cobra Hood Sheltering Overhead
-  const serpentPoints: THREE.Vector3[] = [];
-  const coilSamples = 64;
-  for (let i = 0; i <= coilSamples; i++) {
-    const t = i / coilSamples;
-    const ang = t * Math.PI * 2 * 2.2 - 0.6;
-    const r = THREE.MathUtils.lerp(1.42, 1.28, t);
-    const sy = THREE.MathUtils.lerp(2.35, 5.45, t);
-    serpentPoints.push(
-      new THREE.Vector3(Math.cos(ang) * r, sy, Math.sin(ang) * r)
-    );
-  }
-  // Arch cleanly up behind and bend forward over the Shivling dome
-  serpentPoints.push(
-    new THREE.Vector3(0, 6.25, -1.25),
-    new THREE.Vector3(0, 6.95, -0.78),
-    new THREE.Vector3(0, 6.82, -0.05)
-  );
-  const serpentCurve = new THREE.CatmullRomCurve3(serpentPoints);
-  const serpentBody = new THREE.Mesh(
-    new THREE.TubeGeometry(serpentCurve, 96, 0.22, 12, false),
-    serpentMat
-  );
-  serpentBody.castShadow = false;
-  group.add(serpentBody);
-
-  // Flared Five-Ridged King Cobra Hood Directly Sheltering the Shivling Dome
-  const cobraHeadGroup = new THREE.Group();
-  cobraHeadGroup.position.set(0, 6.82, -0.05);
-  cobraHeadGroup.rotation.x = 0.22;
-  group.add(cobraHeadGroup);
-
-  const cobraHood = new THREE.Mesh(
-    new THREE.SphereGeometry(0.92, 18, 14),
-    serpentMat
-  );
-  cobraHood.scale.set(1.26, 1.28, 0.3);
-  cobraHood.position.set(0, 0.08, -0.18);
-  cobraHood.castShadow = false;
-  cobraHeadGroup.add(cobraHood);
-
-  const cobraHoodBelly = new THREE.Mesh(
-    new THREE.SphereGeometry(0.74, 16, 12),
-    serpentBellyMat
-  );
-  cobraHoodBelly.scale.set(1.12, 1.16, 0.24);
-  cobraHoodBelly.position.set(0, 0.05, -0.06);
-  cobraHeadGroup.add(cobraHoodBelly);
-
-  const cobraSnout = new THREE.Mesh(
-    new THREE.ConeGeometry(0.32, 0.85, 10),
-    serpentMat
-  );
-  cobraSnout.rotation.x = Math.PI * 0.56;
-  cobraSnout.position.set(0, 0.26, 0.34);
-  cobraHeadGroup.add(cobraSnout);
-
-  [-1, 1].forEach((side) => {
-    const sEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.075, 8, 8),
-      serpentEyeMat
-    );
-    sEye.position.set(side * 0.2, 0.35, 0.26);
-    cobraHeadGroup.add(sEye);
-
-    const fang = new THREE.Mesh(
-      new THREE.ConeGeometry(0.032, 0.16, 6),
-      vibhutiWhiteMat
-    );
-    fang.rotation.x = Math.PI;
-    fang.position.set(side * 0.12, 0.14, 0.58);
-    cobraHeadGroup.add(fang);
-  });
-
-  // 4. Overhead Golden Kalasha Stand & Long Continuous Water Stream (Abhishekam + Long Pranali Waterfall)
-  [-2.1, 2.1].forEach((px) => {
-    const archPillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.12, 7.2, 10),
-      goldMat
-    );
-    archPillar.position.set(px, 4.7, -0.8);
-    archPillar.castShadow = false;
-    group.add(archPillar);
-  });
-
-  const archCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.1, 8.2, -0.8),
-    new THREE.Vector3(-1.3, 8.95, -0.4),
-    new THREE.Vector3(0, 9.25, 0),
-    new THREE.Vector3(1.3, 8.95, -0.4),
-    new THREE.Vector3(2.1, 8.2, -0.8),
-  ]);
-  const archBeam = new THREE.Mesh(
-    new THREE.TubeGeometry(archCurve, 28, 0.085, 8, false),
-    goldMat
-  );
-  group.add(archBeam);
-
-  // Suspended Golden Jalpatra Kalasha Vessel Pouring Water From High Above
-  const jalpatra = new THREE.Mesh(
-    new THREE.SphereGeometry(0.46, 16, 12),
-    goldMat
-  );
-  jalpatra.scale.set(1.0, 1.18, 1.0);
-  jalpatra.position.set(0, 8.5, 0);
-  group.add(jalpatra);
-
-  const kalashaSpout = new THREE.Mesh(
-    new THREE.ConeGeometry(0.11, 0.34, 10),
-    goldMat
-  );
-  kalashaSpout.rotation.x = Math.PI;
-  kalashaSpout.position.set(0, 7.9, 0);
-  group.add(kalashaSpout);
-
-  // Tall Continuous Overhead Stream Falling Onto the Shivling Dome (y = 7.75 -> 6.18m)
-  const overheadStream = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.1, 1.75, 14),
-    waterStreamMat
-  );
-  overheadStream.position.set(0, 6.95, 0.12);
-  group.add(overheadStream);
-
-  // Long Cascading Water Stream Flowing Along Extended Pranali Channel & Pouring Down Into Stone Basin
-  const longWaterCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(1.15, 2.08, 0),
-    new THREE.Vector3(2.3, 2.05, 0),
-    new THREE.Vector3(3.52, 1.98, 0),
-    new THREE.Vector3(3.98, 1.45, 0),
-    new THREE.Vector3(4.24, 0.85, 0),
-    new THREE.Vector3(4.32, 0.56, 0),
-  ]);
-  const longWaterStream = new THREE.Mesh(
-    new THREE.TubeGeometry(longWaterCurve, 32, 0.13, 10, false),
-    waterStreamMat
-  );
-  group.add(longWaterStream);
-
-  // Carved Stone Water Catch Basin Beneath the Long Stream
-  const basinRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.82, 0.92, 0.44, 18),
-    basaltMat
-  );
-  basinRim.position.set(4.32, 0.52, 0);
-  group.add(basinRim);
-
-  const basinWater = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.68, 0.68, 0.08, 18),
-    waterStreamMat
-  );
-  basinWater.position.set(4.32, 0.72, 0);
-  group.add(basinWater);
-
-  // 5. Nandi Maharaj (Sculpted Sacred Bull Kneeling Reverently Facing the Shivling at +Z -> -Z)
-  const nandiGroup = new THREE.Group();
-  nandiGroup.position.set(0, 0.55, 3.65);
-  nandiGroup.rotation.y = Math.PI; // facing -Z directly toward the Shivling
-  group.add(nandiGroup);
-
-  const nandiPedestal = new THREE.Mesh(
-    new THREE.BoxGeometry(1.55, 0.24, 2.15),
-    basaltMat
-  );
-  nandiPedestal.position.y = 0.12;
-  nandiPedestal.castShadow = true;
-  nandiGroup.add(nandiPedestal);
-
-  const nandiBody = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.42, 0.96, 8, 14),
-    nandiStoneMat
-  );
-  nandiBody.rotation.x = Math.PI / 2;
-  nandiBody.position.set(0, 0.64, 0);
-  nandiBody.castShadow = true;
-  nandiGroup.add(nandiBody);
-
-  // Sacred Shoulder Hump (Kakud)
-  const nandiHump = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 12, 10),
-    nandiStoneMat
-  );
-  nandiHump.scale.set(0.85, 1.15, 1.0);
-  nandiHump.position.set(0, 1.04, 0.34);
-  nandiGroup.add(nandiHump);
-
-  const nandiNeck = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.32, 0.56, 12),
-    nandiStoneMat
-  );
-  nandiNeck.position.set(0, 0.96, 0.58);
-  nandiNeck.rotation.x = 0.48;
-  nandiGroup.add(nandiNeck);
-
-  // Carved Stone Bell Collar (zero floral garlands)
-  const nandiBellCollar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.27, 0.04, 8, 18),
-    goldMat
-  );
-  nandiBellCollar.position.set(0, 0.85, 0.52);
-  nandiBellCollar.rotation.x = 0.48 + Math.PI / 2;
-  nandiGroup.add(nandiBellCollar);
-
-  const nandiHead = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.3, 0.52),
-    nandiStoneMat
-  );
-  nandiHead.position.set(0, 1.16, 0.86);
-  nandiHead.rotation.x = 0.26;
-  nandiHead.castShadow = true;
-  nandiGroup.add(nandiHead);
-
-  [-1, 1].forEach((side) => {
-    const horn = new THREE.Mesh(
-      new THREE.ConeGeometry(0.055, 0.38, 8),
-      nandiStoneMat
-    );
-    horn.position.set(side * 0.16, 1.38, 0.76);
-    horn.rotation.z = -side * 0.48;
-    horn.rotation.x = 0.35;
-    nandiGroup.add(horn);
-
-    const nEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.03, 8, 8),
-      basaltMat
-    );
-    nEye.position.set(side * 0.16, 1.2, 0.92);
-    nandiGroup.add(nEye);
-
-    // Folded Kneeling Fore & Hind Legs
-    const legFore = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.09, 0.38, 6, 8),
-      nandiStoneMat
-    );
-    legFore.rotation.x = Math.PI / 2;
-    legFore.position.set(side * 0.28, 0.32, 0.48);
-    nandiGroup.add(legFore);
-
-    const legHind = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.1, 0.4, 6, 8),
-      nandiStoneMat
-    );
-    legHind.rotation.x = Math.PI / 2;
-    legHind.position.set(side * 0.3, 0.32, -0.45);
-    nandiGroup.add(legHind);
-  });
-
-  // 6. Sculpted Tortoise (Kurma) Centered on Approach Before the Shivling
-  const kurmaGroup = new THREE.Group();
-  kurmaGroup.position.set(0, 0.55, 2.38);
-  kurmaGroup.rotation.y = Math.PI; // facing -Z toward Shivling
-  group.add(kurmaGroup);
-
-  const kurmaShell = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    tortoiseBronzeMat
-  );
-  kurmaShell.scale.set(0.95, 0.68, 1.18);
-  kurmaShell.position.y = 0.12;
-  kurmaShell.castShadow = true;
-  kurmaGroup.add(kurmaShell);
-
-  const kurmaRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.4, 0.045, 8, 20),
-    tortoiseBronzeMat
-  );
-  kurmaRim.rotation.x = Math.PI / 2;
-  kurmaRim.scale.set(0.96, 1.18, 1.0);
-  kurmaRim.position.y = 0.14;
-  kurmaGroup.add(kurmaRim);
-
-  const kurmaHead = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 10, 8),
-    tortoiseBronzeMat
-  );
-  kurmaHead.scale.set(0.85, 0.85, 1.35);
-  kurmaHead.position.set(0, 0.18, 0.52);
-  kurmaGroup.add(kurmaHead);
-
-  [
-    [-0.32, 0.26],
-    [0.32, 0.26],
-    [-0.3, -0.26],
-    [0.3, -0.26],
-  ].forEach(([kx, kz]) => {
-    const kLeg = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.065, 0.08, 0.16, 8),
-      tortoiseBronzeMat
-    );
-    kLeg.position.set(kx, 0.08, kz);
-    kurmaGroup.add(kLeg);
-  });
-
-  // 7. Monumental Golden Trident (Trishul) & Damru Planted Beside the Shivling
-  const trishulGroup = new THREE.Group();
-  trishulGroup.position.set(-2.55, 1.15, 0.75);
-  trishulGroup.rotation.z = 0.04;
-  group.add(trishulGroup);
-
-  const tShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.115, 6.8, 12),
-    goldMat
-  );
-  tShaft.position.y = 3.4;
-  tShaft.castShadow = true;
-  trishulGroup.add(tShaft);
-
-  const tCrossCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.62, 7.25, 0),
-    new THREE.Vector3(-0.44, 6.72, 0),
-    new THREE.Vector3(0, 6.58, 0),
-    new THREE.Vector3(0.44, 6.72, 0),
-    new THREE.Vector3(0.62, 7.25, 0),
-  ]);
-  const tCross = new THREE.Mesh(
-    new THREE.TubeGeometry(tCrossCurve, 24, 0.075, 8, false),
-    goldMat
-  );
-  trishulGroup.add(tCross);
-
-  const tCenterBlade = new THREE.Mesh(
-    new THREE.ConeGeometry(0.145, 1.35, 8),
-    goldMat
-  );
-  tCenterBlade.position.y = 7.35;
-  trishulGroup.add(tCenterBlade);
-
-  [-0.62, 0.62].forEach((px, i) => {
-    const tProng = new THREE.Mesh(
-      new THREE.ConeGeometry(0.105, 1.05, 8),
-      goldMat
-    );
-    tProng.position.set(px + (i === 0 ? -0.06 : 0.06), 7.68, 0);
-    tProng.rotation.z = i === 0 ? 0.14 : -0.14;
-    trishulGroup.add(tProng);
-  });
-
-  // Tied Sacred Hourglass Damru Drum
-  const damruTop = new THREE.Mesh(
-    new THREE.ConeGeometry(0.3, 0.34, 12),
-    goldMat
-  );
-  damruTop.position.set(0.28, 5.8, 0);
-  damruTop.rotation.x = Math.PI;
-  damruTop.rotation.z = 0.25;
-  trishulGroup.add(damruTop);
-  const damruBot = new THREE.Mesh(
-    new THREE.ConeGeometry(0.3, 0.34, 12),
-    goldMat
-  );
-  damruBot.position.set(0.22, 5.46, 0);
-  damruBot.rotation.z = 0.25;
-  trishulGroup.add(damruBot);
+  loadShivling(1);
 
   return {
     group,
-    radius: 5.5,
-    height: 9.8,
-    waterUniforms,
+    radius: 4.2,
+    height: NEW_SHIVLING_TARGET_HEIGHT,
   };
 }
 
@@ -11427,7 +10837,7 @@ export function createSugrivaModel(textures: ProceduralTextures): CharacterRig {
 
 export function createHeroModel(heroId: string, textures: ProceduralTextures): CharacterRig {
   const upper = (heroId || 'RAM').toUpperCase();
-  if (upper === 'HANUMAN' || upper === 'ANGAD') {
+  if (upper === 'ANGAD') {
     return createHanumanModel(textures);
   }
   if (upper === 'SUGRIVA') {

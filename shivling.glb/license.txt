@@ -1,0 +1,11 @@
+Model Information:
+* title:	Shivling
+* source:	https://sketchfab.com/3d-models/shivling-5e481d9bf77e4135957607286f5a82b6
+* author:	omkar.jawake (https://sketchfab.com/omkar.jawake)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Shivling" (https://sketchfab.com/3d-models/shivling-5e481d9bf77e4135957607286f5a82b6) by omkar.jawake (https://sketchfab.com/omkar.jawake) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

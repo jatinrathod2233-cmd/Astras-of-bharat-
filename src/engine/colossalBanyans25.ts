@@ -91,69 +91,65 @@ function prepareBranchCutoutTexture(
   let finalTex: THREE.Texture = rawTex;
 
   if (img && img.width > 0 && img.height > 0) {
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-    const cw = Math.max(128, Math.round(img.width * scale));
-    const ch = Math.max(128, Math.round(img.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, cw, ch);
-
-      const imageData = ctx.getImageData(0, 0, cw, ch);
-      const data = imageData.data;
-
-      // Sample 4 corners to detect whether background is already transparent or solid white
-      const cornerOffsets = [
-        0,
-        (cw - 1) * 4,
-        (ch - 1) * cw * 4,
-        ((ch - 1) * cw + (cw - 1)) * 4,
-      ];
-      let opaqueWhiteCorners = 0;
-      for (const off of cornerOffsets) {
-        if (data[off + 3] > 200 && data[off] > 235 && data[off + 1] > 235 && data[off + 2] > 235) {
-          opaqueWhiteCorners++;
+    // Fast 4-corner probe on a tiny 16x16 canvas to avoid blocking the main thread
+    // when uploaded RGBA branch PNGs already have native transparent backgrounds.
+    let needsWhiteKey = false;
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 16;
+    probeCanvas.height = 16;
+    const probeCtx = probeCanvas.getContext('2d');
+    if (probeCtx) {
+      probeCtx.drawImage(img, 0, 0, 16, 16);
+      const pd = probeCtx.getImageData(0, 0, 16, 16).data;
+      const pCorners = [0, 15 * 4, 15 * 16 * 4, (15 * 16 + 15) * 4];
+      let opaqueWhite = 0;
+      for (const off of pCorners) {
+        if (pd[off + 3] > 200 && pd[off] > 235 && pd[off + 1] > 235 && pd[off + 2] > 235) {
+          opaqueWhite++;
         }
       }
+      needsWhiteKey = opaqueWhite >= 3;
+    }
 
-      if (opaqueWhiteCorners >= 3) {
-        // Key out white background smoothly with anti-aliased edge
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const maxC = Math.max(r, g, b);
-          const minC = Math.min(r, g, b);
-          const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
-          if (minC > 224 && sat < 0.14) {
-            const fade = Math.max(0, Math.min(1, (246 - minC) / 22));
-            data[i + 3] = Math.round(data[i + 3] * fade * fade);
-          } else if (minC > 195 && sat < 0.22 && g <= r + 14) {
-            // Softly darken white edge fringe toward olive-bark so cutout stays crisp
-            data[i] = Math.round(r * 0.72);
-            data[i + 1] = Math.round(g * 0.78);
-            data[i + 2] = Math.round(b * 0.68);
+    if (needsWhiteKey || Math.max(img.width, img.height) > maxDim) {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const cw = Math.max(128, Math.round(img.width * scale));
+      const ch = Math.max(128, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, cw, ch);
+
+        if (needsWhiteKey) {
+          const imageData = ctx.getImageData(0, 0, cw, ch);
+          const data = imageData.data;
+          // Key out white background smoothly with anti-aliased edge
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+            if (minC > 224 && sat < 0.14) {
+              const fade = Math.max(0, Math.min(1, (246 - minC) / 22));
+              data[i + 3] = Math.round(data[i + 3] * fade * fade);
+            } else if (minC > 195 && sat < 0.22 && g <= r + 14) {
+              data[i] = Math.round(r * 0.72);
+              data[i + 1] = Math.round(g * 0.78);
+              data[i + 2] = Math.round(b * 0.68);
+            }
           }
+          ctx.putImageData(imageData, 0, 0);
         }
-      } else {
-        // True transparent PNG: just gently suppress bright white RGB halo on alpha edge
-        for (let i = 0; i < data.length; i += 4) {
-          const a = data[i + 3];
-          if (a > 0 && a < 210 && data[i] > 210 && data[i + 1] > 210 && data[i + 2] > 210) {
-            data[i] = Math.round(data[i] * 0.65);
-            data[i + 1] = Math.round(data[i + 1] * 0.76);
-            data[i + 2] = Math.round(data[i + 2] * 0.56);
-          }
-        }
+
+        rawTex.dispose();
+        finalTex = new THREE.CanvasTexture(canvas);
       }
-
-      ctx.putImageData(imageData, 0, 0);
-      rawTex.dispose();
-      finalTex = new THREE.CanvasTexture(canvas);
     }
   }
 
@@ -300,11 +296,13 @@ export function buildColossalBanyans25System(
   });
   disposableMats.push(rootMat);
 
-  // 3 alpha-tested matte double-sided branch cutout materials (one per uploaded ficus branch PNG)
+  // 3 double-sided foliage materials: start immediately with bundled lush leaf map
+  // so all 25 Banyans have full canopies on frame 1, then upgrade seamlessly to alpha-tested PNG cutouts.
   const leafMats: THREE.MeshStandardMaterial[] = [0, 1, 2].map((idx) => {
     const mat = new THREE.MeshStandardMaterial({
+      map: textures.banyanLeaf,
       color: idx === 0 ? 0xffffff : idx === 1 ? 0xf2faea : 0xeaf6df,
-      alphaTest: 0.36,
+      alphaTest: 0.0,
       side: THREE.DoubleSide,
       roughness: 0.80,
       metalness: 0.0,
@@ -557,7 +555,7 @@ export function buildColossalBanyans25System(
   makeInstanced(propRootGeo, rootMat, propRootMatrices, false, 'MahaVatPropRoots25');
   makeInstanced(tendrilGeo, rootMat, tendrilMatrices, false, 'MahaVatTendrils25');
 
-  // Create 3 instanced foliage branch cutout layers (hidden until transparent PNGs finish loading)
+  // Create 3 instanced foliage branch cutout layers (visible immediately using bundled leaf fallback)
   const leafInstancedMeshes: THREE.InstancedMesh[] = [];
   for (let b = 0; b < 3; b++) {
     const list = cardBuckets[b];
@@ -565,7 +563,7 @@ export function buildColossalBanyans25System(
     im.name = `MahaVatFoliageLayer_${b}`;
     im.castShadow = !isMobile;
     im.receiveShadow = true;
-    im.visible = false;
+    im.visible = true;
     for (let i = 0; i < list.length; i++) {
       im.setMatrixAt(i, list[i].mat);
       im.setColorAt(i, list[i].color);
@@ -577,9 +575,9 @@ export function buildColossalBanyans25System(
     group.add(im);
   }
 
-  // Asynchronously load the 3 photorealistic ficus branch cutout PNGs + 4K bark PBR maps
+  // Asynchronously upgrade the 3 canopies to photorealistic ficus branch cutout PNGs + bark PBR maps
   const loader = new THREE.TextureLoader();
-  const cutoutMaxDim = isSoftwareGl ? 512 : isMobile ? 768 : 1456;
+  const cutoutMaxDim = isSoftwareGl ? 512 : isMobile ? 512 : 1024;
   const aniso = Math.min(maxAnisotropy, isMobile ? 4 : 8);
 
   const branchUrls = [
@@ -598,11 +596,12 @@ export function buildColossalBanyans25System(
         const tex = prepareBranchCutoutTexture(raw, cutoutMaxDim, aniso);
         disposableTexs.push(tex);
         leafMats[b].map = tex;
+        leafMats[b].alphaTest = 0.36;
         leafMats[b].needsUpdate = true;
         leafInstancedMeshes[b].visible = true;
       })
       .catch(() => {
-        // Fallback to bundled banyan leaf texture so canopy is never invisible
+        // Keep bundled banyan leaf texture visible on any transient network failure
         if (disposed) return;
         leafMats[b].map = textures.banyanLeaf;
         leafMats[b].alphaTest = 0.0;

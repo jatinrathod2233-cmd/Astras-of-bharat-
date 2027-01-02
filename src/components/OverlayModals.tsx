@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Globe, Lock, Play, RotateCcw, Settings, SlidersHorizontal, Users, Wifi, Zap } from 'lucide-react';
+import { BookOpen, Box, CheckCircle2, Globe, Lock, Play, RotateCcw, Settings, SlidersHorizontal, Users, Wifi, Zap } from 'lucide-react';
 import { ASTRA_CONFIG } from '../engine/astraConfig';
 import { HERO_PROFILES } from '../engine/heroProfiles';
 import type { LanSessionSnapshot } from '../engine/LanMultiplayerClient';
@@ -35,6 +35,7 @@ interface OverlayModalsProps {
   onOpenBooksModal: () => void;
   onDismissStoryIntro: () => void;
   onDismissUnlockPopup: () => void;
+  onOpenRigStudio?: () => void;
 }
 
 const QUALITY_OPTIONS: ReadonlyArray<{ mode: QualityMode; label: string }> = [
@@ -68,6 +69,7 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
   onOpenBooksModal,
   onDismissStoryIntro,
   onDismissUnlockPopup,
+  onOpenRigStudio,
 }) => {
   const { t } = useLanguage();
   const [pauseTab, setPauseTab] = useState<'SETTINGS' | 'JOURNAL'>('SETTINGS');
@@ -283,6 +285,18 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
               {t.books} · {t.bookTexts[currentBook.id]?.title ?? currentBook.englishTitle}
             </span>
           </button>
+
+          {onOpenRigStudio && (
+            <button
+              type="button"
+              onClick={onOpenRigStudio}
+              aria-label="Open 3D Rigging and Animation Studio"
+              className="pointer-events-auto inline-flex min-w-[200px] items-center justify-center gap-2 rounded-lg border border-sky-400/75 bg-[#0E1724]/95 px-5 py-2 text-xs font-semibold tracking-wide text-sky-200 hover:border-sky-300 hover:bg-[#15253A] cursor-pointer shadow-md transition-all duration-200"
+            >
+              <Box className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <span>3D Rig &amp; Animation Studio</span>
+            </button>
+          )}
         </div>
 
         {/* Bottom-Docked Loading Bar */}
@@ -522,6 +536,17 @@ export const OverlayModals: React.FC<OverlayModalsProps> = React.memo(({
                         : 'OFFLINE WI-FI HOTSPOT (2–6)'}
                     </span>
                   </button>
+
+                  {onOpenRigStudio && (
+                    <button
+                      type="button"
+                      onClick={onOpenRigStudio}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-sky-400/60 bg-[#0F1C2B] px-4 py-2 text-xs font-semibold tracking-wider text-sky-200 hover:border-sky-300 hover:bg-[#16293E] cursor-pointer transition-colors"
+                    >
+                      <Box className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                      <span>3D RIG &amp; ANIMATION STUDIO</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </>

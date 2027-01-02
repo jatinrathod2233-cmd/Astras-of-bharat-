@@ -269,7 +269,7 @@ export function wrapPavilionWithLod(
 }
 
 /**
- * Wraps the monumental central Mahadev Statue & Shivling sanctuary in a 2-level THREE.LOD (switch at 92m).
+ * Wraps the central chowk Shivling monument in a 2-level THREE.LOD (switch at 95m).
  */
 export function wrapMahadevWithLod(
   fullGroup: THREE.Group,
@@ -284,27 +284,22 @@ export function wrapMahadevWithLod(
   lod.addLevel(fullGroup, 0);
 
   const farGroup = new THREE.Group();
-  const plinth = new THREE.Mesh(cache.octCylinderGeo, cache.templeStoneMat);
-  plinth.scale.set(6.4, 2.8, 6.4);
-  plinth.position.y = 1.4;
-  farGroup.add(plinth);
+  const base = new THREE.Mesh(cache.octCylinderGeo, cache.statueGraniteMat);
+  base.scale.set(3.2, 3.6, 3.2);
+  base.position.y = 1.8;
+  farGroup.add(base);
 
-  const torso = new THREE.Mesh(cache.octCylinderGeo, cache.statueGraniteMat);
-  torso.scale.set(2.4, 7.5, 2.0);
-  torso.position.y = 6.2;
-  farGroup.add(torso);
+  const yoni = new THREE.Mesh(cache.unitBoxGeo, cache.statueGraniteMat);
+  yoni.scale.set(5.4, 1.4, 6.8);
+  yoni.position.y = 3.6;
+  farGroup.add(yoni);
 
-  const jata = new THREE.Mesh(cache.coneSixGeo, cache.statueGraniteMat);
-  jata.scale.set(1.3, 2.6, 1.3);
-  jata.position.y = 11.2;
-  farGroup.add(jata);
+  const lingam = new THREE.Mesh(cache.octCylinderGeo, cache.templeStoneMat);
+  lingam.scale.set(1.1, 4.2, 1.1);
+  lingam.position.y = 5.6;
+  farGroup.add(lingam);
 
-  const trishul = new THREE.Mesh(cache.unitBoxGeo, cache.templeGoldMat);
-  trishul.scale.set(0.28, 10.5, 0.28);
-  trishul.position.set(3.2, 7.5, 0);
-  farGroup.add(trishul);
-
-  lod.addLevel(farGroup, 92);
+  lod.addLevel(farGroup, 95);
   return lod;
 }
 

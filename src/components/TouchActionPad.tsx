@@ -767,11 +767,10 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
             viewport.w,
             viewport.h
           );
-          const jumpRect = computeControlPixelRect(
-            'JUMP',
-            controlLayout.JUMP,
-            viewport.w,
-            viewport.h
+          const punchBaseH = CONTROL_META.JUMP.baseHeight;
+          const punchTop = Math.min(
+            viewport.h - Math.round(punchBaseH * specRect.scale) - 8,
+            specRect.top + Math.round(specRect.h) + 6
           );
           const isHanuman = activeHeroId === 'HANUMAN';
           const showEquipLabel = isUnarmed && !isHanuman;
@@ -779,9 +778,9 @@ export const TouchActionPad: React.FC<TouchActionPadProps> = React.memo(
             <div
               style={{
                 left: `${specRect.left}px`,
-                top: `${jumpRect.top}px`,
+                top: `${punchTop}px`,
                 width: `${CONTROL_META.HERO_SPECIAL.baseWidth}px`,
-                height: `${CONTROL_META.JUMP.baseHeight}px`,
+                height: `${punchBaseH}px`,
                 transform: `scale(${specRect.scale})`,
                 transformOrigin: 'top left',
                 touchAction: 'none',
